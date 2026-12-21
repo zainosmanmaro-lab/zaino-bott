@@ -1,0 +1,6 @@
+node_modules/
+auth/
+msg_cache.json
+bot_data.json
+*.mp4
+*.ogg
