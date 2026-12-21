@@ -7,6 +7,9 @@
   },
   "dependencies": {
     "@whiskeysockets/baileys": "latest",
+    "express": "^5.3.0",
+    "jimp": "^1.7.0",
+    "link-preview-js": "^4.0.4",
     "pino": "latest"
   }
 }
