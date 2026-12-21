@@ -4,7 +4,7 @@
 
 ## التنصيب في Termux
 pkg update -y && pkg install -y nodejs git
-git clone https://github.com/YOUR_USERNAME/zaino-bot.git
+git clone https://github.com/zainosmanmaro-lab/zaino-bot.git
 cd zaino-bot
 npm install
 node index.js 20XXXXXXXXXX
