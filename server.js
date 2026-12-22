@@ -35,6 +35,24 @@ const app = express();
 app.use(express.json({ limit: '64kb' }));
 app.use(express.urlencoded({ extended: true }));
 
+const publicDir = path.resolve('./public');
+if (fs.existsSync(publicDir)) {
+  app.use(express.static(publicDir));
+}
+
+const bgCandidates = [
+  { file: path.resolve('./bg.jpg'), mime: 'image/jpeg' },
+  { file: path.resolve('./public/bg.jpg'), mime: 'image/jpeg' },
+  { file: path.resolve('./1000050771.jpg'), mime: 'image/jpeg' },
+];
+
+app.get('/assets/bg.jpg', (_req, res) => {
+  const found = bgCandidates.find((c) => fs.existsSync(c.file));
+  if (!found) return res.status(404).end();
+  res.type(found.mime);
+  fs.createReadStream(found.file).pipe(res);
+});
+
 const sessions = new Map(); // cleanPhone -> { sock, status, code, updatedAt }
 const pairCooldown = new Map(); // cleanPhone -> timestamp
 const sessionsDir = path.resolve('./sessions');
@@ -182,155 +200,234 @@ app.get('/', (_req, res) => {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>تنصيب ZAINO BOT</title>
+  <title>𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&family=Cinzel:wght@700;900&display=swap" rel="stylesheet">
   <style>
     :root{
-      --bg:#060b14;
-      --card:#0e1726;
-      --card-2:#132035;
-      --border:rgba(148,163,184,0.16);
+      --bg:#050507;
+      --panel:rgba(12, 11, 14, 0.82);
+      --border:rgba(212, 175, 55, 0.34);
+      --gold:#f5d061;
+      --gold-deep:#b8860b;
+      --crimson:#dc2626;
       --text:#f8fafc;
-      --muted:#94a3b8;
-      --accent:#22c55e;
-      --accent-2:#10b981;
-      --glow:rgba(34,197,94,0.28);
+      --muted:#cbd5e1;
     }
     *{box-sizing:border-box}
     body{
-      font-family:'Cairo',system-ui,sans-serif;
-      background:
-        radial-gradient(circle at 15% 10%, rgba(34,197,94,0.16), transparent 40%),
-        radial-gradient(circle at 85% 90%, rgba(16,185,129,0.12), transparent 45%),
-        var(--bg);
-      color:var(--text);
       margin:0;
       min-height:100vh;
+      font-family:'Cairo',system-ui,sans-serif;
+      color:var(--text);
+      background:
+        radial-gradient(circle at 50% 15%, rgba(220,38,38,0.18), transparent 45%),
+        radial-gradient(circle at 50% 85%, rgba(212,175,55,0.14), transparent 50%),
+        url('/assets/bg.jpg') center/cover no-repeat fixed,
+        var(--bg);
       display:flex;
       align-items:center;
       justify-content:center;
-      padding:20px;
+      padding:22px 16px;
+      position:relative;
+      overflow-x:hidden;
     }
-    .box{
+    body::before{
+      content:'';
+      position:fixed;
+      inset:0;
+      background:linear-gradient(180deg, rgba(5,5,7,0.68) 0%, rgba(5,5,7,0.82) 55%, rgba(5,5,7,0.94) 100%);
+      pointer-events:none;
+      z-index:0;
+    }
+    .card{
+      position:relative;
+      z-index:1;
       width:100%;
-      max-width:460px;
-      background:linear-gradient(180deg, rgba(19,32,53,0.92), rgba(14,23,38,0.96));
+      max-width:465px;
+      background:var(--panel);
       border:1px solid var(--border);
+      border-radius:24px;
       padding:26px 22px;
-      border-radius:22px;
-      box-shadow:0 24px 60px rgba(0,0,0,0.55), 0 0 0 1px rgba(255,255,255,0.03) inset;
-      backdrop-filter:blur(14px);
+      backdrop-filter:blur(16px);
+      box-shadow:
+        0 28px 80px rgba(0,0,0,0.85),
+        0 0 38px rgba(212,175,55,0.14),
+        inset 0 1px 0 rgba(255,255,255,0.08);
     }
-    .top{
-      display:flex;
+    .crown-banner{
+      text-align:center;
+      padding-bottom:16px;
+      margin-bottom:16px;
+      border-bottom:1px solid rgba(212,175,55,0.22);
+    }
+    .sub-tag{
+      display:inline-flex;
       align-items:center;
-      justify-content:space-between;
-      gap:12px;
+      gap:6px;
+      font-family:'Cinzel','Cairo',serif;
+      font-size:11px;
+      letter-spacing:2.4px;
+      color:#fca5a5;
+      background:rgba(127,29,29,0.32);
+      border:1px solid rgba(220,38,38,0.45);
+      padding:4px 12px;
+      border-radius:999px;
+      margin-bottom:10px;
+    }
+    h1{
+      margin:0;
+      font-size:21px;
+      font-weight:900;
+      background:linear-gradient(180deg, #fff3b0 0%, #eab308 52%, #92400e 100%);
+      -webkit-background-clip:text;
+      -webkit-text-fill-color:transparent;
+      filter:drop-shadow(0 4px 14px rgba(234,179,8,0.25));
+      white-space:pre-wrap;
+    }
+    .steps{
+      background:rgba(5,5,7,0.68);
+      border:1px solid rgba(255,255,255,0.08);
+      border-radius:16px;
+      padding:12px 14px;
+      font-size:12.8px;
+      color:var(--muted);
+      line-height:1.75;
       margin-bottom:16px;
     }
-    .brand{display:flex;align-items:center;gap:12px}
-    .logo{
-      width:46px;height:46px;border-radius:14px;
-      background:linear-gradient(135deg, #22c55e, #059669);
-      display:grid;place-items:center;
-      font-weight:800;font-size:20px;color:#052e16;
-      box-shadow:0 10px 24px var(--glow);
+    .steps b{color:#fde68a}
+    .steps span{color:#f87171;font-weight:800;margin-left:4px}
+    label{
+      display:block;
+      font-size:12.5px;
+      font-weight:700;
+      color:#fde68a;
+      margin-bottom:6px;
     }
-    h1{margin:0;font-size:20px;font-weight:800;letter-spacing:0.2px}
-    .badge{
-      font-size:11px;font-weight:700;color:#86efac;
-      background:rgba(34,197,94,0.12);
-      border:1px solid rgba(34,197,94,0.35);
-      padding:4px 10px;border-radius:999px;
-      white-space:nowrap;
-    }
-    .note{font-size:13px;color:var(--muted);line-height:1.7;margin:0 0 14px}
-    .steps{
-      display:grid;gap:8px;margin-bottom:16px;
-      background:rgba(6,11,20,0.55);border:1px solid var(--border);
-      border-radius:14px;padding:12px;font-size:12.5px;color:#cbd5e1;
-    }
-    .steps span{color:#4ade80;font-weight:700;margin-left:4px}
-    label{display:block;font-size:12.5px;color:#cbd5e1;font-weight:700;margin-bottom:6px}
     input{
-      width:100%;padding:13px 14px;border-radius:12px;
-      background:#060b14;color:#fff;
-      border:1px solid rgba(148,163,184,0.24);
-      font-size:15px;font-family:inherit;direction:ltr;text-align:center;
-      outline:none;transition:border-color .2s, box-shadow .2s;
+      width:100%;
+      padding:13px 14px;
+      border-radius:14px;
+      background:rgba(5,5,7,0.88);
+      color:#fff;
+      border:1px solid rgba(212,175,55,0.35);
+      font-size:15.5px;
+      font-family:inherit;
+      direction:ltr;
+      text-align:center;
+      outline:none;
+      transition:border-color .2s, box-shadow .2s;
     }
-    input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--glow)}
-    button{
-      width:100%;padding:13px 16px;border-radius:12px;border:0;margin-top:12px;
-      font-size:15px;font-weight:800;font-family:inherit;cursor:pointer;
-      background:linear-gradient(135deg, var(--accent), var(--accent-2));
-      color:#052e16;box-shadow:0 12px 26px var(--glow);
+    input:focus{
+      border-color:var(--gold);
+      box-shadow:0 0 0 3px rgba(245,208,97,0.2);
+    }
+    button.main-btn{
+      width:100%;
+      margin-top:12px;
+      padding:13px 16px;
+      border:0;
+      border-radius:14px;
+      font-family:inherit;
+      font-size:15.5px;
+      font-weight:900;
+      color:#1a0f00;
+      background:linear-gradient(135deg, #fde047 0%, #eab308 55%, #b45309 100%);
+      box-shadow:0 12px 30px rgba(234,179,8,0.28);
+      cursor:pointer;
       transition:transform .15s, opacity .2s;
     }
-    button:active{transform:scale(0.98)}
-    button:disabled{opacity:0.6;cursor:not-allowed}
+    button.main-btn:active{transform:scale(0.98)}
+    button.main-btn:disabled{opacity:.6;cursor:not-allowed}
     .status{
-      margin-top:14px;font-size:13px;color:var(--muted);
-      min-height:20px;text-align:center;
+      margin-top:14px;
+      min-height:20px;
+      text-align:center;
+      font-size:13px;
+      color:#fde68a;
     }
-    .code-wrap{
-      display:none;margin-top:10px;padding:16px;
-      background:#060b14;border:1px dashed rgba(74,222,128,0.55);
-      border-radius:14px;text-align:center;
+    .code-box{
+      display:none;
+      margin-top:10px;
+      padding:16px;
+      border-radius:16px;
+      background:rgba(5,5,7,0.9);
+      border:1px dashed rgba(245,208,97,0.65);
+      text-align:center;
     }
     .code{
-      font-size:28px;letter-spacing:6px;font-weight:800;
-      color:#4ade80;direction:ltr;user-select:all;
+      font-size:29px;
+      font-weight:900;
+      letter-spacing:6px;
+      color:#fde047;
+      direction:ltr;
+      user-select:all;
     }
     .copy-btn{
-      margin-top:10px;padding:8px 14px;font-size:13px;font-weight:700;
-      background:rgba(34,197,94,0.14);color:#86efac;
-      border:1px solid rgba(34,197,94,0.35);box-shadow:none;
+      margin-top:10px;
+      width:100%;
+      padding:9px 14px;
+      border-radius:11px;
+      border:1px solid rgba(220,38,38,0.55);
+      background:rgba(127,29,29,0.35);
+      color:#fecaca;
+      font-family:inherit;
+      font-size:13px;
+      font-weight:700;
+      cursor:pointer;
     }
-    .footer{
-      margin-top:18px;padding-top:12px;border-top:1px solid var(--border);
-      display:flex;justify-content:space-between;align-items:center;
-      font-size:12px;color:var(--muted);
+    .channel-box{
+      margin-top:18px;
+      padding:13px 14px;
+      border-radius:16px;
+      background:linear-gradient(135deg, rgba(127,29,29,0.26), rgba(24,24,27,0.85));
+      border:1px solid rgba(212,175,55,0.28);
+      font-size:12.5px;
+      color:#e2e8f0;
+      line-height:1.65;
     }
-    .footer a{color:#4ade80;text-decoration:none;font-weight:700}
+    .channel-box a{
+      display:inline-block;
+      margin-top:6px;
+      color:#fde047;
+      font-weight:800;
+      text-decoration:none;
+      word-break:break-all;
+    }
+    .channel-box a:hover{text-decoration:underline}
   </style>
 </head>
 <body>
-  <div class="box">
-    <div class="top">
-      <div class="brand">
-        <div class="logo">Z</div>
-        <div>
-          <h1>تنصيب ZAINO BOT</h1>
-        </div>
-      </div>
-      <div class="badge">متصل وجاهز</div>
+  <div class="card">
+    <div class="crown-banner">
+      <div class="sub-tag">DARK • POWER • CONTROL</div>
+      <h1>𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋</h1>
     </div>
 
     <div class="steps">
       <div><span>1.</span> اكتب رقمك الدولي بدون أصفار بادئة أو <b>+</b> (مثال: 201012345678).</div>
-      <div><span>2.</span> اضغط توليد الكود، ثم افتح <b>واتساب ← الأجهزة المرتبطة ← الربط برقم الهاتف</b>.</div>
+      <div><span>2.</span> اضغط توليد الكود، ثم أدخله في <b>واتساب ← الأجهزة المرتبطة ← الربط برقم الهاتف</b>.</div>
     </div>
 
     <form id="f">
       <label for="phone">رقم الواتساب الدولي</label>
       <input id="phone" placeholder="201012345678" required>
-      <button id="btn" type="submit">توليد كود الربط</button>
+      <button id="btn" class="main-btn" type="submit">توليد كود الربط</button>
     </form>
 
     <div id="out" class="status"></div>
-    <div id="codeBox" class="code-wrap">
+    <div id="codeBox" class="code-box">
       <div id="codeVal" class="code"></div>
       <button id="copyBtn" type="button" class="copy-btn">نسخ الكود</button>
     </div>
 
-    <div class="footer">
-      <span>ربط فوري وآمن</span>
-      <a href="https://whatsapp.com/channel/0029VbEWC3v3bbV7m3HWq42R" target="_blank" rel="noopener">قناة البوت</a>
+    <div class="channel-box">
+      <div>Follow the 𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋 channel on WhatsApp:</div>
+      <a href="https://whatsapp.com/channel/0029VbEWC3v3bbV7m3HWq42R" target="_blank" rel="noopener">https://whatsapp.com/channel/0029VbEWC3v3bbV7m3HWq42R</a>
     </div>
   </div>
+
   <script>
     const f = document.getElementById('f');
     const phone = document.getElementById('phone');
