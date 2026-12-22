@@ -65,21 +65,6 @@ function unwrap(msg) {
 function buildChannelContext(mentions = []) {
   return {
     mentionedJid: mentions,
-    forwardingScore: 999,
-    isForwarded: true,
-    forwardedNewsletterMessageInfo: {
-      newsletterJid: "0029VbEWC3v3bbV7m3HWq42R@newsletter",
-      newsletterName: CHANNEL_NAME,
-      serverMessageId: 1,
-    },
-    externalAdReply: {
-      title: CHANNEL_NAME,
-      body: "View channel • اضغط لمتابعة القناة",
-      mediaType: 1,
-      renderLargerThumbnail: false,
-      sourceUrl: CHANNEL_URL,
-      mediaUrl: CHANNEL_URL,
-    },
   };
 }
 
