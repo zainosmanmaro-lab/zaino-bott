@@ -1,359 +1,555 @@
+const fs = require("fs");
+const { downloadContentFromMessage } = require("@whiskeysockets/baileys");
+const cmds = require("./commands");
+
+const CHANNEL_NAME = "ZAINO BOT 😋";
+const CHANNEL_URL = "https://whatsapp.com/channel/0029VbEWC3v3bbV7m3HWq42R";
+const DEV_NUMBERS = ["201096593329", "201282655010"];
+
+const CACHE_FILE = "./msg_cache.json";
+const DATA_FILE = "./bot_data.json";
+
+const loadJson = (f, d) => {
+  try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return d; }
+};
+const saveJson = (f, d) => {
+  try { fs.writeFileSync(f, JSON.stringify(d, null, 2)); } catch {}
+};
+
+const msgCache = loadJson(CACHE_FILE, {});
+const botData = loadJson(DATA_FILE, {
+  muted: {},
+  antiLink: {},
+  antiWords: {},
+  spamTracker: {},
+  disabledCmds: {},
+  publicMode: true,
+  botSpam: {},
+  secretGame: {},
+  fastGame: {},
+  guessGame: {},
+  backups: {},
+});
+
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+const rand = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const normalizePhone = (v = "") => {
+  const d = String(v).split("@")[0].split(":")[0].replace(/\D/g, "");
+  return d.startsWith("01") && d.length === 11 ? "2" + d : d;
+};
+
+const cleanCmd = (t = "") =>
+  String(t)
+    .replace(/[\u200B-\u200F\u202A-\u202E]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+
+function unwrap(msg) {
+  let m = msg;
+  for (let i = 0; i < 5 && m; i++) {
+    const next =
+      m.ephemeralMessage?.message ||
+      m.viewOnceMessage?.message ||
+      m.viewOnceMessageV2?.message ||
+      m.editedMessage?.message ||
+      m;
+    if (next === m) break;
+    m = next;
+  }
+  return m;
+}
+
+function buildChannelContext(mentions = []) {
+  return {
+    mentionedJid: mentions,
+    forwardingScore: 999,
+    isForwarded: true,
+    forwardedNewsletterMessageInfo: {
+      newsletterJid: "0029VbEWC3v3bbV7m3HWq42R@newsletter",
+      newsletterName: CHANNEL_NAME,
+      serverMessageId: 1,
+    },
+    externalAdReply: {
+      title: CHANNEL_NAME,
+      body: "View channel • اضغط لمتابعة القناة",
+      mediaType: 1,
+      renderLargerThumbnail: false,
+      sourceUrl: CHANNEL_URL,
+      mediaUrl: CHANNEL_URL,
+    },
+  };
+}
+
+async function sendStyled(sock, jid, text, quoted, mentions = [], extra = {}) {
+  const badge = pick(["⚡", "🔥", "🧛🏻", "✨", "🚀", "👑"]);
+  const formatted =
+    `${badge} *${CHANNEL_NAME}* ${badge}\n` +
+    `━━━━━━━━━━━━━━━━━━\n` +
+    `${text}\n` +
+    `━━━━━━━━━━━━━━━━━━\n` +
+    `🔗 View channel: ${CHANNEL_URL}`;
+
+  return sock.sendMessage(
+    jid,
+    { text: formatted, contextInfo: buildChannelContext(mentions), ...extra },
+    quoted ? { quoted } : {}
+  );
+}
+
+async function sendMediaStyled(sock, jid, type, buffer, caption, quoted, mentions = []) {
+  const badge = pick(["🔥", "⚡", "✨", "🧛🏻"]);
+  const fullCaption =
+    `${badge} *${CHANNEL_NAME}* ${badge}\n` +
+    `${caption}\n` +
+    `🔗 View channel: ${CHANNEL_URL}`;
+
+  return sock.sendMessage(
+    jid,
+    { [type]: buffer, caption: fullCaption, contextInfo: buildChannelContext(mentions) },
+    quoted ? { quoted } : {}
+  );
+}
+
+function isDev(m, sock, jid) {
+  const sender = m.key?.fromMe ? (sock.user?.id || "") : (m.key?.participant || m.key?.participantAlt || jid || "");
+  const alt = m.key?.participantAlt || "";
+  return [normalizePhone(sender), normalizePhone(alt)].some((n) => n && DEV_NUMBERS.includes(n));
+}
+
+async function isGroupAdmin(sock, jid, userJid) {
+  if (!jid.endsWith("@g.us")) return false;
+  try {
+    const meta = await sock.groupMetadata(jid);
+    const uNum = normalizePhone(userJid);
+    const p = meta.participants.find((x) => normalizePhone(x.id) === uNum || x.id === userJid);
+    return Boolean(p && (p.admin === "admin" || p.admin === "superadmin"));
+  } catch {
+    return false;
+  }
+}
+
+async function getProfilePicBuffer(sock, jid) {
+  try {
+    const url = await sock.profilePictureUrl(jid, "image");
+    const res = await fetch(url);
+    const arr = await res.arrayBuffer();
+    return Buffer.from(arr);
+  } catch {
+    return null;
+  }
+}
+
 function attachBotEvents(sock, phone = "default") {
   console.log("BOT_HANDLER_ATTACHED", phone);
-  const { default: makeWASocket, useMultiFileAuthState, fetchLatestBaileysVersion, DisconnectReason, downloadContentFromMessage } = require("@whiskeysockets/baileys");
-  const pino = require("pino");
-  const fs = require("fs");
-  const { execFile } = require("child_process");
-  const cmds = require("./commands");
 
-  const PHONE = (process.argv[2] || "201282655010").replace(/\D/g, "");
-  const ALLOW_ZARF = false;
-  const CHANNEL_NAME = "𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋";
-  const CHANNEL_URL = "https://whatsapp.com/channel/0029VbEWC3v3bbV7m3HWq42R";
-  const DEV_NUMBERS = ["201096593329", "201282655010"];
-  const devCmdNames = [
-    "رشق_قوي", "رشق", "نظام", "برا", "كتم",
-    "الغاء_كتم", "رول", "قفل_الجروب", "فتح_الجروب", "زرف",
-  ];
-
-  const normalizePhone = (v = "") => {
-    const d = String(v).split("@")[0].split(":")[0].replace(/\D/g, "");
-    return d.startsWith("01") && d.length === 11 ? "2" + d : d;
-  };
-
-  const isDevSender = (msg, sockRef, jid) => {
-    const sender = msg?.key?.fromMe ? (sockRef?.user?.id || "") : (msg?.key?.participant || jid || "");
-    const alt = msg?.key?.participantAlt || "";
-    return [normalizePhone(sender), normalizePhone(alt)].some((n) => n && DEV_NUMBERS.includes(n));
-  };
-
-  const CACHE_FILE = "./msg_cache.json";
-  const DATA_FILE = "./bot_data.json";
-  const loadJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return d; } };
-  const saveJson = (f, d) => { try { fs.writeFileSync(f, JSON.stringify(d, null, 2)); } catch {} };
-  const msgCache = loadJson(CACHE_FILE, {});
-  const botData = loadJson(DATA_FILE, { points: {}, muted: {}, botSpam: {}, botSpam4: {}, sessions: [] });
-  botData.botSpam4 = botData.botSpam4 || {};
-  const pick = (a) => a[Math.floor(Math.random() * a.length)];
-  const rand = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
-
-  async function sendStyled(sockRef, jid, text, quoted, mentions = []) {
-    const footer = "Follow the " + CHANNEL_NAME + " channel on WhatsApp: " + CHANNEL_URL;
-    const payload = { text: text + "\n\n" + footer };
-    if (mentions.length) payload.mentions = mentions;
-    return sockRef.sendMessage(jid, payload, quoted ? { quoted } : {});
-  }
-
-  function unwrap(msg) {
-    let m = msg;
-    for (let i = 0; i < 5 && m; i++) {
-      const next = m.ephemeralMessage?.message || m.viewOnceMessage?.message || m.viewOnceMessageV2?.message || m.editedMessage?.message || m;
-      if (next === m) break;
-      m = next;
-    }
-    return m;
-  }
-
-  function downloadVideo(url, outFile) {
-    return new Promise((resolve, reject) => {
-      execFile("yt-dlp", ["-f", "mp4", "-o", outFile, url], { timeout: 120000 }, (err) => err ? reject(err) : resolve(outFile));
-    });
-  }
-
-  const xoGames = {};
-  const XO_NUMS = ["1️⃣","2️⃣","3️⃣","4️⃣","5️⃣","6️⃣","7️⃣","8️⃣","9️⃣"];
-  const XO_WINS = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
-  function renderXo(board) {
-    const cell = (i) => board[i] === "X" ? "❌" : board[i] === "O" ? "⭕" : XO_NUMS[i];
-    return [0,3,6].map((r) => cell(r) + " | " + cell(r+1) + " | " + cell(r+2)).join("\n━━━━━━━━━━\n");
-  }
-  function checkXoWin(board) {
-    for (const [a,b,c] of XO_WINS) if (board[a] && board[a] === board[b] && board[a] === board[c]) return board[a];
-    return board.every(Boolean) ? "DRAW" : null;
-  }
-  function pickBotMove(board) {
-    for (const mark of ["O", "X"]) {
-      for (const [a,b,c] of XO_WINS) {
-        const line = [board[a], board[b], board[c]];
-        if (line.filter((x) => x === mark).length === 2 && line.includes(null)) {
-          return [a,b,c][line.indexOf(null)];
-        }
+  sock.ev.on("group-participants.update", async ({ id, participants, action }) => {
+    for (const u of participants) {
+      const num = u.split("@")[0];
+      const pic = await getProfilePicBuffer(sock, u);
+      if (action === "add") {
+        const txt = `نورت الجروب يا @${num} 😘\nزينو بيمسي عليك يعم 😋`;
+        if (pic) await sendMediaStyled(sock, id, "image", pic, txt, null, [u]);
+        else await sendStyled(sock, id, txt, null, [u]);
+      }
+      if (action === "remove") {
+        const txt = `بايي بايي يا @${num} نورتنا لو حبيت ترجع تاني تنور ♥️`;
+        if (pic) await sendMediaStyled(sock, id, "image", pic, txt, null, [u]);
+        else await sendStyled(sock, id, txt, null, [u]);
       }
     }
-    if (!board[4]) return 4;
-    const free = board.map((v,i) => v ? null : i).filter((v) => v !== null);
-    return free[Math.floor(Math.random() * free.length)];
-  }
+  });
 
-  async function startBot() {
-    const { state, saveCreds } = await useMultiFileAuthState("./auth");
-    const { version } = await fetchLatestBaileysVersion();
-    const sockClient = makeWASocket({ version, auth: state, logger: pino({ level: "silent" }), printQRInTerminal: false, browser: ["Ubuntu", "Chrome", "20.0.0"] });
-    sockClient.ev.on("creds.update", saveCreds);
-    sockClient.ev.on("connection.update", async ({ connection, lastDisconnect, qr }) => {
-      if (!state.creds.registered && (connection === "connecting" || qr) && !sockClient._pairRequested) {
-        sockClient._pairRequested = true;
-        setTimeout(async () => {
-          try { console.log("PAIRING_CODE:", await sockClient.requestPairingCode(PHONE)); } catch (e) { console.log("PAIR_ERR:", e?.message || e); }
-        }, 1500);
-      }
-      if (connection === "open") {
-        console.log("BOT_CONNECTED_READY");
-        if (!botData.sessions.includes(PHONE)) { botData.sessions.push(PHONE); saveJson(DATA_FILE, botData); }
-      }
-      if (connection === "close") {
-        const code = lastDisconnect?.error?.output?.statusCode;
-        if (code !== DisconnectReason.loggedOut) setTimeout(startBot, 4000);
-      }
-    });
+  sock.ev.on("messages.upsert", async ({ messages }) => {
+    const m = messages?.[0];
+    const msg = unwrap(m?.message);
+    if (!m || !msg) return;
 
-    sockClient.ev.on("group-participants.update", async ({ id, participants, action }) => {
-      for (const u of participants) {
-        const num = u.split("@")[0];
-        if (action === "add") await sendStyled(sockClient, id, "أهلاً بيك يا @" + num + " نورت الجروب 👋", null, [u]);
-        if (action === "remove") await sendStyled(sockClient, id, "مع السلامة يا @" + num + " 👋", null, [u]);
+    const jid = m.key.remoteJid;
+    const isGroup = jid.endsWith("@g.us");
+    const sender = m.key.participant || m.key.participantAlt || jid;
+    const body = (
+      msg.conversation ||
+      msg.extendedTextMessage?.text ||
+      msg.imageMessage?.caption ||
+      msg.videoMessage?.caption ||
+      ""
+    ).trim();
+
+    if (m.key.id && !m.key.fromMe) {
+      const mediaType = msg.imageMessage ? "image" : msg.videoMessage ? "video" : msg.audioMessage ? "audio" : msg.documentMessage ? "document" : null;
+      const mediaObj = msg.imageMessage || msg.videoMessage || msg.audioMessage || msg.documentMessage || null;
+      msgCache[m.key.id] = { jid, sender, text: body || null, mediaType, mediaObj, ts: Date.now() };
+      saveJson(CACHE_FILE, msgCache);
+    }
+
+    if (botData.muted[`${jid}:${sender}`] && !m.key.fromMe) {
+      try { await sock.sendMessage(jid, { delete: m.key }); } catch {}
+      return;
+    }
+
+    if (isGroup && botData.antiLink[jid] && /(https?:\/\/|chat\.whatsapp\.com|t\.me)/i.test(body) && !m.key.fromMe) {
+      try { await sock.sendMessage(jid, { delete: m.key }); } catch {}
+      return;
+    }
+
+    if (isGroup && Array.isArray(botData.antiWords[jid]) && !m.key.fromMe) {
+      const lower = body.toLowerCase();
+      if (botData.antiWords[jid].some((w) => w && lower.includes(w.toLowerCase()))) {
+        try { await sock.sendMessage(jid, { delete: m.key }); } catch {}
+        return;
       }
-    });
+    }
 
-    sockClient.ev.on("messages.upsert", async ({ messages, type }) => {
-      const revStr = (t = "") => [...String(t)].reverse().join("");
-      const cleanAr = (t = "") => String(t)
-        .replace(/[\u064B-\u065F\u0670\u200B-\u200F\u202A-\u202E]/g, "")
-        .replace(/\s+/g, " ")
-        .trim()
-        .normalize("NFC");
-      const matchCmd = (cmdVal, target) => {
-        const a = cleanAr(cmdVal);
-        const b = cleanAr(target);
-        const ra = cleanAr(revStr(cmdVal));
-        const rb = cleanAr(revStr(target));
-        return cmdVal === target || revStr(cmdVal) === target || a === b || ra === b || a === rb || ra === rb;
-      };
+    if (isGroup && !m.key.fromMe && body) {
+      const key = `${jid}:${sender}`;
+      const now = Date.now();
+      const tr = botData.spamTracker[key] || { times: [], strikes: 0 };
+      tr.times = tr.times.filter((t) => now - t < 5000);
+      tr.times.push(now);
+      if (tr.times.length >= 5) {
+        tr.strikes += 1;
+        tr.times = [];
+        const mins = tr.strikes === 1 ? 5 : 10;
+        botData.muted[key] = true;
+        saveJson(DATA_FILE, botData);
+        await sendStyled(sock, jid, `🚫 تم كتم @${sender.split("@")[0]} لمدة ${mins} دقائق بسبب السبام.`, m, [sender]);
+        setTimeout(() => {
+          delete botData.muted[key];
+          saveJson(DATA_FILE, botData);
+        }, mins * 60 * 1000);
+      }
+      botData.spamTracker[key] = tr;
+      saveJson(DATA_FILE, botData);
+    }
 
-      // FORCE_LID_PING_V2
-      const mDbg = messages && messages[0];
-      const jidDbg = mDbg?.key?.remoteJid || "";
-      const txtDbg = (mDbg?.message?.conversation || mDbg?.message?.extendedTextMessage?.text || mDbg?.message?.ephemeralMessage?.message?.conversation || mDbg?.message?.ephemeralMessage?.message?.extendedTextMessage?.text || "").trim();
-      if (["ping", "!ping", ".بوت", "!help"].includes(txtDbg)) {
-        try {
-          console.log("CMD_RAW:", JSON.stringify(txtDbg), "REV:", JSON.stringify(revStr(txtDbg)));
-          await sockClient.sendMessage(jidDbg, { text: "شغال ✅ " + txtDbg }, { quoted: mDbg });
-          console.log("FORCE_OK:", jidDbg, txtDbg);
-        } catch (e) {
-          console.log("FORCE_ERR:", jidDbg, txtDbg, e?.message || e);
+    if (!body) return;
+
+    const normalized = cleanCmd(body);
+    const parts = normalized.split(" ");
+    const cmdTwo = parts.slice(0, 2).join(" ");
+    const cmdOne = parts[0];
+    const rest = body.slice(body.indexOf(" ") + 1).trim();
+
+    const ctx = msg.extendedTextMessage?.contextInfo || msg.imageMessage?.contextInfo || msg.videoMessage?.contextInfo || {};
+    const target = ctx.participant || ctx.mentionedJid?.[0] || sender;
+
+    if (botData.secretGame[jid] && !normalized.startsWith(".")) {
+      const g = botData.secretGame[jid];
+      if (normalized === g.word.toLowerCase()) {
+        delete botData.secretGame[jid];
+        saveJson(DATA_FILE, botData);
+        return sendStyled(sock, jid, `🏆 مبروك يا @${sender.split("@")[0]}! خمنت كلمة السر صح: *${g.word}*`, m, [sender]);
+      }
+    }
+    if (botData.fastGame[jid] && !normalized.startsWith(".")) {
+      delete botData.fastGame[jid];
+      saveJson(DATA_FILE, botData);
+      return sendStyled(sock, jid, `⚡ مبروك فزت يا @${sender.split("@")[0]}!`, m, [sender]);
+    }
+    if (botData.guessGame[jid] && /^[1-9]$|^[12][0-9]$|^30$/.test(normalized)) {
+      const secretNum = botData.guessGame[jid];
+      const userNum = Number(normalized);
+      delete botData.guessGame[jid];
+      saveJson(DATA_FILE, botData);
+      return sendStyled(
+        sock,
+        jid,
+        userNum === secretNum
+          ? `🎯 جامد! رقمك *${userNum}* صح 100%!`
+          : `🎲 اختارت *${userNum}* والرقم الصحيح كان *${secretNum}*.`,
+        m
+      );
+    }
+
+    if (!botData.publicMode && !isDev(m, sock, jid) && normalized.startsWith(".")) {
+      return sendStyled(sock, jid, "🔒 البوت في وضع الخاص حالياً للمطورين فقط.", m);
+    }
+
+    const matchedKey =
+      [".استرجاع صوره", ".استرجاع رسائل", ".عرضض قوي", ".بوت عام", ".بوت خاص", ".رخامه البوت", ".قفل الجروب", ".فتح الجروب", ".الغاء كتم", ".نسخ الجروب", ".اسم_جروب", ".رابط_الجروب", ".وصف_الجروب", ".حاله_البوت", ".مضاد_روابط", ".مضاد_كلمات", ".مضاد_سبام", ".تخمين_رقم", ".نسبه_غباء", ".نسبه_ذكاء", ".نسبه حب", ".زين_بيحب_رينو", ".كلمه_السر", ".اسرع_اجابه", ".صح_غلط", ".لو_خيروك", ".سحب صوره", ".اوامريي", ".بوتي", ".طرد", ".رول", ".كتم", ".تحكم", ".ترحيب", ".وداع", ".زوجني", ".طلاق", ".تثبيت", ".منشن", ".لخص", ".معلوماتي", ".وقت", ".نكته", ".حكمه", ".لغر", ".حقيقه", ".سؤال", ".صراحه", ".مستواي", ".قرعه", "الغاء_مضاد", ".حظك", ".احح", ".لقب", ".نرد", ".عمله", ".لون", ".اختار", ".عرض", "زينو", "استفسار", "بحبك", "مش_بحبك", "نور_عيوني", "بوت", "رينو", "محتاج", "زينن", "رنودتيي"].find(
+        (k) => normalized === k || cmdTwo === k || cmdOne === k
+      );
+
+    if (matchedKey && botData.disabledCmds[matchedKey] && matchedKey !== ".تحكم" && !isDev(m, sock, jid)) {
+      return sendStyled(sock, jid, `⛔ الأمر *${matchedKey}* متوقف حالياً.`, m);
+    }
+
+    const isDevCmd =
+      normalized.startsWith(".استرجاع صوره") ||
+      normalized.startsWith(".استرجاع رسائل") ||
+      normalized.startsWith(".عرضض قوي") ||
+      normalized.startsWith(".عرض") ||
+      normalized.startsWith(".سحب صوره");
+
+    if (isDevCmd && !isDev(m, sock, jid)) {
+      return sendStyled(sock, jid, "هذا الأمر للمطورين الأعلى فقط.", m);
+    }
+
+    try {
+      if (normalized.startsWith(".استرجاع صوره")) {
+        const lastImg = Object.values(msgCache).reverse().find((x) => x.jid === jid && x.mediaType === "image" && x.mediaObj);
+        if (!lastImg) return sendStyled(sock, jid, "⚠️ مفيش صورة ممسوحة محفوظة.", m);
+        const stream = await downloadContentFromMessage(lastImg.mediaObj, "image");
+        const chunks = [];
+        for await (const ch of stream) chunks.push(ch);
+        return sendMediaStyled(sock, jid, "image", Buffer.concat(chunks), "تم استرجاع الصوره بواسطه عمك زينو 😋", m);
+      }
+
+      if (normalized.startsWith(".استرجاع رسائل")) {
+        const items = Object.values(msgCache).filter((x) => x.jid === jid && x.text).slice(-10);
+        if (!items.length) return sendStyled(sock, jid, "⚠️ مفيش رسائل محفوظة.", m);
+        const list = items.map((x, i) => `${i + 1}. ${x.text}`).join("\n");
+        return sendStyled(sock, jid, `📩 الرسائل المحفوظة:\n${list}\n\nتم استرجاع الرسائل بواسطه عمك زينو 😋`, m);
+      }
+
+      if (normalized === ".عرض") {
+        const qImg = ctx.quotedMessage?.imageMessage;
+        if (!qImg) return sendStyled(sock, jid, "⚠️ اعمل ريبلاي على صورة بالأمر .عرض", m);
+        const stream = await downloadContentFromMessage(qImg, "image");
+        const chunks = [];
+        for await (const ch of stream) chunks.push(ch);
+        return sendMediaStyled(sock, jid, "image", Buffer.concat(chunks), "تم عرض الصورة 📸", m);
+      }
+
+      if (normalized.startsWith(".عرضض قوي")) {
+        const q = ctx.quotedMessage;
+        if (!q) return sendStyled(sock, jid, "⚠️ اعمل ريبلاي على أي رسالة أو ميديا بالأمر .عرضض قوي", m);
+        if (q.imageMessage) {
+          const stream = await downloadContentFromMessage(q.imageMessage, "image");
+          const chunks = []; for await (const ch of stream) chunks.push(ch);
+          return sendMediaStyled(sock, jid, "image", Buffer.concat(chunks), "عرض قوي لصورة 🔥", m);
         }
+        if (q.videoMessage) {
+          const stream = await downloadContentFromMessage(q.videoMessage, "video");
+          const chunks = []; for await (const ch of stream) chunks.push(ch);
+          return sendMediaStyled(sock, jid, "video", Buffer.concat(chunks), "عرض قوي لفيديو 🔥", m);
+        }
+        if (q.audioMessage) {
+          const stream = await downloadContentFromMessage(q.audioMessage, "audio");
+          const chunks = []; for await (const ch of stream) chunks.push(ch);
+          return sock.sendMessage(jid, { audio: Buffer.concat(chunks), ptt: true, contextInfo: buildChannelContext() }, { quoted: m });
+        }
+        const txt = q.conversation || q.extendedTextMessage?.text || "محتوى غير نصي";
+        return sendStyled(sock, jid, `📜 محتوى الرسالة:\n${txt}`, m);
       }
 
-      console.log("MSG_UPSERT_HIT", type, messages?.length || 0, messages?.[0]?.key?.remoteJid, messages?.[0]?.key?.fromMe);
-      const m = messages?.[0];
-      const msg = unwrap(m?.message);
-      if (!m || !msg) return;
-      const jid = m.key.remoteJid;
-      const isGroup = jid.endsWith("@g.us");
-      const sender = m.key.participant || jid;
-      const body = (msg.conversation || msg.extendedTextMessage?.text || msg.imageMessage?.caption || "").trim();
-      if (!body && !msg.protocolMessage) return;
-
-      if (m.key.id && !m.key.fromMe) {
-        msgCache[m.key.id] = { jid, sender, text: body || null, hasImage: Boolean(msg.imageMessage), imageMsg: msg.imageMessage || null };
-        saveJson(CACHE_FILE, msgCache);
+      if (normalized.startsWith(".سحب صوره")) {
+        const pic = await getProfilePicBuffer(sock, target);
+        if (!pic) return sendStyled(sock, jid, "⚠️ مفيش صورة ملف شخصي متاحة.", m);
+        return sendMediaStyled(sock, jid, "image", pic, `صورة @${target.split("@")[0]}`, m, [target]);
       }
-      const protocol = msg.protocolMessage;
-      if (protocol?.type === 0 && protocol.key?.id) {
-        const c = msgCache[protocol.key.id];
-        if (c?.text) await sendStyled(sockClient, jid, "🗑️ استرجاع رسالة محذوفة:\n" + c.text, m);
-        if (c?.hasImage && c.imageMsg) {
-          try {
-            const stream = await downloadContentFromMessage(c.imageMsg, "image");
-            const chunks = []; for await (const ch of stream) chunks.push(ch);
-            await sockClient.sendMessage(jid, { image: Buffer.concat(chunks), caption: "🖼️ استرجاع صورة محذوفة\n\nFollow the " + CHANNEL_NAME + " channel on WhatsApp: " + CHANNEL_URL }, { quoted: m });
-          } catch {}
+
+      if (normalized === ".بوت عام") {
+        botData.publicMode = true; saveJson(DATA_FILE, botData);
+        return sendStyled(sock, jid, "🌐 تم تفعيل وضع *البوت العام* — الكل يقدر يستخدمه في الشات.", m);
+      }
+
+      if (normalized === ".بوت خاص") {
+        if (!isDev(m, sock, jid)) return sendStyled(sock, jid, "هذا الأمر للمطورين الأعلى فقط.", m);
+        botData.publicMode = false; saveJson(DATA_FILE, botData);
+        return sendStyled(sock, jid, "🔒 تم تفعيل وضع *البوت الخاص*.", m);
+      }
+
+      if (normalized === ".بوتي") {
+        const ram = (process.memoryUsage().rss / 1024 / 1024).toFixed(1);
+        return sendStyled(sock, jid, `📡 حالة الاتصال: متصل ومستقر ✅\n⚡ السرعة: فورية\n💾 الذاكرة: ${ram} MB\n🔥 التفاعل: 100%`, m);
+      }
+
+      if (normalized === ".اوامريي") return sendStyled(sock, jid, cmds.HELP_TEXT, m);
+
+      if (normalized === ".رخامه البوت") {
+        for (let i = 0; i < 20; i++) {
+          await sendStyled(sock, jid, `(${i + 1}/20) زينو عمكم 🧛🏻جايي يرخم جاهزين 😋`, m);
+          await sleep(250);
         }
         return;
       }
 
-      if (botData.muted[jid + ":" + sender]) { try { await sockClient.sendMessage(jid, { delete: m.key }); } catch {} return; }
-
-      // DBG_PING_FIX
-      console.log("DBG_MSG:", jid, "fromMe=", m.key.fromMe, "body=", JSON.stringify(body));
-      const parts = body.split(/\s+/);
-      const cmd = (parts[0] || "").trim().normalize("NFC");
-      if (matchCmd(cmd, "ping") || revStr(cmd) === "ping" || matchCmd(cmd, ".بوت")) {
-        try {
-          await sockClient.sendMessage(jid, { text: "شغال ✅ (" + cmd + ")" }, { quoted: m });
-          console.log("DBG_SENT_OK:", cmd);
-        } catch (err) {
-          console.log("DBG_SEND_ERR:", err?.message || err);
-        }
+      const adminOnly = [".طرد", ".رول", ".قفل الجروب", ".فتح الجروب", ".كتم", ".الغاء كتم", ".نسخ الجروب", ".تحكم"];
+      if (adminOnly.some((c) => normalized.startsWith(c)) && isGroup && !isDev(m, sock, jid)) {
+        if (!(await isGroupAdmin(sock, jid, sender))) return sendStyled(sock, jid, "🛡️ الأمر ده للأدمن فقط.", m);
       }
-      const rest = body.slice(parts[0]?.length || 0).trim();
-      const ctx = msg.extendedTextMessage?.contextInfo || msg.imageMessage?.contextInfo;
-      const target = ctx?.participant || ctx?.mentionedJid?.[0] || sender;
 
-      const reactBurst = async (key, emojis, count = 10) => {
-        for (let i = 0; i < count; i++) {
-          await sockClient.sendMessage(jid, { react: { text: emojis[i % emojis.length], key } });
-          await new Promise((r) => setTimeout(r, 180));
-        }
-      };
-      const addPoints = (u, p) => { botData.points[u] = (botData.points[u] || 0) + p; saveJson(DATA_FILE, botData); };
-
-      const replies = {
-        "نور_عيوني": "رينو مرات زين ❤️❤️❤️ بحبك اوي",
-        "رنودتي": "حقك عليا يرنودتي اني كنت مشغول ومش بكلمك بس ولله انا بحبك ومن دلوقتي مش هسيبك",
-        "بحبك": "وانا مش بحبك",
-        "بكرهك": "ومين قالك تحبني يا معفن انتا",
-        "عمك": "عمك زينو صاحب البوت داا",
-        "زينو": "صاحب البوت دا يعم خط احمر",
-        "زينوو": "يعم دا صاحب البوت خط احمر يعم ليحبسنا",
-        "مجال": "عايز تتعلم ليه بقا",
-        "المجال": "زينو المجال من ايام زمان من ايام ما كان اسمو فلكس ومنيمكو من الضهر يشويه هلافيت",
-        "زهقان": "عايز اي واسليك",
-        "استفسار": "عايز اي يحلتها — معرفش والله عيط بعيد بقا",
-        "استفسار_لصاحب_البوت": "اتفضل بس ياريت يكون حاجه مهمه اوي ابعت في اي رد ف القناه يا زين محتاجك بجد",
-        "!help": cmds.HELP_TEXT,
-        "ping": "شغال يمعلم ⚡",
-        "!ping": "شغال يمعلم ⚡"
-      };
-
-      try {
-        const isProtected = devCmdNames.some((name) => matchCmd(cmd, name));
-        if (isProtected && !isDevSender(m, sockClient, jid)) {
-          return sendStyled(sockClient, jid, "الأمر ده للمطورين والمشتركين بس (50 جنيه/شهر دعم للمستشفى).", m);
-        }
-
-        if (matchCmd(cmd, ".بوتت")) {
-          const key = jid + ":" + sender;
-          const c = (botData.botSpam4[key] || 0) + 1;
-          botData.botSpam4[key] = c;
-          saveJson(DATA_FILE, botData);
-          const reply =
-            c === 1 ? "اتفضل اقرفنا" :
-            c === 2 ? "عايز يعم متقرفنيش بقا" :
-            c === 3 ? "بقولك اي انت بضان خلي بالك" :
-            "انت عيل بضان وانا هركبك بقا انا حذرتك تلت مرات";
-          await sendStyled(sockClient, jid, reply, m);
-          return;
-        }
-        if (matchCmd(cmd, ".نظامي")) {
-          await sendStyled(sockClient, jid, "نظام اشتراك: لو عايز بوت مطور نسخه المطورين ابعت ف القناه زين عايز نسخه المطورين", m);
-          return;
-        }
-        if (matchCmd(cmd, "معلم")) {
-          await sendStyled(sockClient, jid, "دا زينو يعممم اوعي تتكلم", m);
-          return;
-        }
-        if (matchCmd(cmd, "زين_بيحب_رينو")) {
-          const loveMsg =
-            "يا أجمل صدفة في عمري، وجودك لحاله بيخلي الدنيا أهدى وأحلى، وكل تفصيل فيكي بياخد قلبي من أول ثانية. مهما عدّت الأيام واختلفت الظروف، حبك ثابت جوايا ومش بيتغير.\n\nزين بيحبك اوي يا رينو ولله وبيعشقكك يا بنوتت زين";
-          await sendStyled(sockClient, jid, loveMsg, m);
-          return;
-        }
-        if (matchCmd(cmd, "تعارفنا")) {
-          await sendStyled(sockClient, jid, "اتعرفنا يوم 7/20 يا رنودتي ومكملين لحد اخر العمر سوا ياروحي ان شاء الله", m);
-          return;
-        }
-
-        if (matchCmd(cmd, ".اوامر")) { await sendStyled(sockClient, jid, cmds.HELP_TEXT, m); return; }
-        if (matchCmd(cmd, ".لعبه") || revStr(cmd) === ".لعبه" || matchCmd(cmd, ".xo")) {
-          xoGames[jid] = { board: Array(9).fill(null), player: sender };
-          await sendStyled(sockClient, jid, "🎮 بدأت لعبة XO!\nأنت ❌ | البوت ⭕\nابعت رقم من 1 لـ 9 على طول:\n\n" + renderXo(xoGames[jid].board), m);
-          return;
-        }
-        if (matchCmd(cmd, ".انهاء_لعبه")) { delete xoGames[jid]; await sendStyled(sockClient, jid, "🛑 تم إنهاء لعبة XO.", m); return; }
-        if (xoGames[jid] && /^[1-9]$/.test(body.trim())) {
-          const g = xoGames[jid];
-          const idx = Number(body.trim()) - 1;
-          if (g.board[idx]) { await sendStyled(sockClient, jid, "⚠️ الخانة دي محجوزة، اختار رقم فاضي من 1 لـ 9.", m); return; }
-          g.board[idx] = "X";
-          let res = checkXoWin(g.board);
-          if (!res) {
-            const bIdx = pickBotMove(g.board);
-            if (bIdx !== undefined) g.board[bIdx] = "O";
-            res = checkXoWin(g.board);
-          }
-          const status = res === "X" ? "🏆 مبروك كسبت الجولة!" : res === "O" ? "🤖 البوت كسب الجولة!" : res === "DRAW" ? "🤝 تعادل!" : "🎯 دورك — ابعت رقم من 1 لـ 9";
-          await sendStyled(sockClient, jid, status + "\n\n" + renderXo(g.board), m);
-          if (res) delete xoGames[jid];
-          return;
-        }
-
-        const replyKey = Object.keys(replies).find((k) => matchCmd(cmd, k));
-        if (replyKey) await sendStyled(sockClient, jid, "✨ " + replies[replyKey], m);
-        else if (matchCmd(cmd, "بوت")) {
-          const c = (botData.botSpam[jid] || 0) + 1; botData.botSpam[jid] = c; saveJson(DATA_FILE, botData);
-          await sendStyled(sockClient, jid, c === 1 ? "اتفضل يعم اقرفنا 😒" : c === 2 ? "اي يعم بطل رخامه 🙄" : "دا انت بضان هوا مفيش غيري ولا اي 💀", m);
-        } else if (matchCmd(cmd, "لوح")) await sendStyled(sockClient, jid, pick(cmds.LOW_KICK), m);
-        else if (matchCmd(cmd, "قول")) await sendStyled(sockClient, jid, "🗣️ " + (rest || "اكتب كلام بعد قول."), m);
-        else if (matchCmd(cmd, "بوتي")) await sendStyled(sockClient, jid, "📡 اتصال البوت: " + (process.memoryUsage().rss / 1024 / 1024).toFixed(1) + " MB | قوي وسريع", m);
-        else if (matchCmd(cmd, "جلسات")) await sendStyled(sockClient, jid, "📱 الجلسات:\n" + (botData.sessions.join("\n") || PHONE), m);
-        else if (matchCmd(cmd, "نكته")) await sendStyled(sockClient, jid, pick(cmds.JOKES), m);
-        else if (matchCmd(cmd, "انصحني")) await sendStyled(sockClient, jid, pick(cmds.ADVICE), m);
-        else if (matchCmd(cmd, "ديني")) await sendStyled(sockClient, jid, pick(cmds.RELIGIOUS), m);
-        else if (matchCmd(cmd, "رعب")) await sendStyled(sockClient, jid, pick(cmds.HORROR), m);
-        else if (matchCmd(cmd, "تنبؤ")) await sendStyled(sockClient, jid, "🔮 تنبؤ مستقبلك: " + rand(10, 99) + "% نجاح بعد ما تبطل تأجيل.", m);
-        else if (matchCmd(cmd, "خمن_عمري")) await sendStyled(sockClient, jid, "🎂 بخمن عمرك: " + rand(15, 35) + " سنة.", m);
-        else if (matchCmd(cmd, "حظك")) await sendStyled(sockClient, jid, "🍀 حظك اليوم: " + rand(1, 100) + "%", m);
-        else if (matchCmd(cmd, "حب")) await sendStyled(sockClient, jid, "❤️ نسبة الحب: " + rand(1, 100) + "%", m);
-        else if (matchCmd(cmd, "فضيحه")) await sendStyled(sockClient, jid, pick(cmds.SCANDALS), m);
-        else if (matchCmd(cmd, "تحقيق")) await sendStyled(sockClient, jid, "🕵️ تحقيق مع @" + target.split("@")[0] + ": كنت فين الساعة 3 الفجر؟", m, [target]);
-        else if (matchCmd(cmd, "لعبه_اسئله")) await sendStyled(sockClient, jid, pick(cmds.QUESTIONS), m);
-        else if (matchCmd(cmd, "لو_خيروك")) await sendStyled(sockClient, jid, pick(cmds.THIS_OR_THAT), m);
-        else if ((matchCmd(cmd, "مين_حبيبي") || revStr(cmd) === "مين_حبيبي") && isGroup) { const u = pick((await sockClient.groupMetadata(jid)).participants).id; await sendStyled(sockClient, jid, "❤️ هوا دا @" + u.split("@")[0], m, [u]); }
-        else if ((matchCmd(cmd, "طلقي") || revStr(cmd) === "طلقي") && isGroup) { const u = pick((await sockClient.groupMetadata(jid)).participants).id; await sendStyled(sockClient, jid, "😅 طلاق عشوائي على @" + u.split("@")[0], m, [u]); }
-        else if ((matchCmd(cmd, "مراتي") || revStr(cmd) === "مراتي") && isGroup) { const u = pick((await sockClient.groupMetadata(jid)).participants).id; await sendStyled(sockClient, jid, "💍 جوزك هو @" + u.split("@")[0], m, [u]); }
-        else if (matchCmd(cmd, "نسبه_غباء")) { const p = rand(0, 100); await sendStyled(sockClient, jid, "🤡 نسبة الغباء: " + p + "%" + (p >= 70 ? " — غبي درجة أولى" : ""), m); }
-        else if (matchCmd(cmd, "نسبه_ذكاء")) { const p = rand(0, 100); await sendStyled(sockClient, jid, "🧠 نسبة الذكاء: " + p + "%" + (p >= 70 ? " — ذكي درجة أولى" : ""), m); }
-        else if (matchCmd(cmd, "نسبه_هبد")) { const p = rand(0, 100); await sendStyled(sockClient, jid, "🎭 نسبة الهبد: " + p + "%" + (p >= 70 ? " — هبيد فشخخ يلا" : ""), m); }
-        else if (matchCmd(cmd, "سحب_صوره")) {
-          try { const url = await sockClient.profilePictureUrl(target, "image"); await sockClient.sendMessage(jid, { image: { url }, caption: "🖼️ صورة @" + target.split("@")[0] + "\n\nFollow the " + CHANNEL_NAME + " channel on WhatsApp: " + CHANNEL_URL, mentions: [target] }, { quoted: m }); }
-          catch { await sendStyled(sockClient, jid, "⚠️ مفيش صورة بروفايل ظاهرة.", m); }
-        } else if ((matchCmd(cmd, "عرض") || revStr(cmd) === "عرض") && ctx?.quotedMessage?.imageMessage) {
-          const stream = await downloadContentFromMessage(ctx.quotedMessage.imageMessage, "image");
-          const chunks = []; for await (const ch of stream) chunks.push(ch);
-          await sockClient.sendMessage(jid, { image: Buffer.concat(chunks), caption: "🖼️ تم عرض الصورة\n\nFollow the " + CHANNEL_NAME + " channel on WhatsApp: " + CHANNEL_URL }, { quoted: m });
-        } else if (matchCmd(cmd, "اظهار_رقم")) await sendStyled(sockClient, jid, "📞 الرقم: " + target.split("@")[0], m);
-        else if (matchCmd(cmd, "استرجاع_رسائل")) {
-          const last = Object.values(msgCache).reverse().find((x) => x.jid === jid && x.text);
-          await sendStyled(sockClient, jid, last ? "📩 آخر رسالة محفوظة:\n" + last.text : "⚠️ مفيش رسائل محفوظة.", m);
-        } else if (matchCmd(cmd, "استرجاع_صوره")) {
-          const lastImg = Object.values(msgCache).reverse().find((x) => x.jid === jid && x.hasImage && x.imageMsg);
-          if (!lastImg) return sendStyled(sockClient, jid, "⚠️ مفيش صورة محفوظة.", m);
-          const stream = await downloadContentFromMessage(lastImg.imageMsg, "image");
-          const chunks = []; for await (const ch of stream) chunks.push(ch);
-          await sockClient.sendMessage(jid, { image: Buffer.concat(chunks), caption: "🖼️ آخر صورة محفوظة\n\nFollow the " + CHANNEL_NAME + " channel on WhatsApp: " + CHANNEL_URL }, { quoted: m });
-        } else if (matchCmd(cmd, "صوت")) {
-          if (fs.existsSync("./laugh.ogg")) await sockClient.sendMessage(jid, { audio: fs.readFileSync("./laugh.ogg"), mimetype: "audio/ogg; codecs=opus", ptt: true }, { quoted: m });
-          else await sendStyled(sockClient, jid, "🎙️ ارفع ملف laugh.ogg جوه ~/bot.", m);
-        } else if (matchCmd(cmd, "رابط") || revStr(cmd) === "رابط" || matchCmd(cmd, "لينك")) {
-          if (!rest || !/^https?:\/\//i.test(rest)) return sendStyled(sockClient, jid, "🔗 ابعت لينك فيديو صحيح بعد الأمر.", m);
-          const outFile = "./dl_" + Date.now() + ".mp4";
-          try { await sendStyled(sockClient, jid, "⏳ جاري التحميل...", m); await downloadVideo(rest, outFile); await sockClient.sendMessage(jid, { video: fs.readFileSync(outFile), caption: "✅ تم التحميل\n\nFollow the " + CHANNEL_NAME + " channel on WhatsApp: " + CHANNEL_URL }, { quoted: m }); }
-          catch { await sendStyled(sockClient, jid, "⚠️ مفيش yt-dlp متثبت أو الرابط غير مدعوم.", m); }
-          finally { try { fs.unlinkSync(outFile); } catch {} }
-        } else if (matchCmd(cmd, "رشقق")) { await reactBurst(m.key, ["❤️"], 10); addPoints(sender, 1); }
-        else if (matchCmd(cmd, "رشقق_قوي")) { const k = ctx?.stanzaId ? { remoteJid: jid, id: ctx.stanzaId, participant: ctx.participant } : m.key; await reactBurst(k, ["❤️"], 10); addPoints(sender, 1); }
-        else if (matchCmd(cmd, "رشق")) { await reactBurst(m.key, ["😂", "❤️", "😭", "👍"], 10); addPoints(sender, 1); }
-        else if (matchCmd(cmd, "نظام")) await sendStyled(sockClient, jid, "🏆 نقطك: " + (botData.points[sender] || 0), m);
-        else if ((matchCmd(cmd, "برا") || revStr(cmd) === "برا") && isGroup) { await sockClient.groupParticipantsUpdate(jid, [target], "remove"); await sendStyled(sockClient, jid, "🚪 تم الطرد.", m); }
-        else if ((matchCmd(cmd, "كتم") || revStr(cmd) === "كتم") && isGroup) { botData.muted[jid + ":" + target] = true; saveJson(DATA_FILE, botData); await sendStyled(sockClient, jid, "🔇 تم الكتم.", m); }
-        else if ((matchCmd(cmd, "الغاء_كتم") || revStr(cmd) === "الغاء_كتم") && isGroup) { delete botData.muted[jid + ":" + target]; saveJson(DATA_FILE, botData); await sendStyled(sockClient, jid, "🔊 تم إلغاء الكتم.", m); }
-        else if ((matchCmd(cmd, "رول") || revStr(cmd) === "رول") && isGroup) { await sockClient.groupParticipantsUpdate(jid, [target], "promote"); await sendStyled(sockClient, jid, "👑 تمت الترقية.", m); }
-        else if ((matchCmd(cmd, "قفل_الجروب") || revStr(cmd) === "قفل_الجروب") && isGroup) { await sockClient.groupSettingUpdate(jid, "announcement"); await sendStyled(sockClient, jid, "🔒 تم قفل الجروب.", m); }
-        else if ((matchCmd(cmd, "فتح_الجروب") || revStr(cmd) === "فتح_الجروب") && isGroup) { await sockClient.groupSettingUpdate(jid, "not_announcement"); await sendStyled(sockClient, jid, "🔓 تم فتح الجروب.", m); }
-        else if ((matchCmd(cmd, "زرف") || revStr(cmd) === "زرف") && isGroup) {
-          if (!ALLOW_ZARF) return sendStyled(sockClient, jid, "🛡️ زرف مقفول للأمان.", m);
-          const members = (await sockClient.groupMetadata(jid)).participants.map((p) => p.id).filter((id) => !id.includes(PHONE));
-          await sockClient.groupParticipantsUpdate(jid, members, "remove");
-        } else if ((matchCmd(cmd, "ترحيب") || revStr(cmd) === "ترحيب") && isGroup) await sendStyled(sockClient, jid, "👋 أهلاً بيكم", m);
-        else if ((matchCmd(cmd, "وداع") || revStr(cmd) === "وداع") && isGroup) await sendStyled(sockClient, jid, "👋 مع السلامة", m);
-      } catch (e) {
-        console.log("CMD_ERR:", e?.message || e);
+      if (normalized.startsWith(".طرد") && isGroup) {
+        await sock.groupParticipantsUpdate(jid, [target], "remove");
+        return sendStyled(sock, jid, `ثواني ويطير @${target.split("@")[0]} برعايه 😋 ZAINO BOT`, m, [target]);
       }
-    });
-  }
+      if (normalized.startsWith(".رول") && isGroup) {
+        await sock.groupParticipantsUpdate(jid, [target], "promote");
+        return sendStyled(sock, jid, `👑 تمت ترقية @${target.split("@")[0]} لأدمن.`, m, [target]);
+      }
+      if (normalized === ".قفل الجروب" && isGroup) {
+        await sock.groupSettingUpdate(jid, "announcement");
+        return sendStyled(sock, jid, "🔒 تم قفل الجروب — الأدمن فقط يقدر يتكلم.", m);
+      }
+      if (normalized === ".فتح الجروب" && isGroup) {
+        await sock.groupSettingUpdate(jid, "not_announcement");
+        return sendStyled(sock, jid, "🔓 تم فتح الجروب — الكل يقدر يتكلم.", m);
+      }
+      if (normalized.startsWith(".كتم") && isGroup) {
+        botData.muted[`${jid}:${target}`] = true; saveJson(DATA_FILE, botData);
+        return sendStyled(sock, jid, `🔇 تم كتم @${target.split("@")[0]} وهتمسح رسائله تلقائياً.`, m, [target]);
+      }
+      if (normalized.startsWith(".الغاء كتم") && isGroup) {
+        delete botData.muted[`${jid}:${target}`]; saveJson(DATA_FILE, botData);
+        return sendStyled(sock, jid, `🔊 تم إلغاء الكتم عن @${target.split("@")[0]}.`, m, [target]);
+      }
+      if (normalized === ".نسخ الجروب" && isGroup) {
+        const meta = await sock.groupMetadata(jid);
+        botData.backups[jid] = {
+          subject: meta.subject,
+          desc: meta.desc || "",
+          participants: meta.participants.map((p) => p.id),
+          savedAt: Date.now(),
+        };
+        saveJson(DATA_FILE, botData);
+        return sendStyled(sock, jid, `📦 تم النسخ برعايه زينوو 🧛🏻\nالاسم: ${meta.subject}\nالأعضاء: ${meta.participants.length}`, m);
+      }
+      if (normalized.startsWith(".تحكم")) {
+        const [, action, ...cmdParts] = normalized.split(" ");
+        const targetCmd = cmdParts.join(" ").trim();
+        if (!action || !targetCmd || !["on", "off"].includes(action)) {
+          return sendStyled(sock, jid, "⚙️ الاستخدام:\n.تحكم off .نكته\n.تحكم on .نكته", m);
+        }
+        if (action === "off") botData.disabledCmds[targetCmd] = true;
+        else delete botData.disabledCmds[targetCmd];
+        saveJson(DATA_FILE, botData);
+        return sendStyled(sock, jid, `✅ تم ${action === "off" ? "إيقاف" : "تشغيل"} الأمر: *${targetCmd}*`, m);
+      }
+      if (normalized.startsWith(".ترحيب") && isGroup) {
+        const pic = await getProfilePicBuffer(sock, target);
+        const txt = `نورت الجروب يا @${target.split("@")[0]} 😘\nزينو بيمسي عليك يعم 😋`;
+        return pic ? sendMediaStyled(sock, jid, "image", pic, txt, m, [target]) : sendStyled(sock, jid, txt, m, [target]);
+      }
+      if (normalized.startsWith(".وداع") && isGroup) {
+        const pic = await getProfilePicBuffer(sock, target);
+        const txt = `بايي بايي يا @${target.split("@")[0]} نورتنا لو حبيت ترجع تاني تنور ♥️`;
+        return pic ? sendMediaStyled(sock, jid, "image", pic, txt, m, [target]) : sendStyled(sock, jid, txt, m, [target]);
+      }
 
-  startBot();
+      if (normalized.startsWith(".زوجني") && isGroup) {
+        const meta = await sock.groupMetadata(jid);
+        const members = meta.participants.map((p) => p.id).filter((id) => id !== sender);
+        const partner = ctx.participant || ctx.mentionedJid?.[0] || pick(members);
+        return sendStyled(sock, jid, `💍 تم عقد زواج الكتروني بواسطه المائذون زينو و البوت 😋😂 مبروك للعروسين @${sender.split("@")[0]} ❤️ @${partner.split("@")[0]}`, m, [sender, partner]);
+      }
+      if (normalized.startsWith(".طلاق") && isGroup) {
+        const partner = ctx.participant || ctx.mentionedJid?.[0] || sender;
+        return sendStyled(sock, jid, `💔 للاسف اتطلقتو @${sender.split("@")[0]} و @${partner.split("@")[0]} لو حبين تتزوجو تاني اكتبو امر زوجني`, m, [sender, partner]);
+      }
+      if (normalized === ".تثبيت") {
+        if (!ctx.stanzaId) return sendStyled(sock, jid, "📌 اعمل ريبلاي على الرسالة اللي عايز تثبتها.", m);
+        await sock.sendMessage(jid, { pin: { remoteJid: jid, id: ctx.stanzaId, participant: ctx.participant, fromMe: false }, type: 1 });
+        return sendStyled(sock, jid, "📌 تم تثبيت الرسالة في الشات.", m);
+      }
+      if (normalized === ".منشن" && isGroup) {
+        const meta = await sock.groupMetadata(jid);
+        return sendStyled(sock, jid, "📢 اسمعو في حد مهم عايز يقول حاجه 😂", m, meta.participants.map((p) => p.id));
+      }
+      if (normalized === ".لخص") {
+        const recent = Object.values(msgCache).filter((x) => x.jid === jid && x.text).slice(-100);
+        if (!recent.length) return sendStyled(sock, jid, "📝 مفيش رسائل كافية للتلخيص.", m);
+        const sample = recent.slice(-8).map((x, i) => `${i + 1}) ${x.text.slice(0, 40)}`).join("\n");
+        return sendStyled(sock, jid, `📝 ملخص آخر ${recent.length} رسالة:\n${sample}`, m);
+      }
+      if (normalized === ".اسم_جروب" && isGroup) {
+        const meta = await sock.groupMetadata(jid);
+        return sendStyled(sock, jid, `🏷️ اسم الجروب: *${meta.subject}*\nبرعايه ZAINO BOT 😋`, m);
+      }
+      if (normalized === ".معلوماتي") {
+        const num = normalizePhone(sender) || sender.split("@")[0];
+        return sendStyled(sock, jid, `🪪 معلوماتك:\n📱 الرقم/المعرف: ${num}\n📡 قوة الاتصال: ممتازة\n🚀 سرعة النت: مستقرة`, m, [sender]);
+      }
+      if (normalized === ".رابط_الجروب" && isGroup) {
+        const code = await sock.groupInviteCode(jid);
+        return sendStyled(sock, jid, `🔗 رابط الجروب:\nhttps://chat.whatsapp.com/${code}`, m);
+      }
+      if (normalized === ".وصف_الجروب" && isGroup) {
+        const meta = await sock.groupMetadata(jid);
+        return sendStyled(sock, jid, `📄 وصف الجروب:\n${meta.desc || "لا يوجد وصف."}`, m);
+      }
+      if (normalized === ".وقت") {
+        const now = new Date().toLocaleTimeString("ar-EG", { timeZone: "Africa/Cairo" });
+        return sendStyled(sock, jid, `🕒 الساعة الحالية: *${now}*`, m);
+      }
+
+      if (normalized === ".نكته") return sendStyled(sock, jid, pick(cmds.JOKES), m);
+      if (normalized === ".حكمه") return sendStyled(sock, jid, pick(cmds.WISDOM), m);
+      if (normalized === ".لغر") { const r = pick(cmds.RIDDLES); return sendStyled(sock, jid, `${r.q}\n\n*(الإجابة: ${r.a})*`, m); }
+      if (normalized === ".حقيقه") return sendStyled(sock, jid, pick(cmds.FACTS), m);
+      if (normalized === ".سؤال") return sendStyled(sock, jid, pick(cmds.QUESTIONS), m);
+      if (normalized === ".صراحه") return sendStyled(sock, jid, pick(cmds.DARES_CONFESS), m);
+      if (normalized === ".مستواي") {
+        const lvl = isDev(m, sock, jid) ? "👑 مطور أعلى" : "👤 مستخدم عادي";
+        return sendStyled(sock, jid, `📊 مستواك: *${lvl}*\n\nأرقام المطورين:\n01096593329\n01282655010`, m);
+      }
+      if (normalized === ".حاله_البوت") return sendStyled(sock, jid, "🟢 شغال تمام وفل", m);
+      if (normalized === ".قرعه" && isGroup) {
+        const meta = await sock.groupMetadata(jid);
+        const u = pick(meta.participants).id;
+        return sendStyled(sock, jid, `🎯 القرعة وقعت على @${u.split("@")[0]}`, m, [u]);
+      }
+      if (normalized === ".مضاد_روابط" && isGroup) { botData.antiLink[jid] = true; saveJson(DATA_FILE, botData); return sendStyled(sock, jid, "🛡️ تم تفعيل مضاد الروابط.", m); }
+      if (normalized === "الغاء_مضاد" && isGroup) { delete botData.antiLink[jid]; delete botData.antiWords[jid]; saveJson(DATA_FILE, botData); return sendStyled(sock, jid, "✅ تم إلغاء المضادات في الجروب.", m); }
+      if (normalized === ".مضاد_سبام" && isGroup) return sendStyled(sock, jid, "⚡ مضاد السبام شغال تلقائياً (5 دقائق ثم 10 دقائق).", m);
+      if (normalized.startsWith(".مضاد_كلمات") && isGroup) {
+        const w = rest.trim();
+        if (!w) return sendStyled(sock, jid, "⚠️ اكتب الكلمة بعد .مضاد_كلمات", m);
+        botData.antiWords[jid] = botData.antiWords[jid] || [];
+        botData.antiWords[jid].push(w); saveJson(DATA_FILE, botData);
+        return sendStyled(sock, jid, `🚫 تم منع الكلمة: *${w}*`, m);
+      }
+      if (normalized === ".تخمين_رقم") { botData.guessGame[jid] = rand(1, 30); saveJson(DATA_FILE, botData); return sendStyled(sock, jid, "🔢 اختار رقم من 1 لـ 30 وابعته في رسالة.", m); }
+      if (normalized === ".نسبه_غباء") { const p = rand(0, 100); return sendStyled(sock, jid, `🤡 نسبة الغباء: ${p}%\n${p < 50 ? "شكلك دمج واحنا مش عارفين" : "ايدا طلعت ذكيي يقصير"}`, m); }
+      if (normalized === ".نسبه_ذكاء") { const p = rand(0, 100); return sendStyled(sock, jid, `🧠 نسبة الذكاء: ${p}%\n${p >= 50 ? "شكلك فاهم يولاا😋😂" : "اخونا الدمجج منور"}`, m); }
+      if (normalized === ".حظك") { const p = rand(1, 100); return sendStyled(sock, jid, `🍀 حظك اليوم: ${p}%\n${p >= 50 ? "محظوظ ابن الايهه" : "فقريي من يومك حتي كمان قصير"}`, m); }
+      if (normalized === ".نسبه حب") return sendStyled(sock, jid, `❤️ نسبة الحب: ${rand(80, 100)}% — مبروكك بيحبك اوي`, m);
+      if (normalized === ".زين_بيحب_رينو") return sendStyled(sock, jid, "يا أجمل صدفة في عمري، وجودك لحاله بيخلي الدنيا أهدى وأحلى، وكل تفصيل فيكي بياخد قلبي من أول ثانية.\n\nزين بيحبك اويي يا رينو وهتجوزككك 😋", m);
+      if (normalized === ".احح") return sendStyled(sock, jid, "انا بردانههه احح😂", m);
+      if (normalized === ".لقب") return sendStyled(sock, jid, `🏅 لقبك: ${pick(cmds.TITLES)}`, m);
+      if (normalized === ".كلمه_السر") {
+        const item = pick(cmds.SECRET_WORDS);
+        botData.secretGame[jid] = item; saveJson(DATA_FILE, botData);
+        return sendStyled(sock, jid, `🕵️ لعبة كلمة السر!\nتلميح: ${item.hint}\nخمن الكلمة في الشات.`, m);
+      }
+      if (normalized === ".اسرع_اجابه") { botData.fastGame[jid] = true; saveJson(DATA_FILE, botData); return sendStyled(sock, jid, "⚡ أسرع واحد يبعت أي رسالة دلوقتي يكسب!", m); }
+      if (normalized === ".نرد") return sendStyled(sock, jid, `🎲 النرد وقف على رقم: *${rand(1, 6)}*`, m);
+      if (normalized === ".عمله") return sendStyled(sock, jid, `🪙 النتيجة: *${pick(["ملك 👑", "كتابة 📜"])}*`, m);
+      if (normalized === ".صح_غلط") { const item = pick(cmds.TRUE_FALSE); return sendStyled(sock, jid, `${item.q}\n*(${item.a})*`, m); }
+      if (normalized === ".لو_خيروك") return sendStyled(sock, jid, pick(cmds.THIS_OR_THAT), m);
+      if (normalized === ".لون") return sendStyled(sock, jid, `🎨 اللون المختار: *${pick(cmds.COLORS)}*`, m);
+      if (normalized === ".اختار") {
+        const opts = rest.split(/\s+أو\s+|\s+او\s+|,|\|/i).map((s) => s.trim()).filter(Boolean);
+        return sendStyled(sock, jid, opts.length >= 2 ? `🎯 بختار: *${pick(opts)}*` : "⚠️ اكتب اختيارين زي: .اختار شاي أو قهوة", m);
+      }
+
+      if (normalized === "زينو") return sendStyled(sock, jid, "دا عمك صاحب البوت يولا هتهزر ولا ايي", m);
+      if (normalized === "استفسار") return sendStyled(sock, jid, "استفسر يا حيلتها — معرفش عيط بعيد", m);
+      if (normalized === "بحبك") return sendStyled(sock, jid, "وانا مش بحبك يعباطه", m);
+      if (normalized === "مش_بحبك") return sendStyled(sock, jid, "وحد قالك تحبني يا معفن انتا", m);
+      if (normalized === "نور_عيوني") return sendStyled(sock, jid, "انتي نور عيوني وروحي وقلبي وبنوتي وحبيبتي بحبك اوي وربنا يخليكي ليا ينور عنيا بحبك اوي ولله يبنوتت قلبي يعيونيي ❤️❤️❤️💕💖", m);
+      if (normalized === "بوت") {
+        const k = `${jid}:${sender}`;
+        const c = (botData.botSpam[k] || 0) + 1;
+        botData.botSpam[k] = c; saveJson(DATA_FILE, botData);
+        const r =
+          c === 1 ? "نعم عايز اي متقرفناش" :
+          c === 2 ? "عايز اي مني يعم بقا" :
+          c === 3 ? "لو نادتني تاني هطلع ميتينك علفكره يبضان" :
+          "طب تعال وربنا لااطلع ميتين اهلك يعيل يا سئييل";
+        return sendStyled(sock, jid, r, m);
+      }
+      if (normalized === "رينو") return sendStyled(sock, jid, "دي مش خط احمر دي مصنع خطوط حمر بحبك يرنودتيي ❤️", m);
+      if (normalized === "محتاج") return sendStyled(sock, jid, "محتاج زين في اي لو عايز حاجه مهمه اوي اكتب في اي سؤال في القناه او التشانل محتاجك يزين بس المهم في حاجه مهمه عشان هيطلع ميتينك لو حاجه تافهه", m);
+      if (normalized === "زينن") return sendStyled(sock, jid, "زين بيحب وبيموت وبيعش رينو 🔥❤️", m);
+      if (normalized === "رنودتيي") return sendStyled(sock, jid, "يا أغلى من عمري كله، وجودك لحاله بيخلي الدنيا تنور في عيني وكل لحظة معاكي بتحسسني إني ملكت العالم.\n\nزين بيحبك يا رينو ارقصيلو عشان خاطري انا 😋💃🏻", m);
+    } catch (e) {
+      console.log("CMD_ERR:", normalized, e?.message || e);
+    }
+  });
 }
 
 module.exports = { attachBotEvents };
