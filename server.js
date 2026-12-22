@@ -183,26 +183,153 @@ app.get('/', (_req, res) => {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>تنصيب ZAINO BOT</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
   <style>
-    body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:24px}
-    .box{max-width:480px;margin:24px auto;background:#1e293b;padding:24px;border-radius:14px}
-    input,button{width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:0;margin-top:10px;font-size:15px}
-    input{background:#0f172a;color:#fff;border:1px solid #334155}
-    button{background:#16a34a;color:#fff;font-weight:700;cursor:pointer}
-    .code{margin-top:16px;padding:16px;background:#0f172a;border-radius:10px;text-align:center;font-size:24px;letter-spacing:4px;font-weight:800;color:#4ade80}
-    .note{font-size:13px;color:#94a3b8;line-height:1.6;margin-top:14px}
+    :root{
+      --bg:#060b14;
+      --card:#0e1726;
+      --card-2:#132035;
+      --border:rgba(148,163,184,0.16);
+      --text:#f8fafc;
+      --muted:#94a3b8;
+      --accent:#22c55e;
+      --accent-2:#10b981;
+      --glow:rgba(34,197,94,0.28);
+    }
+    *{box-sizing:border-box}
+    body{
+      font-family:'Cairo',system-ui,sans-serif;
+      background:
+        radial-gradient(circle at 15% 10%, rgba(34,197,94,0.16), transparent 40%),
+        radial-gradient(circle at 85% 90%, rgba(16,185,129,0.12), transparent 45%),
+        var(--bg);
+      color:var(--text);
+      margin:0;
+      min-height:100vh;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      padding:20px;
+    }
+    .box{
+      width:100%;
+      max-width:460px;
+      background:linear-gradient(180deg, rgba(19,32,53,0.92), rgba(14,23,38,0.96));
+      border:1px solid var(--border);
+      padding:26px 22px;
+      border-radius:22px;
+      box-shadow:0 24px 60px rgba(0,0,0,0.55), 0 0 0 1px rgba(255,255,255,0.03) inset;
+      backdrop-filter:blur(14px);
+    }
+    .top{
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap:12px;
+      margin-bottom:16px;
+    }
+    .brand{display:flex;align-items:center;gap:12px}
+    .logo{
+      width:46px;height:46px;border-radius:14px;
+      background:linear-gradient(135deg, #22c55e, #059669);
+      display:grid;place-items:center;
+      font-weight:800;font-size:20px;color:#052e16;
+      box-shadow:0 10px 24px var(--glow);
+    }
+    h1{margin:0;font-size:20px;font-weight:800;letter-spacing:0.2px}
+    .badge{
+      font-size:11px;font-weight:700;color:#86efac;
+      background:rgba(34,197,94,0.12);
+      border:1px solid rgba(34,197,94,0.35);
+      padding:4px 10px;border-radius:999px;
+      white-space:nowrap;
+    }
+    .note{font-size:13px;color:var(--muted);line-height:1.7;margin:0 0 14px}
+    .steps{
+      display:grid;gap:8px;margin-bottom:16px;
+      background:rgba(6,11,20,0.55);border:1px solid var(--border);
+      border-radius:14px;padding:12px;font-size:12.5px;color:#cbd5e1;
+    }
+    .steps span{color:#4ade80;font-weight:700;margin-left:4px}
+    label{display:block;font-size:12.5px;color:#cbd5e1;font-weight:700;margin-bottom:6px}
+    input{
+      width:100%;padding:13px 14px;border-radius:12px;
+      background:#060b14;color:#fff;
+      border:1px solid rgba(148,163,184,0.24);
+      font-size:15px;font-family:inherit;direction:ltr;text-align:center;
+      outline:none;transition:border-color .2s, box-shadow .2s;
+    }
+    input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--glow)}
+    button{
+      width:100%;padding:13px 16px;border-radius:12px;border:0;margin-top:12px;
+      font-size:15px;font-weight:800;font-family:inherit;cursor:pointer;
+      background:linear-gradient(135deg, var(--accent), var(--accent-2));
+      color:#052e16;box-shadow:0 12px 26px var(--glow);
+      transition:transform .15s, opacity .2s;
+    }
+    button:active{transform:scale(0.98)}
+    button:disabled{opacity:0.6;cursor:not-allowed}
+    .status{
+      margin-top:14px;font-size:13px;color:var(--muted);
+      min-height:20px;text-align:center;
+    }
+    .code-wrap{
+      display:none;margin-top:10px;padding:16px;
+      background:#060b14;border:1px dashed rgba(74,222,128,0.55);
+      border-radius:14px;text-align:center;
+    }
+    .code{
+      font-size:28px;letter-spacing:6px;font-weight:800;
+      color:#4ade80;direction:ltr;user-select:all;
+    }
+    .copy-btn{
+      margin-top:10px;padding:8px 14px;font-size:13px;font-weight:700;
+      background:rgba(34,197,94,0.14);color:#86efac;
+      border:1px solid rgba(34,197,94,0.35);box-shadow:none;
+    }
+    .footer{
+      margin-top:18px;padding-top:12px;border-top:1px solid var(--border);
+      display:flex;justify-content:space-between;align-items:center;
+      font-size:12px;color:var(--muted);
+    }
+    .footer a{color:#4ade80;text-decoration:none;font-weight:700}
   </style>
 </head>
 <body>
   <div class="box">
-    <h2 style="margin:0 0 8px">تنصيب ZAINO BOT</h2>
-    <div class="note" style="margin:0 0 12px">اكتب رقمك الدولي بدون أصفار بادئة أو + (مثال: 201012345678)، ثم أدخل الكود في <b>واتساب ← الأجهزة المرتبطة ← الربط برقم الهاتف</b>.</div>
+    <div class="top">
+      <div class="brand">
+        <div class="logo">Z</div>
+        <div>
+          <h1>تنصيب ZAINO BOT</h1>
+        </div>
+      </div>
+      <div class="badge">متصل وجاهز</div>
+    </div>
+
+    <div class="steps">
+      <div><span>1.</span> اكتب رقمك الدولي بدون أصفار بادئة أو <b>+</b> (مثال: 201012345678).</div>
+      <div><span>2.</span> اضغط توليد الكود، ثم افتح <b>واتساب ← الأجهزة المرتبطة ← الربط برقم الهاتف</b>.</div>
+    </div>
+
     <form id="f">
-      <input id="phone" placeholder="مثال: 201012345678" required>
+      <label for="phone">رقم الواتساب الدولي</label>
+      <input id="phone" placeholder="201012345678" required>
       <button id="btn" type="submit">توليد كود الربط</button>
     </form>
-    <div id="out" class="note"></div>
-    <div id="codeBox" class="code" style="display:none"></div>
+
+    <div id="out" class="status"></div>
+    <div id="codeBox" class="code-wrap">
+      <div id="codeVal" class="code"></div>
+      <button id="copyBtn" type="button" class="copy-btn">نسخ الكود</button>
+    </div>
+
+    <div class="footer">
+      <span>ربط فوري وآمن</span>
+      <a href="https://whatsapp.com/channel/0029VbEWC3v3bbV7m3HWq42R" target="_blank" rel="noopener">قناة البوت</a>
+    </div>
   </div>
   <script>
     const f = document.getElementById('f');
@@ -210,6 +337,17 @@ app.get('/', (_req, res) => {
     const btn = document.getElementById('btn');
     const out = document.getElementById('out');
     const codeBox = document.getElementById('codeBox');
+    const codeVal = document.getElementById('codeVal');
+    const copyBtn = document.getElementById('copyBtn');
+
+    copyBtn.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(codeVal.textContent.trim());
+        copyBtn.textContent = 'تم النسخ ✓';
+        setTimeout(() => (copyBtn.textContent = 'نسخ الكود'), 1800);
+      } catch {}
+    };
+
     f.onsubmit = async (e) => {
       e.preventDefault();
       btn.disabled = true;
@@ -224,7 +362,7 @@ app.get('/', (_req, res) => {
         const d = await r.json();
         if (d.code) {
           out.textContent = 'الكود جاهز (صالح لفترة قصيرة):';
-          codeBox.textContent = d.code;
+          codeVal.textContent = d.code;
           codeBox.style.display = 'block';
         } else {
           out.textContent = d.error || 'تعذر التوليد';
