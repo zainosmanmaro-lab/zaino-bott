@@ -60,6 +60,15 @@ fs.mkdirSync(sessionsDir, { recursive: true });
 
 const MAX_ACTIVE_SESSIONS = Number(process.env.MAX_SESSIONS || 25);
 
+function countSavedSessions() {
+  try {
+    const dirs = fs.readdirSync(sessionsDir, { withFileTypes: true }).filter((d) => d.isDirectory());
+    return Math.max(sessions.size, dirs.length);
+  } catch {
+    return sessions.size;
+  }
+}
+
 function getTextFromMessage(m) {
   return (
     m?.message?.conversation ||
@@ -194,7 +203,17 @@ app.get('/health', (_req, res) => {
   res.json({ ok: true, activeSessions: sessions.size, maxSessions: MAX_ACTIVE_SESSIONS });
 });
 
+app.get('/api/stats', (_req, res) => {
+  res.json({
+    linkedAccounts: countSavedSessions(),
+    activeSessions: sessions.size,
+    uptimeLabel: '24/7',
+    pairTimeLabel: '~10s',
+  });
+});
+
 app.get('/', (_req, res) => {
+  const initialLinked = countSavedSessions();
   res.send(`<!doctype html>
 <html lang="ar" dir="rtl">
 <head>
@@ -207,29 +226,26 @@ app.get('/', (_req, res) => {
   <style>
     :root{
       --bg:#050507;
-      --panel:rgba(12, 11, 14, 0.82);
+      --panel:rgba(14, 12, 17, 0.86);
       --border:rgba(212, 175, 55, 0.34);
       --gold:#f5d061;
-      --gold-deep:#b8860b;
       --crimson:#dc2626;
       --text:#f8fafc;
       --muted:#cbd5e1;
     }
     *{box-sizing:border-box}
+    html{scroll-behavior:smooth}
     body{
       margin:0;
       min-height:100vh;
       font-family:'Cairo',system-ui,sans-serif;
       color:var(--text);
       background:
-        radial-gradient(circle at 50% 15%, rgba(220,38,38,0.18), transparent 45%),
-        radial-gradient(circle at 50% 85%, rgba(212,175,55,0.14), transparent 50%),
+        radial-gradient(circle at 50% 10%, rgba(220,38,38,0.22), transparent 45%),
+        radial-gradient(circle at 50% 85%, rgba(212,175,55,0.16), transparent 52%),
         url('/assets/bg.jpg') center/cover no-repeat fixed,
         var(--bg);
-      display:flex;
-      align-items:center;
-      justify-content:center;
-      padding:22px 16px;
+      padding:16px 14px 96px;
       position:relative;
       overflow-x:hidden;
     }
@@ -237,190 +253,214 @@ app.get('/', (_req, res) => {
       content:'';
       position:fixed;
       inset:0;
-      background:linear-gradient(180deg, rgba(5,5,7,0.68) 0%, rgba(5,5,7,0.82) 55%, rgba(5,5,7,0.94) 100%);
+      background:linear-gradient(180deg, rgba(5,5,7,0.72) 0%, rgba(5,5,7,0.86) 55%, rgba(5,5,7,0.96) 100%);
       pointer-events:none;
       z-index:0;
     }
+    .wrap{position:relative;z-index:1;width:100%;max-width:520px;margin:0 auto}
+
+    .topbar{
+      display:flex;align-items:center;justify-content:space-between;gap:10px;
+      background:var(--panel);border:1px solid var(--border);border-radius:18px;
+      padding:10px 14px;backdrop-filter:blur(14px);margin-bottom:14px;
+    }
+    .live-pill{
+      display:inline-flex;align-items:center;gap:6px;
+      background:rgba(20,83,45,0.55);border:1px solid rgba(74,222,128,0.45);
+      color:#86efac;font-size:12px;font-weight:800;padding:5px 11px;border-radius:999px;
+    }
+    .dot{width:8px;height:8px;border-radius:50%;background:#4ade80;box-shadow:0 0 10px #4ade80}
+    .brand-mini{display:flex;align-items:center;gap:10px;text-align:right}
+    .brand-mini strong{display:block;font-size:13.5px;color:#fde047;line-height:1.2}
+    .brand-mini span{display:block;font-size:10.5px;color:#fca5a5;letter-spacing:1.2px}
+    .avatar{
+      width:40px;height:40px;border-radius:50%;overflow:hidden;
+      border:1.5px solid var(--gold);background:#141118;flex-shrink:0;
+    }
+    .avatar img{width:100%;height:100%;object-fit:cover}
+
     .card{
+      background:var(--panel);border:1px solid var(--border);border-radius:22px;
+      padding:20px 18px;backdrop-filter:blur(16px);margin-bottom:14px;
+      box-shadow:0 20px 60px rgba(0,0,0,0.75), inset 0 1px 0 rgba(255,255,255,0.06);
+    }
+    .hero-art{
+      width:100%;aspect-ratio:16/9;border-radius:16px;overflow:hidden;
+      border:1px solid rgba(212,175,55,0.28);margin-bottom:14px;
+      background:#09080c url('/assets/bg.jpg') center/cover no-repeat;
       position:relative;
-      z-index:1;
-      width:100%;
-      max-width:465px;
-      background:var(--panel);
-      border:1px solid var(--border);
-      border-radius:24px;
-      padding:26px 22px;
-      backdrop-filter:blur(16px);
-      box-shadow:
-        0 28px 80px rgba(0,0,0,0.85),
-        0 0 38px rgba(212,175,55,0.14),
-        inset 0 1px 0 rgba(255,255,255,0.08);
     }
-    .crown-banner{
-      text-align:center;
-      padding-bottom:16px;
-      margin-bottom:16px;
-      border-bottom:1px solid rgba(212,175,55,0.22);
-    }
-    .sub-tag{
-      display:inline-flex;
-      align-items:center;
-      gap:6px;
-      font-family:'Cinzel','Cairo',serif;
-      font-size:11px;
-      letter-spacing:2.4px;
-      color:#fca5a5;
-      background:rgba(127,29,29,0.32);
-      border:1px solid rgba(220,38,38,0.45);
-      padding:4px 12px;
-      border-radius:999px;
-      margin-bottom:10px;
+    .hero-art::after{
+      content:'';position:absolute;inset:0;
+      background:linear-gradient(180deg, transparent 40%, rgba(5,5,7,0.88) 100%);
     }
     h1{
-      margin:0;
-      font-size:21px;
-      font-weight:900;
-      background:linear-gradient(180deg, #fff3b0 0%, #eab308 52%, #92400e 100%);
-      -webkit-background-clip:text;
-      -webkit-text-fill-color:transparent;
-      filter:drop-shadow(0 4px 14px rgba(234,179,8,0.25));
-      white-space:pre-wrap;
+      margin:0;text-align:center;font-size:20px;font-weight:900;white-space:pre-wrap;
+      background:linear-gradient(180deg, #fff3b0 0%, #eab308 55%, #92400e 100%);
+      -webkit-background-clip:text;-webkit-text-fill-color:transparent;
     }
-    .steps{
-      background:rgba(5,5,7,0.68);
-      border:1px solid rgba(255,255,255,0.08);
-      border-radius:16px;
-      padding:12px 14px;
-      font-size:12.8px;
-      color:var(--muted);
-      line-height:1.75;
-      margin-bottom:16px;
-    }
-    .steps b{color:#fde68a}
-    .steps span{color:#f87171;font-weight:800;margin-left:4px}
-    label{
-      display:block;
-      font-size:12.5px;
-      font-weight:700;
-      color:#fde68a;
-      margin-bottom:6px;
-    }
-    input{
-      width:100%;
-      padding:13px 14px;
-      border-radius:14px;
-      background:rgba(5,5,7,0.88);
-      color:#fff;
-      border:1px solid rgba(212,175,55,0.35);
-      font-size:15.5px;
-      font-family:inherit;
-      direction:ltr;
-      text-align:center;
-      outline:none;
-      transition:border-color .2s, box-shadow .2s;
-    }
-    input:focus{
-      border-color:var(--gold);
-      box-shadow:0 0 0 3px rgba(245,208,97,0.2);
-    }
-    button.main-btn{
-      width:100%;
-      margin-top:12px;
-      padding:13px 16px;
-      border:0;
-      border-radius:14px;
-      font-family:inherit;
-      font-size:15.5px;
-      font-weight:900;
+    .subtitle{margin:6px 0 14px;text-align:center;font-size:13px;color:var(--muted)}
+
+    .cta-main{
+      width:100%;padding:14px 16px;border:0;border-radius:15px;
+      font-family:inherit;font-size:16px;font-weight:900;cursor:pointer;
       color:#1a0f00;
       background:linear-gradient(135deg, #fde047 0%, #eab308 55%, #b45309 100%);
-      box-shadow:0 12px 30px rgba(234,179,8,0.28);
-      cursor:pointer;
-      transition:transform .15s, opacity .2s;
+      box-shadow:0 12px 28px rgba(234,179,8,0.28);
     }
-    button.main-btn:active{transform:scale(0.98)}
-    button.main-btn:disabled{opacity:.6;cursor:not-allowed}
-    .status{
-      margin-top:14px;
-      min-height:20px;
-      text-align:center;
-      font-size:13px;
-      color:#fde68a;
+    .cta-sec{
+      width:100%;margin-top:10px;padding:12px 16px;border-radius:14px;
+      border:1px solid rgba(220,38,38,0.5);background:rgba(127,29,29,0.28);
+      color:#fecaca;font-family:inherit;font-size:13.5px;font-weight:700;cursor:pointer;
     }
+
+    .stats{
+      display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px;
+    }
+    .stat{
+      background:var(--panel);border:1px solid var(--border);border-radius:16px;
+      padding:13px 8px;text-align:center;backdrop-filter:blur(12px);
+    }
+    .stat .val{font-size:20px;font-weight:900;color:#fde047;direction:ltr}
+    .stat .lbl{font-size:11.5px;color:var(--muted);margin-top:3px}
+
+    .section-title{
+      display:flex;align-items:center;justify-content:space-between;
+      margin:0 0 12px;font-size:15px;font-weight:900;color:#fde68a;
+    }
+    .cmd-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+    .cmd-box{
+      background:rgba(5,5,7,0.72);border:1px solid rgba(212,175,55,0.22);
+      border-radius:16px;padding:12px;
+    }
+    .cmd-box h3{margin:0 0 6px;font-size:13.5px;color:#fca5a5}
+    .cmd-list{display:flex;flex-wrap:wrap;gap:6px}
+    .cmd-chip{
+      background:rgba(234,179,8,0.12);border:1px solid rgba(234,179,8,0.35);
+      color:#fde047;font-size:12px;font-weight:700;padding:4px 9px;border-radius:9px;
+      cursor:pointer;font-family:inherit;
+    }
+    .cmd-chip:active{transform:scale(0.96)}
+
+    label{display:block;font-size:12.5px;font-weight:700;color:#fde68a;margin-bottom:6px}
+    input{
+      width:100%;padding:13px 14px;border-radius:14px;background:rgba(5,5,7,0.9);
+      color:#fff;border:1px solid rgba(212,175,55,0.36);font-size:15.5px;
+      font-family:inherit;direction:ltr;text-align:center;outline:none;
+    }
+    input:focus{border-color:var(--gold);box-shadow:0 0 0 3px rgba(245,208,97,0.2)}
+    .status{margin-top:12px;min-height:20px;text-align:center;font-size:13px;color:#fde68a}
     .code-box{
-      display:none;
-      margin-top:10px;
-      padding:16px;
-      border-radius:16px;
-      background:rgba(5,5,7,0.9);
-      border:1px dashed rgba(245,208,97,0.65);
-      text-align:center;
+      display:none;margin-top:10px;padding:15px;border-radius:16px;
+      background:rgba(5,5,7,0.92);border:1px dashed rgba(245,208,97,0.65);text-align:center;
     }
-    .code{
-      font-size:29px;
-      font-weight:900;
-      letter-spacing:6px;
-      color:#fde047;
-      direction:ltr;
-      user-select:all;
-    }
+    .code{font-size:28px;font-weight:900;letter-spacing:6px;color:#fde047;direction:ltr;user-select:all}
     .copy-btn{
-      margin-top:10px;
-      width:100%;
-      padding:9px 14px;
-      border-radius:11px;
-      border:1px solid rgba(220,38,38,0.55);
-      background:rgba(127,29,29,0.35);
-      color:#fecaca;
-      font-family:inherit;
-      font-size:13px;
-      font-weight:700;
-      cursor:pointer;
+      margin-top:10px;width:100%;padding:9px 14px;border-radius:11px;
+      border:1px solid rgba(220,38,38,0.55);background:rgba(127,29,29,0.35);
+      color:#fecaca;font-family:inherit;font-size:13px;font-weight:700;cursor:pointer;
     }
+
     .channel-box{
-      margin-top:18px;
-      padding:13px 14px;
-      border-radius:16px;
-      background:linear-gradient(135deg, rgba(127,29,29,0.26), rgba(24,24,27,0.85));
-      border:1px solid rgba(212,175,55,0.28);
-      font-size:12.5px;
-      color:#e2e8f0;
-      line-height:1.65;
+      background:linear-gradient(135deg, rgba(127,29,29,0.28), rgba(15,14,18,0.9));
+      border:1px solid rgba(212,175,55,0.3);border-radius:18px;padding:14px;
+      font-size:12.5px;color:#e2e8f0;line-height:1.65;
     }
-    .channel-box a{
-      display:inline-block;
-      margin-top:6px;
-      color:#fde047;
-      font-weight:800;
-      text-decoration:none;
-      word-break:break-all;
+    .channel-box a{display:inline-block;margin-top:6px;color:#fde047;font-weight:800;text-decoration:none;word-break:break-all}
+
+    .dock{
+      position:fixed;bottom:12px;left:50%;transform:translateX(-50%);
+      width:calc(100% - 24px);max-width:500px;z-index:20;
+      display:grid;grid-template-columns:repeat(4,1fr);gap:6px;
+      background:rgba(12,11,15,0.92);border:1px solid var(--border);
+      border-radius:20px;padding:8px;backdrop-filter:blur(16px);
+      box-shadow:0 16px 40px rgba(0,0,0,0.8);
     }
-    .channel-box a:hover{text-decoration:underline}
+    .dock a{
+      text-decoration:none;color:#cbd5e1;font-size:11.5px;font-weight:800;
+      text-align:center;padding:8px 4px;border-radius:13px;
+    }
+    .dock a.active{background:rgba(234,179,8,0.18);color:#fde047;border:1px solid rgba(234,179,8,0.35)}
+    @media (max-width:440px){.cmd-grid{grid-template-columns:1fr}}
   </style>
 </head>
 <body>
-  <div class="card">
-    <div class="crown-banner">
-      <div class="sub-tag">DARK • POWER • CONTROL</div>
+  <div class="wrap">
+    <div class="topbar">
+      <div class="live-pill"><span class="dot"></span> شغال</div>
+      <div class="brand-mini">
+        <div class="avatar"><img src="/assets/bg.jpg" alt="ZAINO"></div>
+        <div>
+          <strong>ZAINO BOT</strong>
+          <span>DARK • POWER • CONTROL</span>
+        </div>
+      </div>
+    </div>
+
+    <section id="home" class="card">
+      <div class="hero-art"></div>
       <h1>𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋</h1>
+      <p class="subtitle">اربط حسابك بكود واحد، وابدأ تستخدم البوت في ثواني.</p>
+      <button class="cta-main" type="button" onclick="goPair()">⚡ ابدأ التنصيب الآن</button>
+      <button class="cta-sec" type="button" onclick="document.getElementById('commands').scrollIntoView({behavior:'smooth'})">📜 تصفح الأوامر السريعة</button>
+    </section>
+
+    <div class="stats">
+      <div class="stat">
+        <div class="val">~10s</div>
+        <div class="lbl">وقت الربط</div>
+      </div>
+      <div class="stat">
+        <div class="val">24/7</div>
+        <div class="lbl">شغال</div>
+      </div>
+      <div class="stat">
+        <div id="linkedCount" class="val">${initialLinked}</div>
+        <div class="lbl">حساب اتربط</div>
+      </div>
     </div>
 
-    <div class="steps">
-      <div><span>1.</span> اكتب رقمك الدولي بدون أصفار بادئة أو <b>+</b> (مثال: 201012345678).</div>
-      <div><span>2.</span> اضغط توليد الكود، ثم أدخله في <b>واتساب ← الأجهزة المرتبطة ← الربط برقم الهاتف</b>.</div>
-    </div>
+    <section id="pair" class="card">
+      <div class="section-title">
+        <span>تنصيب البوت برقم الهاتف</span>
+      </div>
+      <p class="subtitle" style="text-align:right;margin-top:0">اكتب رقمك الدولي بدون أصفار بادئة أو + (مثال: 201012345678)، ثم أدخل الكود في <b>واتساب ← الأجهزة المرتبطة ← الربط برقم الهاتف</b>.</p>
+      <form id="f">
+        <label for="phone">رقم الواتساب الدولي</label>
+        <input id="phone" placeholder="201012345678" required>
+        <button id="btn" class="cta-main" type="submit">توليد كود الربط</button>
+      </form>
+      <div id="out" class="status"></div>
+      <div id="codeBox" class="code-box">
+        <div id="codeVal" class="code"></div>
+        <button id="copyBtn" type="button" class="copy-btn">نسخ الكود</button>
+      </div>
+    </section>
 
-    <form id="f">
-      <label for="phone">رقم الواتساب الدولي</label>
-      <input id="phone" placeholder="201012345678" required>
-      <button id="btn" class="main-btn" type="submit">توليد كود الربط</button>
-    </form>
-
-    <div id="out" class="status"></div>
-    <div id="codeBox" class="code-box">
-      <div id="codeVal" class="code"></div>
-      <button id="copyBtn" type="button" class="copy-btn">نسخ الكود</button>
-    </div>
+    <section id="commands" class="card">
+      <div class="section-title">
+        <span>الأوامر (اضغط للنسخ)</span>
+      </div>
+      <div class="cmd-grid">
+        <div class="cmd-box">
+          <h3>التشغيل والحالة</h3>
+          <div class="cmd-list">
+            <button class="cmd-chip" type="button" data-cmd=".بوت">.بوت</button>
+            <button class="cmd-chip" type="button" data-cmd="ping">ping</button>
+            <button class="cmd-chip" type="button" data-cmd="معلومات">معلومات</button>
+          </div>
+        </div>
+        <div class="cmd-box">
+          <h3>القوائم والأوامر</h3>
+          <div class="cmd-list">
+            <button class="cmd-chip" type="button" data-cmd=".اوامر">.اوامر</button>
+            <button class="cmd-chip" type="button" data-cmd="اوامر">اوامر</button>
+            <button class="cmd-chip" type="button" data-cmd="!ping">!ping</button>
+          </div>
+        </div>
+      </div>
+      <div id="cmdToast" class="status"></div>
+    </section>
 
     <div class="channel-box">
       <div>Follow the 𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋 channel on WhatsApp:</div>
@@ -428,7 +468,42 @@ app.get('/', (_req, res) => {
     </div>
   </div>
 
+  <nav class="dock">
+    <a href="#home" class="active">الرئيسية</a>
+    <a href="#pair">التنصيب</a>
+    <a href="#commands">الأوامر</a>
+    <a href="https://whatsapp.com/channel/0029VbEWC3v3bbV7m3HWq42R" target="_blank" rel="noopener">القناة</a>
+  </nav>
+
   <script>
+    function goPair() {
+      const el = document.getElementById('pair');
+      el.scrollIntoView({ behavior: 'smooth' });
+      setTimeout(() => document.getElementById('phone')?.focus(), 350);
+    }
+
+    async function refreshStats() {
+      try {
+        const r = await fetch('/api/stats');
+        const d = await r.json();
+        if (typeof d.linkedAccounts === 'number') {
+          document.getElementById('linkedCount').textContent = d.linkedAccounts;
+        }
+      } catch {}
+    }
+    refreshStats();
+    setInterval(refreshStats, 15000);
+
+    document.querySelectorAll('.cmd-chip').forEach((chip) => {
+      chip.addEventListener('click', async () => {
+        const cmd = chip.dataset.cmd || '';
+        try { await navigator.clipboard.writeText(cmd); } catch {}
+        const t = document.getElementById('cmdToast');
+        t.textContent = 'تم نسخ الأمر: ' + cmd;
+        setTimeout(() => (t.textContent = ''), 1800);
+      });
+    });
+
     const f = document.getElementById('f');
     const phone = document.getElementById('phone');
     const btn = document.getElementById('btn');
@@ -461,6 +536,7 @@ app.get('/', (_req, res) => {
           out.textContent = 'الكود جاهز (صالح لفترة قصيرة):';
           codeVal.textContent = d.code;
           codeBox.style.display = 'block';
+          refreshStats();
         } else {
           out.textContent = d.error || 'تعذر التوليد';
         }
