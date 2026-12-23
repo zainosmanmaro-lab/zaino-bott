@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { createRequire } from "module";
+import { GoogleGenAI } from "@google/genai";
 
 const require = createRequire(import.meta.url);
 const __filename = fileURLToPath(import.meta.url);
@@ -13,6 +14,22 @@ const DATA_PATH = path.join(__dirname, "extraData.json");
 const CACHE_DIR = path.join(__dirname, "media_cache");
 const AUDIO_LAUGH = path.join(__dirname, "laugh.ogg");
 const MAX_MSG_CACHE = 400;
+
+const geminiClient = process.env.GEMINI_API_KEY
+  ? new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY })
+  : null;
+
+async function askGemini(question) {
+  if (!process.env.GEMINI_API_KEY) {
+    return "مفتاح GEMINI_API_KEY مش متظبط في متغيرات Railway.";
+  }
+  const ai = geminiClient || new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+  const response = await ai.models.generateContent({
+    model: "gemini-2.5-flash",
+    contents: `أنت بوت واتساب ذكي ومصري دمك خفيف، رد باختصار وبالعامية المصرية على: ${question}`
+  });
+  return (response?.text || "").trim() || "مقدرتش أطلع رد دلوقتي، جرب تاني.";
+}
 
 function jidStr(v) {
   if (!v) return "";
@@ -51,6 +68,7 @@ function emojifyBotReply(text) {
 function buildVerticalHelpList() {
   const files = ["extraCommands.js", "server.js", "commands.js"].filter((f) => fs.existsSync(f));
   const map = {
+    ".ai": "🤖✨",
     ".هيلب": "📚✨",
     ".استرجاع_رسائل": "♻️💬",
     ".استرجاع_صوره": "🖼️✨",
@@ -69,7 +87,7 @@ function buildVerticalHelpList() {
     xo: "❌⭕"
   };
 
-  const found = new Set([".هيلب"]);
+  const found = new Set([".هيلب", ".ai"]);
   for (const f of files) {
     const txt = fs.readFileSync(f, "utf8");
     for (const m of txt.matchAll(/(?:cmd|rawTrim|raw)\s*(?:===|==)\s*["`]([^"`]+)["`]/g)) {
@@ -350,6 +368,23 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     try { await sock.sendMessage(jid, { delete: m.key }); } catch {}
     return true;
   }
+
+  if (cmd === ".ai" || cmd.startsWith(".ai ")) {
+    const question = raw.replace(/^\.ai\s*/i, "").trim();
+    if (!question) {
+      return await sock.sendMessage(jid, { text: "اكتب سؤالك بعد الأمر، مثلاً: .ai اشرحلي الذكاء الاصطناعي باختصار" }, { quoted: m }), done(jid, ".ai");
+    }
+    try {
+      const reply = await askGemini(question);
+      for (let i = 0; i < reply.length; i += 2600) {
+        await sock.sendMessage(jid, { text: reply.slice(i, i + 2600) }, { quoted: m });
+      }
+    } catch {
+      await sock.sendMessage(jid, { text: "حصلت مشكلة في الرد من الذكاء الاصطناعي، جرب تاني." }, { quoted: m });
+    }
+    return done(jid, ".ai");
+  }
+
   const inqKey = `${jid}:${sender}`;
   if (inquiryWaiting.get(inqKey)) {
     inquiryWaiting.delete(inqKey);
@@ -538,8 +573,8 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   // AWAMRY_FULL_LIST
   if (cmd === ".اوامري") {
     const listMsg = [
-      "الأساسية (57):",
-      ".نور_عيوني، .سحب_صوره، .نكته، .انصحني، .ديني، .عرض، .استرجاع_رسائل، .رشقق، .رابط، .برا، .كتم، .الغاء_كتم، .ping، .لو_خيروك، .رول، .طلقي، .مراتي، .رعب، .تنبؤ، .خمن_عمري، .حظك، .حب، .صوت، .فضيحه، .تحقيق، .نظام، .لعبه_اسئله، .قفل_الجروب، .فتح_الجروب، .زرف، !help، .اظهار_رقم، .نسبه_غباء، .نسبه_ذكاء، .نسبه_هبد، .زينو، .جلسات، .لوح، .عمك، .مين_حبيبي، .رشق، .زهقان، .بحبك، .بوت، .وداع، .ترحيب، .تعاف، .مش_بحبك، .مجال، .اوامر، .هيلب، .استفسار، .زين_بيحب_رينو، xo، منشن",
+      "الأساسية (58):",
+      ".ai، .نور_عيوني، .سحب_صوره، .نكته، .انصحني، .ديني، .عرض، .استرجاع_رسائل، .رشقق، .رابط، .برا، .كتم، .الغاء_كتم، .ping، .لو_خيروك، .رول، .طلقي، .مراتي، .رعب، .تنبؤ، .خمن_عمري، .حظك، .حب، .صوت، .فضيحه، .تحقيق، .نظام، .لعبه_اسئله، .قفل_الجروب، .فتح_الجروب، .زرف، !help، .اظهار_رقم، .نسبه_غباء، .نسبه_ذكاء، .نسبه_هبد، .زينو، .جلسات، .لوح، .عمك، .مين_حبيبي، .رشق، .زهقان، .بحبك، .بوت، .وداع، .ترحيب، .تعاف، .مش_بحبك، .مجال، .اوامر، .هيلب، .استفسار، .زين_بيحب_رينو، xo، منشن",
       "",
       "الإضافية (40 + خاص):",
       ".بحبك_اوي_يرنودتي، .توب، .رتبتي، .بروفايلي، .تحويل، .سرقه، .درع، .قنبله، .معلومه، .حكمه، .شعر، .اقتباس، .ترجمه، .عكس، .اختار، .نرد، .عمله، .وقت، .تاريخ، .حاله_السيرفر، .المطور، .فزوره، .لغز، .دعاء، .اذكار، .حقيقه، .صراحه، .تحدي، .مقارنه، .مزاج، .طاقه، .بطاريه، .بنك، .مكافاه، .شحن، .تذكيرات، .ملخص، .قوانين، .معلومات_الجروب، .نسخه، .سؤال_عشوائي، .اوامري"
