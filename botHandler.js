@@ -36,9 +36,17 @@ const rand = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const normalizePhone = (v = "") => {
-  const d = String(v).split("@")[0].split(":")[0].replace(/\D/g, "");
+  const d = String(v || "").split("@")[0].split(":")[0].replace(/\D/g, "");
   return d.startsWith("01") && d.length === 11 ? "2" + d : d;
 };
+
+const extractJid = (v) => {
+  if (!v) return "";
+  if (typeof v === "string") return v;
+  return v.id || v.jid || v.phoneNumber || v.lid || "";
+};
+
+const shortNum = (v) => normalizePhone(v) || String(extractJid(v) || "").split("@")[0].split(":")[0] || "user";
 
 const cleanCmd = (t = "") =>
   String(t)
@@ -64,7 +72,7 @@ function unwrap(msg) {
 
 function buildChannelContext(mentions = []) {
   return {
-    mentionedJid: mentions,
+    mentionedJid: mentions.map(extractJid).filter(Boolean),
   };
 }
 
@@ -109,7 +117,7 @@ async function isGroupAdmin(sock, jid, userJid) {
   try {
     const meta = await sock.groupMetadata(jid);
     const uNum = normalizePhone(userJid);
-    const p = meta.participants.find((x) => normalizePhone(x.id) === uNum || x.id === userJid);
+    const p = meta.participants.find((x) => normalizePhone(extractJid(x)) === uNum || extractJid(x) === userJid);
     return Boolean(p && (p.admin === "admin" || p.admin === "superadmin"));
   } catch {
     return false;
@@ -117,8 +125,10 @@ async function isGroupAdmin(sock, jid, userJid) {
 }
 
 async function getProfilePicBuffer(sock, jid) {
+  const targetJid = extractJid(jid);
+  if (!targetJid) return null;
   try {
-    const url = await sock.profilePictureUrl(jid, "image");
+    const url = await sock.profilePictureUrl(targetJid, "image");
     const res = await fetch(url);
     const arr = await res.arrayBuffer();
     return Buffer.from(arr);
@@ -131,18 +141,20 @@ function attachBotEvents(sock, phone = "default") {
   console.log("BOT_HANDLER_ATTACHED", phone);
 
   sock.ev.on("group-participants.update", async ({ id, participants, action }) => {
-    for (const u of participants) {
-      const num = u.split("@")[0];
-      const pic = await getProfilePicBuffer(sock, u);
+    for (const u of participants || []) {
+      const userJid = extractJid(u);
+      if (!userJid) continue;
+      const num = shortNum(userJid);
+      const pic = await getProfilePicBuffer(sock, userJid);
       if (action === "add") {
         const txt = `نورت الجروب يا @${num} 😘\nزينو بيمسي عليك يعم 😋`;
-        if (pic) await sendMediaStyled(sock, id, "image", pic, txt, null, [u]);
-        else await sendStyled(sock, id, txt, null, [u]);
+        if (pic) await sendMediaStyled(sock, id, "image", pic, txt, null, [userJid]);
+        else await sendStyled(sock, id, txt, null, [userJid]);
       }
       if (action === "remove") {
         const txt = `بايي بايي يا @${num} نورتنا لو حبيت ترجع تاني تنور ♥️`;
-        if (pic) await sendMediaStyled(sock, id, "image", pic, txt, null, [u]);
-        else await sendStyled(sock, id, txt, null, [u]);
+        if (pic) await sendMediaStyled(sock, id, "image", pic, txt, null, [userJid]);
+        else await sendStyled(sock, id, txt, null, [userJid]);
       }
     }
   });
@@ -152,9 +164,10 @@ function attachBotEvents(sock, phone = "default") {
     const msg = unwrap(m?.message);
     if (!m || !msg) return;
 
-    const jid = m.key.remoteJid;
+    const jid = m.key?.remoteJid;
+    if (!jid) return;
     const isGroup = jid.endsWith("@g.us");
-    const sender = m.key.participant || m.key.participantAlt || jid;
+    const sender = extractJid(m.key?.participant || m.key?.participantAlt || jid);
     const body = (
       msg.conversation ||
       msg.extendedTextMessage?.text ||
@@ -163,24 +176,24 @@ function attachBotEvents(sock, phone = "default") {
       ""
     ).trim();
 
-    if (m.key.id && !m.key.fromMe) {
+    if (m.key?.id && !m.key?.fromMe) {
       const mediaType = msg.imageMessage ? "image" : msg.videoMessage ? "video" : msg.audioMessage ? "audio" : msg.documentMessage ? "document" : null;
       const mediaObj = msg.imageMessage || msg.videoMessage || msg.audioMessage || msg.documentMessage || null;
       msgCache[m.key.id] = { jid, sender, text: body || null, mediaType, mediaObj, ts: Date.now() };
       saveJson(CACHE_FILE, msgCache);
     }
 
-    if (botData.muted[`${jid}:${sender}`] && !m.key.fromMe) {
+    if (botData.muted[`${jid}:${sender}`] && !m.key?.fromMe) {
       try { await sock.sendMessage(jid, { delete: m.key }); } catch {}
       return;
     }
 
-    if (isGroup && botData.antiLink[jid] && /(https?:\/\/|chat\.whatsapp\.com|t\.me)/i.test(body) && !m.key.fromMe) {
+    if (isGroup && botData.antiLink[jid] && /(https?:\/\/|chat\.whatsapp\.com|t\.me)/i.test(body) && !m.key?.fromMe) {
       try { await sock.sendMessage(jid, { delete: m.key }); } catch {}
       return;
     }
 
-    if (isGroup && Array.isArray(botData.antiWords[jid]) && !m.key.fromMe) {
+    if (isGroup && Array.isArray(botData.antiWords[jid]) && !m.key?.fromMe) {
       const lower = body.toLowerCase();
       if (botData.antiWords[jid].some((w) => w && lower.includes(w.toLowerCase()))) {
         try { await sock.sendMessage(jid, { delete: m.key }); } catch {}
@@ -188,7 +201,7 @@ function attachBotEvents(sock, phone = "default") {
       }
     }
 
-    if (isGroup && !m.key.fromMe && body) {
+    if (isGroup && !m.key?.fromMe && body) {
       const key = `${jid}:${sender}`;
       const now = Date.now();
       const tr = botData.spamTracker[key] || { times: [], strikes: 0 };
@@ -200,7 +213,7 @@ function attachBotEvents(sock, phone = "default") {
         const mins = tr.strikes === 1 ? 5 : 10;
         botData.muted[key] = true;
         saveJson(DATA_FILE, botData);
-        await sendStyled(sock, jid, `🚫 تم كتم @${sender.split("@")[0]} لمدة ${mins} دقائق بسبب السبام.`, m, [sender]);
+        await sendStyled(sock, jid, `🚫 تم كتم @${shortNum(sender)} لمدة ${mins} دقائق بسبب السبام.`, m, [sender]);
         setTimeout(() => {
           delete botData.muted[key];
           saveJson(DATA_FILE, botData);
@@ -216,23 +229,23 @@ function attachBotEvents(sock, phone = "default") {
     const parts = normalized.split(" ");
     const cmdTwo = parts.slice(0, 2).join(" ");
     const cmdOne = parts[0];
-    const rest = body.slice(body.indexOf(" ") + 1).trim();
+    const rest = body.indexOf(" ") >= 0 ? body.slice(body.indexOf(" ") + 1).trim() : "";
 
     const ctx = msg.extendedTextMessage?.contextInfo || msg.imageMessage?.contextInfo || msg.videoMessage?.contextInfo || {};
-    const target = ctx.participant || ctx.mentionedJid?.[0] || sender;
+    const target = extractJid(ctx.participant || ctx.mentionedJid?.[0] || sender);
 
     if (botData.secretGame[jid] && !normalized.startsWith(".")) {
       const g = botData.secretGame[jid];
       if (normalized === g.word.toLowerCase()) {
         delete botData.secretGame[jid];
         saveJson(DATA_FILE, botData);
-        return sendStyled(sock, jid, `🏆 مبروك يا @${sender.split("@")[0]}! خمنت كلمة السر صح: *${g.word}*`, m, [sender]);
+        return sendStyled(sock, jid, `🏆 مبروك يا @${shortNum(sender)}! خمنت كلمة السر صح: *${g.word}*`, m, [sender]);
       }
     }
     if (botData.fastGame[jid] && !normalized.startsWith(".")) {
       delete botData.fastGame[jid];
       saveJson(DATA_FILE, botData);
-      return sendStyled(sock, jid, `⚡ مبروك فزت يا @${sender.split("@")[0]}!`, m, [sender]);
+      return sendStyled(sock, jid, `⚡ مبروك فزت يا @${shortNum(sender)}!`, m, [sender]);
     }
     if (botData.guessGame[jid] && /^[1-9]$|^[12][0-9]$|^30$/.test(normalized)) {
       const secretNum = botData.guessGame[jid];
@@ -324,7 +337,7 @@ function attachBotEvents(sock, phone = "default") {
       if (normalized.startsWith(".سحب صوره")) {
         const pic = await getProfilePicBuffer(sock, target);
         if (!pic) return sendStyled(sock, jid, "⚠️ مفيش صورة ملف شخصي متاحة.", m);
-        return sendMediaStyled(sock, jid, "image", pic, `صورة @${target.split("@")[0]}`, m, [target]);
+        return sendMediaStyled(sock, jid, "image", pic, `صورة @${shortNum(target)}`, m, [target]);
       }
 
       if (normalized === ".بوت عام") {
@@ -360,11 +373,11 @@ function attachBotEvents(sock, phone = "default") {
 
       if (normalized.startsWith(".طرد") && isGroup) {
         await sock.groupParticipantsUpdate(jid, [target], "remove");
-        return sendStyled(sock, jid, `ثواني ويطير @${target.split("@")[0]} برعايه 😋 ZAINO BOT`, m, [target]);
+        return sendStyled(sock, jid, `ثواني ويطير @${shortNum(target)} برعايه 😋 ZAINO BOT`, m, [target]);
       }
       if (normalized.startsWith(".رول") && isGroup) {
         await sock.groupParticipantsUpdate(jid, [target], "promote");
-        return sendStyled(sock, jid, `👑 تمت ترقية @${target.split("@")[0]} لأدمن.`, m, [target]);
+        return sendStyled(sock, jid, `👑 تمت ترقية @${shortNum(target)} لأدمن.`, m, [target]);
       }
       if (normalized === ".قفل الجروب" && isGroup) {
         await sock.groupSettingUpdate(jid, "announcement");
@@ -376,18 +389,18 @@ function attachBotEvents(sock, phone = "default") {
       }
       if (normalized.startsWith(".كتم") && isGroup) {
         botData.muted[`${jid}:${target}`] = true; saveJson(DATA_FILE, botData);
-        return sendStyled(sock, jid, `🔇 تم كتم @${target.split("@")[0]} وهتمسح رسائله تلقائياً.`, m, [target]);
+        return sendStyled(sock, jid, `🔇 تم كتم @${shortNum(target)} وهتمسح رسائله تلقائياً.`, m, [target]);
       }
       if (normalized.startsWith(".الغاء كتم") && isGroup) {
         delete botData.muted[`${jid}:${target}`]; saveJson(DATA_FILE, botData);
-        return sendStyled(sock, jid, `🔊 تم إلغاء الكتم عن @${target.split("@")[0]}.`, m, [target]);
+        return sendStyled(sock, jid, `🔊 تم إلغاء الكتم عن @${shortNum(target)}.`, m, [target]);
       }
       if (normalized === ".نسخ الجروب" && isGroup) {
         const meta = await sock.groupMetadata(jid);
         botData.backups[jid] = {
           subject: meta.subject,
           desc: meta.desc || "",
-          participants: meta.participants.map((p) => p.id),
+          participants: meta.participants.map((p) => extractJid(p)).filter(Boolean),
           savedAt: Date.now(),
         };
         saveJson(DATA_FILE, botData);
@@ -406,24 +419,24 @@ function attachBotEvents(sock, phone = "default") {
       }
       if (normalized.startsWith(".ترحيب") && isGroup) {
         const pic = await getProfilePicBuffer(sock, target);
-        const txt = `نورت الجروب يا @${target.split("@")[0]} 😘\nزينو بيمسي عليك يعم 😋`;
+        const txt = `نورت الجروب يا @${shortNum(target)} 😘\nزينو بيمسي عليك يعم 😋`;
         return pic ? sendMediaStyled(sock, jid, "image", pic, txt, m, [target]) : sendStyled(sock, jid, txt, m, [target]);
       }
       if (normalized.startsWith(".وداع") && isGroup) {
         const pic = await getProfilePicBuffer(sock, target);
-        const txt = `بايي بايي يا @${target.split("@")[0]} نورتنا لو حبيت ترجع تاني تنور ♥️`;
+        const txt = `بايي بايي يا @${shortNum(target)} نورتنا لو حبيت ترجع تاني تنور ♥️`;
         return pic ? sendMediaStyled(sock, jid, "image", pic, txt, m, [target]) : sendStyled(sock, jid, txt, m, [target]);
       }
 
       if (normalized.startsWith(".زوجني") && isGroup) {
         const meta = await sock.groupMetadata(jid);
-        const members = meta.participants.map((p) => p.id).filter((id) => id !== sender);
-        const partner = ctx.participant || ctx.mentionedJid?.[0] || pick(members);
-        return sendStyled(sock, jid, `💍 تم عقد زواج الكتروني بواسطه المائذون زينو و البوت 😋😂 مبروك للعروسين @${sender.split("@")[0]} ❤️ @${partner.split("@")[0]}`, m, [sender, partner]);
+        const members = meta.participants.map((p) => extractJid(p)).filter((id) => id && id !== sender);
+        const partner = extractJid(ctx.participant || ctx.mentionedJid?.[0]) || pick(members);
+        return sendStyled(sock, jid, `💍 تم عقد زواج الكتروني بواسطه المائذون زينو و البوت 😋😂 مبروك للعروسين @${shortNum(sender)} ❤️ @${shortNum(partner)}`, m, [sender, partner]);
       }
       if (normalized.startsWith(".طلاق") && isGroup) {
-        const partner = ctx.participant || ctx.mentionedJid?.[0] || sender;
-        return sendStyled(sock, jid, `💔 للاسف اتطلقتو @${sender.split("@")[0]} و @${partner.split("@")[0]} لو حبين تتزوجو تاني اكتبو امر زوجني`, m, [sender, partner]);
+        const partner = extractJid(ctx.participant || ctx.mentionedJid?.[0] || sender);
+        return sendStyled(sock, jid, `💔 للاسف اتطلقتو @${shortNum(sender)} و @${shortNum(partner)} لو حبين تتزوجو تاني اكتبو امر زوجني`, m, [sender, partner]);
       }
       if (normalized === ".تثبيت") {
         if (!ctx.stanzaId) return sendStyled(sock, jid, "📌 اعمل ريبلاي على الرسالة اللي عايز تثبتها.", m);
@@ -432,7 +445,8 @@ function attachBotEvents(sock, phone = "default") {
       }
       if (normalized === ".منشن" && isGroup) {
         const meta = await sock.groupMetadata(jid);
-        return sendStyled(sock, jid, "📢 اسمعو في حد مهم عايز يقول حاجه 😂", m, meta.participants.map((p) => p.id));
+        const mentions = meta.participants.map((p) => extractJid(p)).filter(Boolean);
+        return sendStyled(sock, jid, "📢 اسمعو في حد مهم عايز يقول حاجه 😂", m, mentions);
       }
       if (normalized === ".لخص") {
         const recent = Object.values(msgCache).filter((x) => x.jid === jid && x.text).slice(-100);
@@ -445,7 +459,7 @@ function attachBotEvents(sock, phone = "default") {
         return sendStyled(sock, jid, `🏷️ اسم الجروب: *${meta.subject}*\nبرعايه ZAINO BOT 😋`, m);
       }
       if (normalized === ".معلوماتي") {
-        const num = normalizePhone(sender) || sender.split("@")[0];
+        const num = shortNum(sender);
         return sendStyled(sock, jid, `🪪 معلوماتك:\n📱 الرقم/المعرف: ${num}\n📡 قوة الاتصال: ممتازة\n🚀 سرعة النت: مستقرة`, m, [sender]);
       }
       if (normalized === ".رابط_الجروب" && isGroup) {
@@ -474,8 +488,8 @@ function attachBotEvents(sock, phone = "default") {
       if (normalized === ".حاله_البوت") return sendStyled(sock, jid, "🟢 شغال تمام وفل", m);
       if (normalized === ".قرعه" && isGroup) {
         const meta = await sock.groupMetadata(jid);
-        const u = pick(meta.participants).id;
-        return sendStyled(sock, jid, `🎯 القرعة وقعت على @${u.split("@")[0]}`, m, [u]);
+        const u = extractJid(pick(meta.participants));
+        return sendStyled(sock, jid, `🎯 القرعة وقعت على @${shortNum(u)}`, m, u ? [u] : []);
       }
       if (normalized === ".مضاد_روابط" && isGroup) { botData.antiLink[jid] = true; saveJson(DATA_FILE, botData); return sendStyled(sock, jid, "🛡️ تم تفعيل مضاد الروابط.", m); }
       if (normalized === "الغاء_مضاد" && isGroup) { delete botData.antiLink[jid]; delete botData.antiWords[jid]; saveJson(DATA_FILE, botData); return sendStyled(sock, jid, "✅ تم إلغاء المضادات في الجروب.", m); }
