@@ -20,35 +20,64 @@ async function askGroq(question) {
     return "مفتاح GROQ_API_KEY مش متظبط في متغيرات Railway.";
   }
 
-  const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify({
-      model: "llama-3.3-70b-versatile",
-      messages: [
-        {
-          role: "system",
-          content: "أنت بوت واتساب ذكي ومصري دمك خفيف، رد باختصار وبالعامية المصرية."
-        },
-        {
-          role: "user",
-          content: question
-        }
-      ],
-      temperature: 0.7,
-      max_tokens: 700
-    })
-  });
+  const headers = {
+    Authorization: `Bearer ${apiKey}`,
+    "Content-Type": "application/json"
+  };
 
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(data?.error?.message || `Groq HTTP ${res.status}`);
+  const candidates = [
+    "llama-3.1-8b-instant",
+    "llama-3.3-70b-versatile",
+    "gemma2-9b-it"
+  ];
+
+  // جلب موديل شغال فعليًا من حساب Groq لو متاح
+  try {
+    const mRes = await fetch("https://api.groq.com/openai/v1/models", { headers });
+    if (mRes.ok) {
+      const mData = await mRes.json();
+      const ids = (mData?.data || []).map((x) => x.id).filter(Boolean);
+      const preferred = ids.find(
+        (id) => /llama|qwen|gemma|mistral|deepseek/i.test(id) && !/guard|whisper|tts|embedding|safeguard/i.test(id)
+      );
+      if (preferred) candidates.unshift(preferred);
+    }
+  } catch {}
+
+  let lastErr = null;
+  for (const model of [...new Set(candidates)]) {
+    const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        model,
+        messages: [
+          {
+            role: "system",
+            content: "أنت بوت واتساب ذكي ومصري دمك خفيف، رد باختصار وبالعامية المصرية."
+          },
+          {
+            role: "user",
+            content: question
+          }
+        ],
+        temperature: 0.7,
+        max_tokens: 700
+      })
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      return (data?.choices?.[0]?.message?.content || "").trim() || "مقدرتش أطلع رد دلوقتي، جرب تاني.";
+    }
+
+    lastErr = new Error(data?.error?.message || `Groq HTTP ${res.status}`);
+    if (!/model|does not exist|decommissioned|access|not found/i.test(lastErr.message)) {
+      throw lastErr;
+    }
   }
 
-  return (data?.choices?.[0]?.message?.content || "").trim() || "مقدرتش أطلع رد دلوقتي، جرب تاني.";
+  throw lastErr || new Error("No available Groq model");
 }
 
 function jidStr(v) {
