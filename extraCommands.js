@@ -66,7 +66,9 @@ function emojifyBotReply(text) {
 }
 
 function buildVerticalHelpList() {
-  const files = ["extraCommands.js", "server.js", "commands.js"].filter((f) => fs.existsSync(f));
+  const files = ["extraCommands.js", "server.js", "commands.js"]
+    .map((f) => path.join(__dirname, f))
+    .filter((f) => fs.existsSync(f));
   const map = {
     ".ai": "🤖✨",
     ".هيلب": "📚✨",
@@ -379,7 +381,8 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       for (let i = 0; i < reply.length; i += 2600) {
         await sock.sendMessage(jid, { text: reply.slice(i, i + 2600) }, { quoted: m });
       }
-    } catch {
+    } catch (err) {
+      console.error("GEMINI_AI_ERROR:", err?.message || err);
       await sock.sendMessage(jid, { text: "حصلت مشكلة في الرد من الذكاء الاصطناعي، جرب تاني." }, { quoted: m });
     }
     return done(jid, ".ai");
@@ -392,8 +395,8 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     return done(jid, "استفسار_رد");
   }
   if (["!help", ".هيلب", ".اوامر"].includes(cmd)) {
-    const src = fs.existsSync("./extraCommands.js") ? fs.readFileSync("./extraCommands.js", "utf8") : "";
-    const serverSrc = fs.existsSync("./server.js") ? fs.readFileSync("./server.js", "utf8") : "";
+    const src = fs.existsSync(path.join(__dirname, "extraCommands.js")) ? fs.readFileSync(path.join(__dirname, "extraCommands.js"), "utf8") : "";
+    const serverSrc = fs.existsSync(path.join(__dirname, "server.js")) ? fs.readFileSync(path.join(__dirname, "server.js"), "utf8") : "";
     const rawHelp = typeof buildVerticalHelpList === "function"
       ? buildVerticalHelpList(src, serverSrc)
       : "📚 *قائمة الأوامر*";
@@ -577,7 +580,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       ".ai، .نور_عيوني، .سحب_صوره، .نكته، .انصحني، .ديني، .عرض، .استرجاع_رسائل، .رشقق، .رابط، .برا، .كتم، .الغاء_كتم، .ping، .لو_خيروك، .رول، .طلقي، .مراتي، .رعب، .تنبؤ، .خمن_عمري، .حظك، .حب، .صوت، .فضيحه، .تحقيق، .نظام، .لعبه_اسئله، .قفل_الجروب، .فتح_الجروب، .زرف، !help، .اظهار_رقم، .نسبه_غباء، .نسبه_ذكاء، .نسبه_هبد، .زينو، .جلسات، .لوح، .عمك، .مين_حبيبي، .رشق، .زهقان، .بحبك، .بوت، .وداع، .ترحيب، .تعاف، .مش_بحبك، .مجال، .اوامر، .هيلب، .استفسار، .زين_بيحب_رينو، xo، منشن",
       "",
       "الإضافية (40 + خاص):",
-      ".بحبك_اوي_يرنودتي، .توب، .رتبتي، .بروفايلي، .تحويل، .سرقه، .درع، .قنبله، .معلومه، .حكمه، .شعر، .اقتباس، .ترجمه، .عكس، .اختار، .نرد، .عمله، .وقت، .تاريخ، .حاله_السيرفر، .المطور، .فزوره، .لغز، .دعاء، .اذكار، .حقيقه، .صراحه، .تحدي، .مقارنه، .مزاج، .طاقه، .بطاريه، .بنك، .مكافاه، .شحن، .تذكيرات، .ملخص، .قوانين، .معلومات_الجروب، .نسخه، .سؤال_عشوائي، .اوامري"
+      ".ai، .بحبك_اوي_يرنودتي، .توب، .رتبتي، .بروفايلي، .تحويل، .سرقه، .درع، .قنبله، .معلومه، .حكمه، .شعر، .اقتباس، .ترجمه، .عكس، .اختار، .نرد، .عمله، .وقت، .تاريخ، .حاله_السيرفر، .المطور، .فزوره، .لغز، .دعاء، .اذكار، .حقيقه، .صراحه، .تحدي، .مقارنه، .مزاج، .طاقه، .بطاريه، .بنك، .مكافاه، .شحن، .تذكيرات، .ملخص، .قوانين، .معلومات_الجروب، .نسخه، .سؤال_عشوائي، .اوامري"
     ].join("\n");
     return await sock.sendMessage(jid, { text: listMsg }, { quoted: m }), done(jid, cmd);
   }
@@ -585,7 +588,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   // RESTORE_IMG_DIRECT
   const rawTrim = (raw || "").trim();
   if (cmd === ".استرجاع_صوره" || cmd === ".استرجاع صوره" || rawTrim === ".استرجاع صوره" || rawTrim === ".استرجاع_صوره") {
-    const cacheDir = fs.existsSync(CACHE_DIR) ? CACHE_DIR : "./media_cache";
+    const cacheDir = fs.existsSync(CACHE_DIR) ? CACHE_DIR : path.join(__dirname, "media_cache");
     const files = fs.existsSync(cacheDir)
       ? fs.readdirSync(cacheDir).filter((f) => !f.startsWith(".") && /\.(jpe?g|png|webp|gif)$/i.test(f)).sort((a, b) => {
           const ta = fs.statSync(path.join(cacheDir, a)).mtimeMs;
