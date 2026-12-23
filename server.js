@@ -69,12 +69,25 @@ function countSavedSessions() {
   }
 }
 
+function unwrapMsgContent(msg) {
+  let curr = msg;
+  for (let i = 0; i < 5 && curr; i++) {
+    if (curr.ephemeralMessage?.message) curr = curr.ephemeralMessage.message;
+    else if (curr.viewOnceMessage?.message) curr = curr.viewOnceMessage.message;
+    else if (curr.viewOnceMessageV2?.message) curr = curr.viewOnceMessageV2.message;
+    else if (curr.viewOnceMessageV2Extension?.message) curr = curr.viewOnceMessageV2Extension.message;
+    else break;
+  }
+  return curr;
+}
+
 function getTextFromMessage(m) {
+  const msg = unwrapMsgContent(m?.message || {});
   return (
-    m?.message?.conversation ||
-    m?.message?.extendedTextMessage?.text ||
-    m?.message?.ephemeralMessage?.message?.conversation ||
-    m?.message?.ephemeralMessage?.message?.extendedTextMessage?.text ||
+    msg.conversation ||
+    msg.extendedTextMessage?.text ||
+    msg.imageMessage?.caption ||
+    msg.videoMessage?.caption ||
     ''
   ).trim();
 }
@@ -147,6 +160,8 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
     const txt = getTextFromMessage(m);
     if (!txt) return;
 
+    console.log('INCOMING_MSG:', cleanPhone, jid, JSON.stringify(txt));
+
     if (txt === 'اوامر' || txt === '.اوامر') {
       await sock.sendMessage(jid, { text: 'الأوامر التجريبية شغالة:\n- ping\n- اوامر\n- معلومات' }, { quoted: m }).catch(() => {});
       return;
@@ -158,7 +173,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
     try {
       if (await handleExtraCommands({ sock, m, jid, txt, cleanPhone })) return;
     } catch (e) {
-      console.log('EXTRA_CMD_ERR:', e?.message || e);
+      console.error('EXTRA_CMD_ERR:', e?.message || e);
     }
     if (['ping', '!ping', '.بوت'].includes(txt)) {
       await sock.sendMessage(jid, { text: 'DIRECT_OK ✅ ' + txt }, { quoted: m }).catch(() => {});
