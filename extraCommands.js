@@ -1,3 +1,34 @@
+import fs from "fs";
+import path from "path";
+import { fileURLToPath } from "url";
+import { createRequire } from "module";
+
+const require = createRequire(import.meta.url);
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const { downloadContentFromMessage } = require("@whiskeysockets/baileys");
+
+const DATA_PATH = path.join(__dirname, "extraData.json");
+const CACHE_DIR = path.join(__dirname, "media_cache");
+const AUDIO_LAUGH = path.join(__dirname, "laugh.ogg");
+const MAX_MSG_CACHE = 400;
+
+function jidStr(v) {
+  if (!v) return "";
+  if (typeof v === "string") return v;
+  return v.id || v.jid || v.lid || "";
+}
+
+function jidUser(v) {
+  const s = jidStr(v);
+  return s.split("@")[0].split(":")[0];
+}
+
+function pick(arr) {
+  if (!Array.isArray(arr) || !arr.length) return "";
+  return arr[Math.floor(Math.random() * arr.length)];
+}
 
 // CLEAN_VERTICAL_HELP_AND_EMOJI
 function emojifyBotReply(text) {
@@ -18,7 +49,7 @@ function emojifyBotReply(text) {
 }
 
 function buildVerticalHelpList() {
-  const files = ["extraCommands.js", "server.js", "commands.js"].filter(f => fs.existsSync(f));
+  const files = ["extraCommands.js", "server.js", "commands.js"].filter((f) => fs.existsSync(f));
   const map = {
     ".هيلب": "📚✨",
     ".استرجاع_رسائل": "♻️💬",
@@ -34,8 +65,8 @@ function buildVerticalHelpList() {
     ".زينو": "🤖⚡",
     ".بوت": "🤖✨",
     ".نكته": "😂🎭",
-    "ping": "🏓🚀",
-    "xo": "❌⭕"
+    ping: "🏓🚀",
+    xo: "❌⭕"
   };
 
   const found = new Set([".هيلب"]);
@@ -51,7 +82,7 @@ function buildVerticalHelpList() {
     }
   }
 
-  const pick = (c) => {
+  const pickIcon = (c) => {
     if (map[c]) return map[c];
     if (/صوره|صور|سحب|استرجاع/.test(c)) return "🖼️✨";
     if (/رسائل|حذف|محذوف/.test(c)) return "💬♻️";
@@ -63,12 +94,12 @@ function buildVerticalHelpList() {
   };
 
   const cmds = Array.from(found).sort((a, b) => a.localeCompare(b, "ar"));
-  const media = cmds.filter(c => /صوره|صور|سحب|استرجاع/.test(c));
-  const tools = cmds.filter(c => !media.includes(c) && /وقت|ساعه|تاريخ|نرد|نسبة|ping|xo|قنبله|تحدي|فزوره/i.test(c));
-  const general = cmds.filter(c => !media.includes(c) && !tools.includes(c));
+  const media = cmds.filter((c) => /صوره|صور|سحب|استرجاع/.test(c));
+  const tools = cmds.filter((c) => !media.includes(c) && /وقت|ساعه|تاريخ|نرد|نسبة|ping|xo|قنبله|تحدي|فزوره/i.test(c));
+  const general = cmds.filter((c) => !media.includes(c) && !tools.includes(c));
 
   const section = (title, arr) =>
-    arr.length ? title + "\n" + arr.map(c => pick(c) + " *" + c + "*").join("\n") : "";
+    arr.length ? title + "\n" + arr.map((c) => pickIcon(c) + " *" + c + "*").join("\n") : "";
 
   return [
     "🌟✨ *قائمة أوامر البوت* ✨🌟\n📊 العدد: *" + cmds.length + "*\n━━━━━━━━━━━━━━━━━━━━",
@@ -78,22 +109,6 @@ function buildVerticalHelpList() {
     "━━━━━━━━━━━━━━━━━━━━\n💡 اكتب الأمر كما هو"
   ].filter(Boolean).join("\n\n");
 }
-
-import fs from "fs";
-import path from "path";
-import { fileURLToPath } from "url";
-import { createRequire } from "module";
-
-const require = createRequire(import.meta.url);
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-const { downloadContentFromMessage } = require("@whiskeysockets/baileys");
-
-const DATA_PATH = path.join(__dirname, "extraData.json");
-const CACHE_DIR = path.join(__dirname, "media_cache");
-const AUDIO_LAUGH = path.join(__dirname, "laugh.ogg");
-const MAX_MSG_CACHE = 400;
 
 function ensureDirs() {
   if (!fs.existsSync(CACHE_DIR)) fs.mkdirSync(CACHE_DIR, { recursive: true });
@@ -154,7 +169,9 @@ function extractText(m) {
 function getTarget(m) {
   const msg = unwrapMessage(m.message || {});
   const ctx = msg.extendedTextMessage?.contextInfo || msg.imageMessage?.contextInfo || {};
-  return ctx.mentionedJid?.[0] || ctx.participant || null;
+  const mentioned = jidStr(ctx.mentionedJid?.[0]);
+  const participant = jidStr(ctx.participant);
+  return mentioned || participant || null;
 }
 
 function getQuotedStanzaId(m) {
@@ -195,7 +212,7 @@ async function saveImageFromMessage(sock, m, jid, sender) {
 
     const data = loadData();
     const list = data.images[jid] || [];
-    list.unshift({ id, sender, filePath, caption: imgMsg.caption || "", ts: Date.now() });
+    list.unshift({ id, sender: jidStr(sender), filePath, caption: imgMsg.caption || "", ts: Date.now() });
     data.images[jid] = list.slice(0, 80);
     saveData(data);
     return filePath;
@@ -206,9 +223,9 @@ async function saveImageFromMessage(sock, m, jid, sender) {
 
 export async function recordIncomingMessage(sock, m) {
   try {
-    if (!m?.key?.remoteJid) return;
-    const jid = m.key.remoteJid;
-    const sender = m.key.participant || jid;
+    const jid = jidStr(m?.key?.remoteJid);
+    if (!jid) return;
+    const sender = jidStr(m.key.participant) || jid;
     const id = m.key.id;
     const text = extractText(m);
 
@@ -229,9 +246,10 @@ export async function recordIncomingMessage(sock, m) {
 
 export async function markMessageDeleted(jid, stanzaId) {
   try {
-    if (!jid || !stanzaId) return;
+    const chatJid = jidStr(jid);
+    if (!chatJid || !stanzaId) return;
     const data = loadData();
-    const list = data.messages[jid] || [];
+    const list = data.messages[chatJid] || [];
     for (const item of list) {
       if (item.id === stanzaId) item.deleted = true;
     }
@@ -241,23 +259,27 @@ export async function markMessageDeleted(jid, stanzaId) {
 
 export async function handleGroupParticipantsEvent(sock, ev) {
   try {
-    const jid = ev?.id;
+    const jid = jidStr(ev?.id);
     if (!jid || !ev?.participants?.length) return;
     const data = loadData();
     const cfg = data.welcome[jid] || { welcome: true, goodbye: true };
 
     if (ev.action === "add" && cfg.welcome) {
       for (const p of ev.participants) {
+        const pJid = jidStr(p);
+        if (!pJid) continue;
         await sock.sendMessage(jid, {
-          text: `أهلاً وسهلاً @${p.split("@")[0]} نورت الجروب ✨`,
-          mentions: [p]
+          text: `أهلاً وسهلاً @${jidUser(pJid)} نورت الجروب ✨`,
+          mentions: [pJid]
         });
       }
     } else if ((ev.action === "remove" || ev.action === "leave") && cfg.goodbye) {
       for (const p of ev.participants) {
+        const pJid = jidStr(p);
+        if (!pJid) continue;
         await sock.sendMessage(jid, {
-          text: `مع السلامة @${p.split("@")[0]} 👋`,
-          mentions: [p]
+          text: `مع السلامة @${jidUser(pJid)} 👋`,
+          mentions: [pJid]
         });
       }
     }
@@ -307,14 +329,17 @@ function addReplyEmoji(text) {
 }
 function done(jid, cmd) { console.log("EXTRA_CMD_OK:", jid, cmd); return true; }
 
-export async function handleExtraCommands({ sock, m, jid, txt, cleanPhone }) {
+export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhone }) {
+  const jid = jidStr(rawJid) || jidStr(m?.key?.remoteJid);
+  if (!jid) return false;
+
   await recordIncomingMessage(sock, m);
   if (cleanPhone) activeSessions.add(cleanPhone);
 
   const raw = norm(txt);
   const cmd = raw.toLowerCase();
   const isGroup = jid.endsWith("@g.us");
-  const sender = m.key.participant || m.key.remoteJid;
+  const sender = jidStr(m?.key?.participant) || jid;
   const quotedTarget = getTarget(m);
   const target = quotedTarget || sender;
   const quotedId = getQuotedStanzaId(m);
@@ -368,8 +393,8 @@ export async function handleExtraCommands({ sock, m, jid, txt, cleanPhone }) {
   if ([".رعب", "رعب"].includes(cmd)) return await sock.sendMessage(jid, { text: pickRandom(HORROR) }, { quoted: m }), done(jid, cmd);
   if ([".لو_خيروك", "لو_خيروك"].includes(cmd)) return await sock.sendMessage(jid, { text: pickRandom(WOULD_YOU_RATHER) }, { quoted: m }), done(jid, cmd);
   if ([".لعبه_اسئله", "لعبه_اسئله"].includes(cmd)) return await sock.sendMessage(jid, { text: pickRandom(TRUTH_QUESTIONS) }, { quoted: m }), done(jid, cmd);
-  if ([".فضيحه", "فضيحه"].includes(cmd)) return await sock.sendMessage(jid, { text: `فضيحة @${target.split("@")[0]}: ${pickRandom(SCANDALS)}`, mentions: [target] }, { quoted: m }), done(jid, cmd);
-  if ([".تحقيق", "تحقيق"].includes(cmd)) return await sock.sendMessage(jid, { text: `تحقيق مع @${target.split("@")[0]}: كنت فين الساعة 3 الفجر؟`, mentions: [target] }, { quoted: m }), done(jid, cmd);
+  if ([".فضيحه", "فضيحه"].includes(cmd)) return await sock.sendMessage(jid, { text: `فضيحة @${jidUser(target)}: ${pickRandom(SCANDALS)}`, mentions: [target] }, { quoted: m }), done(jid, cmd);
+  if ([".تحقيق", "تحقيق"].includes(cmd)) return await sock.sendMessage(jid, { text: `تحقيق مع @${jidUser(target)}: كنت فين الساعة 3 الفجر؟`, mentions: [target] }, { quoted: m }), done(jid, cmd);
   if ([".تنبؤ", "تنبؤ"].includes(cmd)) return await sock.sendMessage(jid, { text: "هتكسب حاجة حلوة قريب 🔮" }, { quoted: m }), done(jid, cmd);
   if ([".خمن_عمري", "خمن_عمري"].includes(cmd)) return await sock.sendMessage(jid, { text: `تخميني: ${18 + Math.floor(Math.random() * 12)} سنة.` }, { quoted: m }), done(jid, cmd);
   if ([".حظك", "حظك"].includes(cmd)) return await sock.sendMessage(jid, { text: `حظك اليوم: ${Math.floor(Math.random() * 101)}% 🍀` }, { quoted: m }), done(jid, cmd);
@@ -389,19 +414,35 @@ export async function handleExtraCommands({ sock, m, jid, txt, cleanPhone }) {
   }
   if ([".طلقي", "طلقي"].includes(cmd)) return marriageMap.delete(sender), await sock.sendMessage(jid, { text: "تم الطلاق 😂" }, { quoted: m }), done(jid, cmd);
   if ([".مراتي", "مراتي"].includes(cmd)) {
-    const p = marriageMap.get(sender);
-    return await sock.sendMessage(jid, { text: p ? `شريكك: @${p.split("@")[0]}` : "لسه متجوزتش.", mentions: p ? [p] : [] }, { quoted: m }), done(jid, cmd);
+    const p = jidStr(marriageMap.get(sender));
+    return await sock.sendMessage(jid, { text: p ? `شريكك: @${jidUser(p)}` : "لسه متجوزتش.", mentions: p ? [p] : [] }, { quoted: m }), done(jid, cmd);
   }
-  if ([".اظهار_رقم", "اظهار_رقم"].includes(cmd)) return await sock.sendMessage(jid, { text: `الرقم: ${target.split("@")[0]}` }, { quoted: m }), done(jid, cmd);
+  if ([".اظهار_رقم", "اظهار_رقم"].includes(cmd)) return await sock.sendMessage(jid, { text: `الرقم: ${jidUser(target)}` }, { quoted: m }), done(jid, cmd);
   if ([".سحب_صوره", "سحب صورة", ".سحب صورة"].includes(cmd)) {
-    try { const u = await sock.profilePictureUrl(target, "image"); await sock.sendMessage(jid, { image: { url: u }, caption: `صورة @${target.split("@")[0]}`, mentions: [target] }, { quoted: m }); }
-    catch { await sock.sendMessage(jid, { text: "مش متاحة صورة بروفايل." }, { quoted: m }); }
+    const candidates = [target, sender, jid].filter(Boolean);
+    let url = null;
+    for (const c of candidates) {
+      try {
+        url = await sock.profilePictureUrl(c, "image");
+        if (url) break;
+      } catch {}
+    }
+    if (!url && jidUser(target)) {
+      try { url = await sock.profilePictureUrl(`${jidUser(target)}@s.whatsapp.net`, "image"); } catch {}
+    }
+    if (url) {
+      try {
+        await sock.sendMessage(jid, { image: { url }, caption: `صورة @${jidUser(target)}`, mentions: [target] }, { quoted: m });
+        return done(jid, cmd);
+      } catch {}
+    }
+    await sock.sendMessage(jid, { text: "مش متاحة صورة بروفايل." }, { quoted: m });
     return done(jid, cmd);
   }
   if ([".عرض", "عرض"].includes(cmd)) {
     const imgs = data.images[jid] || [];
     const chosen = quotedId ? imgs.find((x) => x.id === quotedId) : imgs[0];
-    if (chosen && fs.existsSync(chosen.filePath)) await sock.sendMessage(jid, { image: fs.readFileSync(chosen.filePath), caption: "عرض صورة" }, { quoted: m });
+    if (chosen && chosen.filePath && fs.existsSync(chosen.filePath)) await sock.sendMessage(jid, { image: fs.readFileSync(chosen.filePath), caption: "عرض صورة" }, { quoted: m });
     else await sock.sendMessage(jid, { text: "اعمل ريبلاي على صورة أو ابعت صورة الأول." }, { quoted: m });
     return done(jid, cmd);
   }
@@ -410,13 +451,14 @@ export async function handleExtraCommands({ sock, m, jid, txt, cleanPhone }) {
     const del = list.filter((x) => x.deleted && x.id !== m.key.id);
     const pool = (del.length ? del : list.filter((x) => x.id !== m.key.id)).slice(0, 5);
     if (!pool.length) return await sock.sendMessage(jid, { text: "مفيش رسايل محفوظة." }, { quoted: m }), done(jid, cmd);
-    await sock.sendMessage(jid, { text: pool.map((x, i) => `${i + 1}. ${x.deleted ? "[محذوفة]" : "[محفوظة]"} @${x.sender.split("@")[0]}: ${x.text}`).join("\n"), mentions: [...new Set(pool.map((x) => x.sender))] }, { quoted: m });
+    const mentions = [...new Set(pool.map((x) => jidStr(x.sender)).filter(Boolean))];
+    await sock.sendMessage(jid, { text: pool.map((x, i) => `${i + 1}. ${x.deleted ? "[محذوفة]" : "[محفوظة]"} @${jidUser(x.sender)}: ${x.text}`).join("\n"), mentions }, { quoted: m });
     return done(jid, cmd);
   }
   if (["استرجاع صورة", ".استرجاع صورة"].includes(cmd)) {
     const imgs = data.images[jid] || [];
     const chosen = quotedId ? imgs.find((x) => x.id === quotedId) : imgs[0];
-    if (!chosen || !fs.existsSync(chosen.filePath)) return await sock.sendMessage(jid, { text: "مفيش صورة في الكاش." }, { quoted: m }), done(jid, cmd);
+    if (!chosen || !chosen.filePath || !fs.existsSync(chosen.filePath)) return await sock.sendMessage(jid, { text: "مفيش صورة في الكاش." }, { quoted: m }), done(jid, cmd);
     await sock.sendMessage(jid, { image: fs.readFileSync(chosen.filePath), caption: "صورة مسترجعة" }, { quoted: m });
     return done(jid, cmd);
   }
@@ -433,19 +475,19 @@ export async function handleExtraCommands({ sock, m, jid, txt, cleanPhone }) {
     game.turn = game.turn === "X" ? "O" : "X";
     return await sock.sendMessage(jid, { text: `دور ${game.turn}\n\n${renderBoard(game.board)}` }, { quoted: m }), done(jid, cmd);
   }
-  return false;
-  if (["منشن", ".منشن"].includes(cmd)) { const meta = await sock.groupMetadata(jid); const mentions = (meta.participants || []).map((p) => p.id); await sock.sendMessage(jid, { text: mentions.map((id, i) => `${i + 1}. @${id.split("@")[0]}`).join("\n"), mentions }, { quoted: m }); return done(jid, cmd); }
-  if ([".مين_حبيبي", "مين_حبيبي"].includes(cmd)) { const meta = await sock.groupMetadata(jid); const list = (meta.participants || []).map((p) => p.id); if (list.length) { const chosen = pickRandom(list); marriageMap.set(sender, chosen); await sock.sendMessage(jid, { text: `هو ده @${chosen.split("@")[0]} ❤️`, mentions: [chosen] }, { quoted: m }); } return done(jid, cmd); }
+
+  if (["منشن", ".منشن"].includes(cmd)) { const meta = await sock.groupMetadata(jid); const mentions = (meta.participants || []).map((p) => jidStr(p.id || p)).filter(Boolean); await sock.sendMessage(jid, { text: mentions.map((id, i) => `${i + 1}. @${jidUser(id)}`).join("\n"), mentions }, { quoted: m }); return done(jid, cmd); }
+  if ([".مين_حبيبي", "مين_حبيبي"].includes(cmd)) { const meta = await sock.groupMetadata(jid); const list = (meta.participants || []).map((p) => jidStr(p.id || p)).filter(Boolean); if (list.length) { const chosen = pickRandom(list); marriageMap.set(sender, chosen); await sock.sendMessage(jid, { text: `هو ده @${jidUser(chosen)} ❤️`, mentions: [chosen] }, { quoted: m }); } return done(jid, cmd); }
   if ([".برا", "برا", ".طرد", "طرد"].includes(cmd)) { if (!quotedTarget) return await sock.sendMessage(jid, { text: "منشن أو ريبلاي." }, { quoted: m }), done(jid, cmd); await sock.groupParticipantsUpdate(jid, [quotedTarget], "remove"); await sock.sendMessage(jid, { text: "تم الطرد." }, { quoted: m }); return done(jid, cmd); }
   if ([".كتم", "كتم"].includes(cmd)) { if (!quotedTarget) return await sock.sendMessage(jid, { text: "منشن أو ريبلاي." }, { quoted: m }), done(jid, cmd); mutedSet.add(`${jid}:${quotedTarget}`); data.muted = Array.from(mutedSet); saveData(data); await sock.sendMessage(jid, { text: "تم الكتم." }, { quoted: m }); return done(jid, cmd); }
   if ([".الغاء_كتم", "فك الكتم", ".فك الكتم"].includes(cmd)) { if (!quotedTarget) return await sock.sendMessage(jid, { text: "منشن أو ريبلاي." }, { quoted: m }), done(jid, cmd); mutedSet.delete(`${jid}:${quotedTarget}`); data.muted = Array.from(mutedSet); saveData(data); await sock.sendMessage(jid, { text: "تم إلغاء الكتم." }, { quoted: m }); return done(jid, cmd); }
   if ([".رول", "ترقية", ".ترقية"].includes(cmd)) { if (!quotedTarget) return await sock.sendMessage(jid, { text: "منشن أو ريبلاي." }, { quoted: m }), done(jid, cmd); await sock.groupParticipantsUpdate(jid, [quotedTarget], "promote"); await sock.sendMessage(jid, { text: "تمت الترقية." }, { quoted: m }); return done(jid, cmd); }
-  if ([".قفل_الجروب", "قفل الجروب", ".قفل الجروب"].includes(cmd)) { await sock.groupSettingUpdate(jid, "announcement"); await sock.sendMessage(jid, { text: "تم قفل الجروب." }, { quoted: m }); return done(jid, cmd); }
-  if ([".فتح_الجروب", "فتح الجروب", ".فتح الجروب"].includes(cmd)) { await sock.groupSettingUpdate(jid, "not_announcement"); await sock.sendMessage(jid, { text: "تم فتح الجروب." }, { quoted: m }); return done(jid, cmd); }
+  if ([".قفل_الجروب", "قفل الجروب"].includes(cmd)) { await sock.groupSettingUpdate(jid, "announcement"); await sock.sendMessage(jid, { text: "تم قفل الجروب." }, { quoted: m }); return done(jid, cmd); }
+  if ([".فتح_الجروب", "فتح الجروب"].includes(cmd)) { await sock.groupSettingUpdate(jid, "not_announcement"); await sock.sendMessage(jid, { text: "تم فتح الجروب." }, { quoted: m }); return done(jid, cmd); }
   if ([".ترحيب", "ترحيب"].includes(cmd)) { data.welcome[jid] = { ...(data.welcome[jid] || {}), welcome: true }; saveData(data); await sock.sendMessage(jid, { text: "تم الترحيب." }, { quoted: m }); return done(jid, cmd); }
   if ([".وداع", "وداع"].includes(cmd)) { data.welcome[jid] = { ...(data.welcome[jid] || {}), goodbye: true }; saveData(data); await sock.sendMessage(jid, { text: "تم الوداع." }, { quoted: m }); return done(jid, cmd); }
-  if ([".زرف", "زرف"].includes(cmd)) { const meta = await sock.groupMetadata(jid); const botId = sock.user?.id?.split(":")[0] || cleanPhone; const members = (meta.participants || []).map((p) => p.id).filter((id) => !id.includes(botId)); for (let i = 0; i < members.length; i += 5) { await sock.groupParticipantsUpdate(jid, members.slice(i, i + 5), "remove"); await new Promise((r) => setTimeout(r, 1200)); } return done(jid, cmd); }
-  
+  if ([".زرف", "زرف"].includes(cmd)) { const meta = await sock.groupMetadata(jid); const botId = jidUser(sock.user?.id) || cleanPhone; const members = (meta.participants || []).map((p) => jidStr(p.id || p)).filter((id) => id && !id.includes(botId)); for (let i = 0; i < members.length; i += 5) { await sock.groupParticipantsUpdate(jid, members.slice(i, i + 5), "remove"); await new Promise((r) => setTimeout(r, 1200)); } return done(jid, cmd); }
+
   // EXTRA_40_BLOCK
   if (cmd === ".بحبك_اوي_يرنودتي") {
     return await sock.sendMessage(jid, {
@@ -454,7 +496,7 @@ export async function handleExtraCommands({ sock, m, jid, txt, cleanPhone }) {
   }
   if (cmd === ".توب") return await sock.sendMessage(jid, { text: "أعلى 5 نقاط في الجروب لسه بيتحدثوا." }, { quoted: m }), done(jid, cmd);
   if (cmd === ".رتبتي") return await sock.sendMessage(jid, { text: "رتبتك: عضو مميز ⭐" }, { quoted: m }), done(jid, cmd);
-  if (cmd === ".بروفايلي") return await sock.sendMessage(jid, { text: "نقطك الحالية: " + (d.points[sender] || 0) }, { quoted: m }), done(jid, cmd);
+  if (cmd === ".بروفايلي") return await sock.sendMessage(jid, { text: "نقطك الحالية: " + (data.points[sender] || 0) }, { quoted: m }), done(jid, cmd);
   if (cmd === ".تحويل") return await sock.sendMessage(jid, { text: "استخدامه: .تحويل <منشن> <عدد_النقط>" }, { quoted: m }), done(jid, cmd);
   if (cmd === ".سرقه") return await sock.sendMessage(jid, { text: "محاولة سرقة فاشلة 😂 الحارس صاحي." }, { quoted: m }), done(jid, cmd);
   if (cmd === ".درع") return await sock.sendMessage(jid, { text: "تم تفعيل الدرع 🛡️" }, { quoted: m }), done(jid, cmd);
@@ -465,7 +507,7 @@ export async function handleExtraCommands({ sock, m, jid, txt, cleanPhone }) {
   if (cmd === ".اقتباس") return await sock.sendMessage(jid, { text: "ابدأ من حيث أنت، بما تملك." }, { quoted: m }), done(jid, cmd);
   if (cmd === ".ترجمه") return await sock.sendMessage(jid, { text: "اكتب النص بعد .ترجمه للترجمة." }, { quoted: m }), done(jid, cmd);
   if (cmd === ".عكس") return await sock.sendMessage(jid, { text: raw.slice(5).split("").reverse().join("") || "اكتب نص بعد .عكس" }, { quoted: m }), done(jid, cmd);
-  if (cmd === ".اختار") { const parts = raw.slice(6).split(/،|,| أو /).map(x=>x.trim()).filter(Boolean); return await sock.sendMessage(jid, { text: parts.length ? pick(parts) : "اكتب اختيارات مفصولة بـ ," }, { quoted: m }), done(jid, cmd); }
+  if (cmd === ".اختار") { const parts = raw.slice(6).split(/،|,| أو /).map((x) => x.trim()).filter(Boolean); return await sock.sendMessage(jid, { text: parts.length ? pick(parts) : "اكتب اختيارات مفصولة بـ ," }, { quoted: m }), done(jid, cmd); }
   if (cmd === ".نرد") return await sock.sendMessage(jid, { text: "🎲 " + (1 + Math.floor(Math.random() * 6)) }, { quoted: m }), done(jid, cmd);
   if (cmd === ".عمله") return await sock.sendMessage(jid, { text: Math.random() < 0.5 ? "ملك 👑" : "كتابة ✍️" }, { quoted: m }), done(jid, cmd);
   if (cmd === ".وقت") return await sock.sendMessage(jid, { text: new Date().toLocaleTimeString("ar-EG") }, { quoted: m }), done(jid, cmd);
@@ -505,27 +547,24 @@ export async function handleExtraCommands({ sock, m, jid, txt, cleanPhone }) {
     return await sock.sendMessage(jid, { text: listMsg }, { quoted: m }), done(jid, cmd);
   }
 
-  
   // RESTORE_IMG_DIRECT
   const rawTrim = (raw || "").trim();
   if (cmd === ".استرجاع_صوره" || cmd === ".استرجاع صوره" || rawTrim === ".استرجاع صوره" || rawTrim === ".استرجاع_صوره") {
-    const cacheDir = "./media_cache";
+    const cacheDir = fs.existsSync(CACHE_DIR) ? CACHE_DIR : "./media_cache";
     const files = fs.existsSync(cacheDir)
-      ? fs.readdirSync(cacheDir).filter(f => !f.startsWith(".") && /\.(jpe?g|png|webp|gif)$/i.test(f)).sort((a, b) => {
-          const ta = fs.statSync(cacheDir + "/" + a).mtimeMs;
-          const tb = fs.statSync(cacheDir + "/" + b).mtimeMs;
+      ? fs.readdirSync(cacheDir).filter((f) => !f.startsWith(".") && /\.(jpe?g|png|webp|gif)$/i.test(f)).sort((a, b) => {
+          const ta = fs.statSync(path.join(cacheDir, a)).mtimeMs;
+          const tb = fs.statSync(path.join(cacheDir, b)).mtimeMs;
           return ta - tb;
         })
       : [];
     if (!files.length) {
       return await sock.sendMessage(jid, { text: "مفيش صور في الكاش حاليًا." }, { quoted: m }), done(jid, cmd);
     }
-    const latest = cacheDir + "/" + files[files.length - 1];
+    const latest = path.join(cacheDir, files[files.length - 1]);
     return await sock.sendMessage(jid, { image: fs.readFileSync(latest), caption: "تم استرجاع آخر صورة ✅" }, { quoted: m }), done(jid, cmd);
   }
 
-  
   // HELP_ONLY_VERTICAL_HANDLER
-
   return false;
 }
