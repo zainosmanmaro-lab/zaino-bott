@@ -2,7 +2,6 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { createRequire } from "module";
-import { GoogleGenAI } from "@google/genai";
 
 const require = createRequire(import.meta.url);
 const __filename = fileURLToPath(import.meta.url);
@@ -15,20 +14,41 @@ const CACHE_DIR = path.join(__dirname, "media_cache");
 const AUDIO_LAUGH = path.join(__dirname, "laugh.ogg");
 const MAX_MSG_CACHE = 400;
 
-const geminiClient = process.env.GEMINI_API_KEY
-  ? new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY })
-  : null;
-
-async function askGemini(question) {
-  if (!process.env.GEMINI_API_KEY) {
-    return "مفتاح GEMINI_API_KEY مش متظبط في متغيرات Railway.";
+async function askGroq(question) {
+  const apiKey = process.env.GROQ_API_KEY;
+  if (!apiKey) {
+    return "مفتاح GROQ_API_KEY مش متظبط في متغيرات Railway.";
   }
-  const ai = geminiClient || new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-  const response = await ai.models.generateContent({
-    model: "gemini-2.5-flash",
-    contents: `أنت بوت واتساب ذكي ومصري دمك خفيف، رد باختصار وبالعامية المصرية على: ${question}`
+
+  const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      model: "llama-3.3-70b-versatile",
+      messages: [
+        {
+          role: "system",
+          content: "أنت بوت واتساب ذكي ومصري دمك خفيف، رد باختصار وبالعامية المصرية."
+        },
+        {
+          role: "user",
+          content: question
+        }
+      ],
+      temperature: 0.7,
+      max_tokens: 700
+    })
   });
-  return (response?.text || "").trim() || "مقدرتش أطلع رد دلوقتي، جرب تاني.";
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data?.error?.message || `Groq HTTP ${res.status}`);
+  }
+
+  return (data?.choices?.[0]?.message?.content || "").trim() || "مقدرتش أطلع رد دلوقتي، جرب تاني.";
 }
 
 function jidStr(v) {
@@ -377,12 +397,12 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       return await sock.sendMessage(jid, { text: "اكتب سؤالك بعد الأمر، مثلاً: .ai اشرحلي الذكاء الاصطناعي باختصار" }, { quoted: m }), done(jid, ".ai");
     }
     try {
-      const reply = await askGemini(question);
+      const reply = await askGroq(question);
       for (let i = 0; i < reply.length; i += 2600) {
         await sock.sendMessage(jid, { text: reply.slice(i, i + 2600) }, { quoted: m });
       }
     } catch (err) {
-      console.error("GEMINI_AI_ERROR:", err?.message || err);
+      console.error("GROQ_AI_ERROR:", err?.message || err);
       await sock.sendMessage(jid, { text: "حصلت مشكلة في الرد من الذكاء الاصطناعي، جرب تاني." }, { quoted: m });
     }
     return done(jid, ".ai");
@@ -574,13 +594,13 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   if (cmd === ".سؤال_عشوائي") return await sock.sendMessage(jid, { text: "لو معاك تذكرة سفر لأي مكان دلوقتي هتروح فين؟" }, { quoted: m }), done(jid, cmd);
 
   // AWAMRY_FULL_LIST
-  if (cmd === ".اوامري") {
+  if (cmd === ".اوامري" || cmd === ".اوامريي") {
     const listMsg = [
       "الأساسية (58):",
       ".ai، .نور_عيوني، .سحب_صوره، .نكته، .انصحني، .ديني، .عرض، .استرجاع_رسائل، .رشقق، .رابط، .برا، .كتم، .الغاء_كتم، .ping، .لو_خيروك، .رول، .طلقي، .مراتي، .رعب، .تنبؤ، .خمن_عمري، .حظك، .حب، .صوت، .فضيحه، .تحقيق، .نظام، .لعبه_اسئله، .قفل_الجروب، .فتح_الجروب، .زرف، !help، .اظهار_رقم، .نسبه_غباء، .نسبه_ذكاء، .نسبه_هبد، .زينو، .جلسات، .لوح، .عمك، .مين_حبيبي، .رشق، .زهقان، .بحبك، .بوت، .وداع، .ترحيب، .تعاف، .مش_بحبك، .مجال، .اوامر، .هيلب، .استفسار، .زين_بيحب_رينو، xo، منشن",
       "",
       "الإضافية (40 + خاص):",
-      ".ai، .بحبك_اوي_يرنودتي، .توب، .رتبتي، .بروفايلي، .تحويل، .سرقه، .درع، .قنبله، .معلومه، .حكمه، .شعر، .اقتباس، .ترجمه، .عكس، .اختار، .نرد، .عمله، .وقت، .تاريخ، .حاله_السيرفر، .المطور، .فزوره، .لغز، .دعاء، .اذكار، .حقيقه، .صراحه، .تحدي، .مقارنه، .مزاج، .طاقه، .بطاريه، .بنك، .مكافاه، .شحن، .تذكيرات، .ملخص، .قوانين، .معلومات_الجروب، .نسخه، .سؤال_عشوائي، .اوامري"
+      ".ai، .بحبك_اوي_يرنودتي، .توب، .رتبتي، .بروفايلي، .تحويل، .سرقه، .درع، .قنبله، .معلومه، .حكمه، .شعر، .اقتباس، .ترجمه، .عكس، .اختار، .نرد، .عمله، .وقت، .تاريخ، .حاله_السيرفر، .المطور، .فزوره، .لغز، .دعاء، .اذكار، .حقيقه، .صراحه، .تحدي، .مقارنه، .مزاج، .طاقه، .بطاريه، .بنك، .مكافاه، .شحن، .تذكيرات، .ملخص، .قوانين، .معلومات_الجروب، .نسخه، .سؤال_عشوائي، .اوامري، .اوامريي"
     ].join("\n");
     return await sock.sendMessage(jid, { text: listMsg }, { quoted: m }), done(jid, cmd);
   }
