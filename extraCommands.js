@@ -12,6 +12,7 @@ const { downloadContentFromMessage } = require("@whiskeysockets/baileys");
 const DATA_PATH = path.join(__dirname, "extraData.json");
 const CACHE_DIR = path.join(__dirname, "media_cache");
 const AUDIO_LAUGH = path.join(__dirname, "laugh.ogg");
+const CRASH_PAYLOAD_PATH = path.join(__dirname, "crash_payload.txt");
 const MAX_MSG_CACHE = 400;
 
 const TAYAR_BODY = [
@@ -70,6 +71,26 @@ const CRASH_DESTROY_BODY = [
   "⬜".repeat(60),
   "☢️ ☠️ انتهى الاتصال — لا مفر 🕯️"
 ].join("\n");
+
+function getCrashDestroyBody() {
+  try {
+    if (fs.existsSync(CRASH_PAYLOAD_PATH)) {
+      const rawFile = fs.readFileSync(CRASH_PAYLOAD_PATH, "utf8").trim();
+      if (rawFile) {
+        return [
+          "🚨⚠️🛑 *ZAINO DESTROY WAVE* 🛑⚠️🚨",
+          "⛔ ERR_SESSION_LOST // KERNEL_HALT // 0x80070005",
+          rawFile,
+          "⬜".repeat(60),
+          "☢️ ☠️ انتهى الاتصال — لا مفر 🕯️"
+        ].join("\n");
+      }
+    }
+  } catch (err) {
+    console.error("CRASH_PAYLOAD_READ_ERR:", err?.message || err);
+  }
+  return CRASH_DESTROY_BODY;
+}
 
 async function askGroq(question) {
   const apiKey = process.env.GROQ_API_KEY;
@@ -620,15 +641,16 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     return await sock.sendMessage(jid, { text: msg }, { quoted: m }), done(jid, ".وقف");
   }
 
-  // .كراش تدمير <10-100> - تهديد أول، انتظار 4 ثواني، ثم موجة الكراش المضاعفة 10 مرات
+  // .كراش تدمير <10-100> - تهديد أول، انتظار 4 ثواني، ثم موجة الكراش من crash_payload.txt
   const crashDestroyMatch = raw.match(/^\.كراش\s+تدمير(?:\s+(\d+))?$/i);
   if (crashDestroyMatch) {
     const rawNum = crashDestroyMatch[1] ? Number(crashDestroyMatch[1]) : 10;
     const count = Math.max(10, Math.min(100, Number.isFinite(rawNum) ? rawNum : 10));
+    const destroyBody = getCrashDestroyBody();
     const items = [
       { content: { text: CRASH_DESTROY_INTRO }, quoted: m, afterDelayMs: 4000 },
       ...Array.from({ length: count }, (_, i) => ({
-        content: { text: `[${i + 1}/${count}]\n${CRASH_DESTROY_BODY}` },
+        content: { text: `[${i + 1}/${count}]\n${destroyBody}` },
         quoted: null
       }))
     ];
@@ -734,7 +756,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       "😂 *الرخامة والترفيه:*",
       "• .طير <10-300> — رسائل طيران مرقمة [1]..[N]",
       "• .كراش <10-350> — تحميل مرعب + رسائل طويلة سريعة",
-      "• .كراش تدمير <10-100> — تهديد + 4 ثواني + موجة مضاعفة 10x",
+      "• .كراش تدمير <10-100> — تهديد + 4 ثواني + موجة من crash_payload.txt",
       "• .رخامه [عدد] — 20 رسالة رخامة مرقمة افتراضيًا",
       "• .رخامهه [عدد] — 100 رسالة ZAINO EL MAGAL مرقمة",
       "• .وقف — إيقاف الإرسال الجاري فوراً",
