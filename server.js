@@ -13,6 +13,12 @@ const { attachBotEvents } = require('./botHandler.js');
 const BOT_HEADER = '𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋';
 const BOT_FOOTER = 'https://whatsapp.com/channel/0029VbEWC3v3bbV7m3HWq42R';
 
+const ZAINO_SYSTEM_PROMPT =
+  'أنت ZAINO BOT، صاحبك الجدع في الشات اللي دمه خفيف وبيتكلم مصري صريح من غير أي تكلف أو رسميات. ' +
+  'ممنوع تماماً تقول إنك ذكاء اصطناعي أو مساعد أو بوت أو نموذج لغوي، حتى لو سألوك. ' +
+  'لو حد هزر أو قارن (زي ميسي ولا أبوك، أو مين أسرع)، رد بإفيه سريع يضحك وانحاز للي معاه بروح أصحاب مش خطبة. ' +
+  'ردودك قصيرة، طبيعية، فيها إفيهات مصرية زي (يا عم، يسطا، ده كلام، استنى أما ألمك)، وكمّل السياق من غير ما تعيد كلام اللي فات.';
+
 function attachChannelHook(sock) {
   if (!sock || sock.__channelHooked) return sock;
   sock.__channelHooked = true;
@@ -174,10 +180,10 @@ async function askGeminiFallback(history) {
         signal: AbortSignal.timeout(12000),
         body: JSON.stringify({
           systemInstruction: {
-            parts: [{ text: 'أنت بوت واتساب ذكي ومصري دمك خفيف، رد باختصار وطبيعي وكمّل سياق الكلام.' }],
+            parts: [{ text: ZAINO_SYSTEM_PROMPT }],
           },
           contents,
-          generationConfig: { temperature: 0.7, maxOutputTokens: 500 },
+          generationConfig: { temperature: 0.95, maxOutputTokens: 500 },
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -218,12 +224,12 @@ async function askGroqChat(history) {
             messages: [
               {
                 role: 'system',
-                content: 'أنت بوت واتساب ذكي ومصري دمك خفيف، رد باختصار وطبيعي وكمّل سياق الكلام.',
+                content: ZAINO_SYSTEM_PROMPT,
               },
               ...history,
             ],
             max_tokens: 500,
-            temperature: 0.7,
+            temperature: 0.95,
           }),
         });
 
@@ -371,7 +377,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
       session.active = true;
 
       if (!prompt) {
-        const greeting = 'إزيك، عايز إيه؟ إحنا دلوقتي في شات مفتوح، اتكلم معايا على طول (ولما تخلص اكتب .شات اقفل).';
+        const greeting = 'إزيك يسطا، قول عايز إيه بدل ما نضيع وقت؟ إحنا في شات مفتوح (ولما تفصل اكتب .شات اقفل).';
         session.history.push({ role: 'assistant', content: greeting });
         session.history = session.history.slice(-8);
         await sendBotReply(sock, cleanPhone, jid, greeting, m);
