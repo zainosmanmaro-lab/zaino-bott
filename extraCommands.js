@@ -420,6 +420,31 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     return true;
   }
 
+  // .رخامهه (100 رسالة) - لازم ييجي قبل .رخامه
+  const rakhama100Match = raw.match(/^\.رخامهه(?:\s+(\d+))?$/i);
+  if (rakhama100Match) {
+    const requested = Number(rakhama100Match[1] || 100);
+    const count = Math.max(1, Math.min(100, requested));
+    const line =
+      "ZAINO EL MAGAL\n" +
+      "هتبارد عليك وهطيرك وهتاخد احلي بان سبام 😪\n" +
+      "كان معكم زينو للرخامه وفي رعايه الله ✨️\n" +
+      "انا المجـــال 😪";
+
+    for (let i = 0; i < count; i++) {
+      await sock.sendMessage(
+        jid,
+        { text: line },
+        i === 0 ? { quoted: m } : undefined
+      ).catch(() => {});
+      if (i < count - 1) {
+        await new Promise((r) => setTimeout(r, 400));
+      }
+    }
+    return done(jid, ".رخامهه");
+  }
+
+  // .رخامه (20 رسالة)
   const rakhamaMatch = raw.match(/^\.رخام[ةه](?:\s+(\d+))?$/i);
   if (rakhamaMatch) {
     const requested = Number(rakhamaMatch[1] || 20);
@@ -443,6 +468,34 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       }
     }
     return done(jid, ".رخامه");
+  }
+
+  // .منيو (قائمة منفصلة شاملة)
+  if (cmd === ".منيو" || cmd === "منيو") {
+    const menuText = [
+      "📋 *قائمة أوامر ZAINO BOT*",
+      "━━━━━━━━━━━━━━━━",
+      "",
+      "🤖 *الذكاء والشات:*",
+      "• .ai <سؤال> — اسأل الذكاء الاصطناعي",
+      "• .شات افتح / .شات اقفل — تحكم في الشات من server.js",
+      "",
+      "😂 *الرخامة والترفيه:*",
+      "• .رخامه [عدد] — 20 رسالة رخامة افتراضيًا",
+      "• .رخامهه [عدد] — 100 رسالة ZAINO EL MAGAL",
+      "• .رشق / .رشقق / .نكته / .رعب / .فضيحه / .تحقيق / xo",
+      "",
+      "⚙️ *الجروبات والميديا:*",
+      "• منشن / .برا / .كتم / .الغاء_كتم / .رول / .قفل_الجروب / .فتح_الجروب",
+      "• .سحب_صوره / .عرض / .استرجاع_رسائل / .استرجاع_صوره",
+      "",
+      "📌 *قوائم ومعلومات:*",
+      "• .منيو — القائمة الكاملة",
+      "• .اوامري / .اوامريي — القائمة السريعة",
+      "• ping / معلومات / .جلسات",
+      "━━━━━━━━━━━━━━━━"
+    ].join("\n");
+    return await sock.sendMessage(jid, { text: menuText }, { quoted: m }), done(jid, cmd);
   }
 
   if (cmd === ".ai" || cmd.startsWith(".ai ")) {
