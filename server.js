@@ -113,7 +113,7 @@ async function fetchAvailableGroqModels(apiKey) {
   try {
     const res = await fetch('https://api.groq.com/openai/v1/models', {
       headers: { Authorization: `Bearer ${apiKey}` },
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) return [];
     const data = await res.json().catch(() => ({}));
@@ -121,7 +121,7 @@ async function fetchAvailableGroqModels(apiKey) {
       .map((m) => m?.id)
       .filter((id) => typeof id === 'string' && !/whisper|guard|audio|tts|embedding|safeguard/i.test(id));
     if (list.length) {
-      cachedGroqModels = { list, expiresAt: Date.now() + 10 * 60 * 1000 };
+      cachedGroqModels = { list, expiresAt: Date.now() + 15 * 60 * 1000 };
     }
     return list;
   } catch {
@@ -129,62 +129,104 @@ async function fetchAvailableGroqModels(apiKey) {
   }
 }
 
-async function askGroqChat(history) {
-  const apiKey = (process.env.GROQ_API_KEY || '').trim();
-  if (!apiKey) {
-    throw new Error('MISSING_GROQ_API_KEY');
-  }
+async function askGeminiFallback(history) {
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey) throw new Error('MISSING_GEMINI_API_KEY');
 
-  const envModel = (process.env.GROQ_MODEL || '').trim();
-  const discovered = await fetchAvailableGroqModels(apiKey);
-  const models = [...new Set([envModel, ...discovered].filter(Boolean))];
+  const contents = history.map((msg) => ({
+    role: msg.role === 'assistant' ? 'model' : 'user',
+    parts: [{ text: String(msg.content || '').slice(0, 1500) }],
+  }));
 
-  if (!models.length) {
-    throw new Error('NO_GROQ_MODELS_AVAILABLE');
-  }
-
+  const models = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'];
   let lastErr = null;
 
-  for (const model of models.slice(0, 5)) {
+  for (const model of models) {
     try {
-      const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const res = await fetch(url, {
         method: 'POST',
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          'Content-Type': 'application/json',
-        },
-        signal: AbortSignal.timeout(15000),
+        headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(12000),
         body: JSON.stringify({
-          model,
-          messages: [
-            {
-              role: 'system',
-              content: 'أنت بوت واتساب ذكي ومصري دمك خفيف، رد باختصار وطبيعي وكمّل سياق الكلام.',
-            },
-            ...history,
-          ],
-          max_tokens: 500,
-          temperature: 0.7,
+          systemInstruction: {
+            parts: [{ text: 'أنت بوت واتساب ذكي ومصري دمك خفيف، رد باختصار وطبيعي وكمّل سياق الكلام.' }],
+          },
+          contents,
+          generationConfig: { temperature: 0.7, maxOutputTokens: 500 },
         }),
       });
-
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        const text = (data?.choices?.[0]?.message?.content || '').trim();
+        const text = (data?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
         if (text) return text;
-        lastErr = new Error(`EMPTY_REPLY_${model}`);
+        lastErr = new Error(`GEMINI_EMPTY_${model}`);
         continue;
       }
-
-      lastErr = new Error(`HTTP_${res.status}: ${data?.error?.message || 'Groq error'}`);
-      if (res.status === 401 || res.status === 403) break;
-      if (res.status === 404) cachedGroqModels.expiresAt = 0;
+      lastErr = new Error(`GEMINI_HTTP_${res.status}: ${data?.error?.message || 'Gemini error'}`);
     } catch (err) {
       lastErr = err;
     }
   }
+  throw lastErr || new Error('GEMINI_FAILED');
+}
 
-  throw lastErr || new Error('GROQ_FAILED');
+async function askGroqChat(history) {
+  const groqKey = (process.env.GROQ_API_KEY || '').trim();
+  let groqErr = null;
+
+  if (groqKey) {
+    const envModel = (process.env.GROQ_MODEL || '').trim();
+    const discovered = await fetchAvailableGroqModels(groqKey);
+    const models = [...new Set([envModel, ...discovered].filter(Boolean))];
+
+    for (const model of models.slice(0, 4)) {
+      try {
+        const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${groqKey}`,
+            'Content-Type': 'application/json',
+          },
+          signal: AbortSignal.timeout(12000),
+          body: JSON.stringify({
+            model,
+            messages: [
+              {
+                role: 'system',
+                content: 'أنت بوت واتساب ذكي ومصري دمك خفيف، رد باختصار وطبيعي وكمّل سياق الكلام.',
+              },
+              ...history,
+            ],
+            max_tokens: 500,
+            temperature: 0.7,
+          }),
+        });
+
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+          const text = (data?.choices?.[0]?.message?.content || '').trim();
+          if (text) return text;
+          groqErr = new Error(`EMPTY_REPLY_${model}`);
+          continue;
+        }
+        groqErr = new Error(`HTTP_${res.status}: ${data?.error?.message || 'Groq error'}`);
+        if (res.status === 401 || res.status === 403) break;
+        if (res.status === 404) cachedGroqModels.expiresAt = 0;
+      } catch (err) {
+        groqErr = err;
+      }
+    }
+  } else {
+    groqErr = new Error('MISSING_GROQ_API_KEY');
+  }
+
+  try {
+    return await askGeminiFallback(history);
+  } catch (gemErr) {
+    console.error('AI_FALLBACK_FAILED:', groqErr?.message || groqErr, '|', gemErr?.message || gemErr);
+    throw groqErr || gemErr;
+  }
 }
 
 async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
@@ -300,7 +342,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
       return;
     }
 
-    const aiMatch = txt.match(/^\.ai(?:\s+([\s\S]+))?$/i);
+    const aiMatch = normTxt.match(/^\.ai(?:\s+([\s\S]+))?$/i);
     if (aiMatch) {
       const prompt = (aiMatch[1] || '').trim();
       session.active = true;
@@ -334,8 +376,8 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
       return;
     }
 
-    if (session.active && !txt.startsWith('.') && !txt.startsWith('!')) {
-      session.history.push({ role: 'user', content: txt.slice(0, 1500) });
+    if (session.active && !normTxt.startsWith('.') && !normTxt.startsWith('!')) {
+      session.history.push({ role: 'user', content: normTxt.slice(0, 1500) });
       session.history = session.history.slice(-8);
 
       try {
@@ -354,7 +396,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
     if (txt === 'اوامر' || txt === '.اوامر') {
       await sock.sendMessage(
         jid,
-        { text: 'الأوامر التجريبية شغالة:\n- .ai\n- .شات افتح\n- .شات اقفل\n- .اوامريي\n- ping\n- اوامر\n- معلومات' },
+        { text: 'الأوامر التجريبية شغالة:\n- ping\n- اوامر\n- معلومات' },
         { quoted: m }
       ).catch(() => {});
       return;
@@ -661,10 +703,10 @@ app.get('/', (_req, res) => {
         <div class="cmd-box">
           <h3>الذكاء والقوائم</h3>
           <div class="cmd-list">
+            <button class="cmd-chip" type="button" data-cmd=".اوامريي">.اوامريي</button>
             <button class="cmd-chip" type="button" data-cmd=".ai">.ai</button>
             <button class="cmd-chip" type="button" data-cmd=".شات افتح">.شات افتح</button>
             <button class="cmd-chip" type="button" data-cmd=".شات اقفل">.شات اقفل</button>
-            <button class="cmd-chip" type="button" data-cmd=".اوامريي">.اوامريي</button>
             <button class="cmd-chip" type="button" data-cmd=".اوامر">.اوامر</button>
             <button class="cmd-chip" type="button" data-cmd="اوامر">اوامر</button>
             <button class="cmd-chip" type="button" data-cmd="!ping">!ping</button>
