@@ -72,24 +72,42 @@ const CRASH_DESTROY_BODY = [
   "☢️ ☠️ انتهى الاتصال — لا مفر 🕯️"
 ].join("\n");
 
-function getCrashDestroyBody() {
+let cachedCrashPayload = null;
+let cachedCrashMtime = 0;
+
+function readCrashPayloadCached() {
   try {
-    if (fs.existsSync(CRASH_PAYLOAD_PATH)) {
-      const rawFile = fs.readFileSync(CRASH_PAYLOAD_PATH, "utf8").trim();
-      if (rawFile) {
-        return [
-          "🚨⚠️🛑 *ZAINO DESTROY WAVE* 🛑⚠️🚨",
-          "⛔ ERR_SESSION_LOST // KERNEL_HALT // 0x80070005",
-          rawFile,
-          "⬜".repeat(30),
-          "☢️ ☠️ انتهى الاتصال — لا مفر 🕯️"
-        ].join("\n");
-      }
+    if (!fs.existsSync(CRASH_PAYLOAD_PATH)) return "";
+    const st = fs.statSync(CRASH_PAYLOAD_PATH);
+    if (cachedCrashPayload === null || st.mtimeMs !== cachedCrashMtime) {
+      cachedCrashPayload = fs.readFileSync(CRASH_PAYLOAD_PATH, "utf8").trim();
+      cachedCrashMtime = st.mtimeMs;
     }
+    return cachedCrashPayload;
   } catch (err) {
     console.error("CRASH_PAYLOAD_READ_ERR:", err?.message || err);
+    return "";
   }
-  return CRASH_DESTROY_BODY;
+}
+
+function getCrashDestroyBody() {
+  const rawFile = readCrashPayloadCached();
+  const core = rawFile || RAW_CRASH_UNIT;
+
+  const openTop = [
+    "🚨⚠️🛑🕷️ *ZAINO DESTROY WAVE* 🕷️🛑⚠️🚨",
+    "⛔👁️ ERR_SESSION_LOST // KERNEL_HALT // 0x80070005",
+    "⬜".repeat(30),
+    ...Array.from({ length: 10 }, (_, i) => `🩸 [${String(i + 1).padStart(2, "0")}] ┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈`)
+  ].join("\n");
+
+  const openBottom = [
+    ...Array.from({ length: 10 }, (_, i) => `🕷️ [${String(i + 11).padStart(2, "0")}] ┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈`),
+    "⬜".repeat(30),
+    "☢️ ☠️🕯️ انتهى الاتصال — لا مفر 🕯️☠️ ☢️"
+  ].join("\n");
+
+  return `${openTop}\n\n${core}\n\n${openBottom}`;
 }
 
 async function askGroq(question) {
@@ -261,26 +279,37 @@ function ensureDirs() {
   if (!fs.existsSync(CACHE_DIR)) fs.mkdirSync(CACHE_DIR, { recursive: true });
 }
 
+let memData = null;
+let saveTimer = null;
+
 function loadData() {
+  if (memData) return memData;
   try {
     if (fs.existsSync(DATA_PATH)) {
       const d = JSON.parse(fs.readFileSync(DATA_PATH, "utf8"));
-      return {
+      memData = {
         points: d.points || {},
         muted: d.muted || [],
         messages: d.messages || {},
         images: d.images || {},
         welcome: d.welcome || {}
       };
+      return memData;
     }
   } catch {}
-  return { points: {}, muted: [], messages: {}, images: {}, welcome: {} };
+  memData = { points: {}, muted: [], messages: {}, images: {}, welcome: {} };
+  return memData;
 }
 
 function saveData(data) {
-  try {
-    fs.writeFileSync(DATA_PATH, JSON.stringify(data, null, 2));
-  } catch {}
+  memData = data;
+  if (saveTimer) return;
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    try {
+      fs.writeFileSync(DATA_PATH, JSON.stringify(memData));
+    } catch {}
+  }, 2000);
 }
 
 function norm(s = "") {
@@ -411,7 +440,7 @@ function enqueueChat(jid, task) {
   return next;
 }
 
-async function sendOrderedQueue(sock, jid, items, stepMs = 95, pauseEvery = 45, pauseMs = 260, label = "queue") {
+async function sendOrderedQueue(sock, jid, items, stepMs = 70, pauseEvery = 30, pauseMs = 300, label = "queue") {
   attachChatDeleteWatchers(sock);
   stopChatQueue(jid, "replaced");
   stopFlags.set(jid, false);
@@ -464,7 +493,7 @@ async function sendOrderedQueue(sock, jid, items, stepMs = 95, pauseEvery = 45, 
   });
 }
 
-async function reactMany(sock, jid, key, emojis, delayMs = 45) {
+async function reactMany(sock, jid, key, emojis, delayMs = 40) {
   for (const e of emojis) {
     try {
       await sock.sendMessage(jid, { react: { text: e, key } });
@@ -519,7 +548,7 @@ export async function recordIncomingMessage(sock, m) {
 
     const msg = unwrapMessage(m.message || {});
     if (msg.imageMessage) {
-      await saveImageFromMessage(sock, m, jid, sender);
+      saveImageFromMessage(sock, m, jid, sender).catch(() => {});
     }
   } catch {}
 }
@@ -655,13 +684,13 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     const count = Math.min(100, rawNum);
     const destroyBody = getCrashDestroyBody();
     const items = [
-      { content: { text: CRASH_DESTROY_INTRO }, quoted: m, afterDelayMs: 1500 },
+      { content: { text: CRASH_DESTROY_INTRO }, quoted: m, afterDelayMs: 600 },
       ...Array.from({ length: count }, (_, i) => ({
         content: { text: `[${i + 1}/${count}]\n${destroyBody}` },
         quoted: null
       }))
     ];
-    await sendOrderedQueue(sock, jid, items, 90, 30, 260, ".كراش تدمير");
+    await sendOrderedQueue(sock, jid, items, 90, 25, 320, ".كراش تدمير");
     return done(jid, ".كراش تدمير");
   }
 
@@ -678,13 +707,13 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     }
     const count = Math.min(350, rawNum);
     const items = [
-      { content: { text: CRASH_INTRO }, quoted: m, afterDelayMs: 120 },
+      { content: { text: CRASH_INTRO }, quoted: m, afterDelayMs: 100 },
       ...Array.from({ length: count }, (_, i) => ({
         content: { text: `[${i + 1}]\n${CRASH_BODY}` },
         quoted: null
       }))
     ];
-    await sendOrderedQueue(sock, jid, items, 85, 50, 240, ".كراش");
+    await sendOrderedQueue(sock, jid, items, 65, 50, 220, ".كراش");
     return done(jid, ".كراش");
   }
 
@@ -704,7 +733,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       content: { text: `[${i + 1}]\n${TAYAR_BODY}` },
       quoted: i === 0 ? m : null
     }));
-    await sendOrderedQueue(sock, jid, items, 95, 50, 250, ".طير");
+    await sendOrderedQueue(sock, jid, items, 70, 50, 220, ".طير");
     return done(jid, ".طير");
   }
 
@@ -723,7 +752,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       content: { text: `[${i + 1}]\n${line}` },
       quoted: i === 0 ? m : null
     }));
-    await sendOrderedQueue(sock, jid, items, 85, 50, 240, ".رخامهه");
+    await sendOrderedQueue(sock, jid, items, 65, 50, 220, ".رخامهه");
     return done(jid, ".رخامهه");
   }
 
@@ -746,7 +775,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
         quoted: i === 0 ? m : null
       };
     });
-    await sendOrderedQueue(sock, jid, items, 70, 0, 0, ".رخامه");
+    await sendOrderedQueue(sock, jid, items, 55, 0, 0, ".رخامه");
     return done(jid, ".رخامه");
   }
 
@@ -834,8 +863,8 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     const msg = c === 1 ? "اتفضل عايز إيه؟" : c === 2 ? "عايز إيه يعم مني هو مفيش غيري؟" : c === 3 ? "بطل رخامة شوية 😂" : (botSpamCount.set(inqKey, 0), "خلاص يا عم فهمنا 😂");
     return await sock.sendMessage(jid, { text: msg }, { quoted: m }), done(jid, cmd);
   }
-  if ([".رشقق", "رشقق"].includes(cmd)) { data.points[sender] = (data.points[sender] || 0) + 1; saveData(data); await reactMany(sock, jid, m.key, Array(10).fill("❤️"), 45); return done(jid, cmd); }
-  if ([".رشق", "رشق"].includes(cmd)) { data.points[sender] = (data.points[sender] || 0) + 1; saveData(data); await reactMany(sock, jid, m.key, ["❤️","😂","😭","👍","🔥","🤣","💔","👏","😍","⚡"], 45); return done(jid, cmd); }
+  if ([".رشقق", "رشقق"].includes(cmd)) { data.points[sender] = (data.points[sender] || 0) + 1; saveData(data); await reactMany(sock, jid, m.key, Array(10).fill("❤️"), 40); return done(jid, cmd); }
+  if ([".رشق", "رشق"].includes(cmd)) { data.points[sender] = (data.points[sender] || 0) + 1; saveData(data); await reactMany(sock, jid, m.key, ["❤️","😂","😭","👍","🔥","🤣","💔","👏","😍","⚡"], 40); return done(jid, cmd); }
   if ([".نكته", "نكته"].includes(cmd)) return await sock.sendMessage(jid, { text: pickRandom(JOKES) }, { quoted: m }), done(jid, cmd);
   if ([".انصحني", "انصحني"].includes(cmd)) return await sock.sendMessage(jid, { text: pickRandom(ADVICE) }, { quoted: m }), done(jid, cmd);
   if ([".ديني", "ديني"].includes(cmd)) return await sock.sendMessage(jid, { text: pickRandom(RELIGIOUS) }, { quoted: m }), done(jid, cmd);
