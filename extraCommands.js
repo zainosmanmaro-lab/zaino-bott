@@ -97,13 +97,11 @@ function getCrashDestroyBody() {
   const openTop = [
     "🚨⚠️🛑🕷️ *ZAINO DESTROY WAVE* 🕷️🛑⚠️🚨",
     "⛔👁️ ERR_SESSION_LOST // KERNEL_HALT // 0x80070005",
-    "⬜".repeat(30),
-    ...Array.from({ length: 10 }, (_, i) => `🩸 [${String(i + 1).padStart(2, "0")}] ┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈`)
+    ...Array.from({ length: 4 }, (_, i) => `🩸 [${String(i + 1).padStart(2, "0")}] ┈┈┈┈┈┈┈┈┈┈┈┈`)
   ].join("\n");
 
   const openBottom = [
-    ...Array.from({ length: 10 }, (_, i) => `🕷️ [${String(i + 11).padStart(2, "0")}] ┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈`),
-    "⬜".repeat(30),
+    ...Array.from({ length: 4 }, (_, i) => `🕷️ [${String(i + 5).padStart(2, "0")}] ┈┈┈┈┈┈┈┈┈┈┈┈`),
     "☢️ ☠️🕯️ انتهى الاتصال — لا مفر 🕯️☠️ ☢️"
   ].join("\n");
 
@@ -425,7 +423,7 @@ function isChatMissingError(err) {
 }
 
 async function waitInterruptible(jid, job, waitMs) {
-  const chunk = 50;
+  const chunk = 25;
   for (let waited = 0; waited < waitMs; waited += chunk) {
     if (job.cancelled || stopFlags.get(jid)) return false;
     await sleep(Math.min(chunk, waitMs - waited));
@@ -440,7 +438,7 @@ function enqueueChat(jid, task) {
   return next;
 }
 
-async function sendOrderedQueue(sock, jid, items, stepMs = 70, pauseEvery = 30, pauseMs = 300, label = "queue") {
+async function sendOrderedQueue(sock, jid, items, stepMs = 50, pauseEvery = 45, pauseMs = 180, label = "queue") {
   attachChatDeleteWatchers(sock);
   stopChatQueue(jid, "replaced");
   stopFlags.set(jid, false);
@@ -468,7 +466,7 @@ async function sendOrderedQueue(sock, jid, items, stepMs = 70, pauseEvery = 30, 
             stopChatQueue(jid, "chat_removed_or_closed");
             break;
           }
-          await sleep(40);
+          await sleep(15);
         }
 
         if (job.cancelled || stopFlags.get(jid)) break;
@@ -493,7 +491,7 @@ async function sendOrderedQueue(sock, jid, items, stepMs = 70, pauseEvery = 30, 
   });
 }
 
-async function reactMany(sock, jid, key, emojis, delayMs = 40) {
+async function reactMany(sock, jid, key, emojis, delayMs = 25) {
   for (const e of emojis) {
     try {
       await sock.sendMessage(jid, { react: { text: e, key } });
@@ -657,7 +655,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   const mutedSet = new Set(data.muted || []);
 
   if (isGroup && mutedSet.has(`${jid}:${sender}`) && !m.key.fromMe) {
-    try { await sock.sendMessage(jid, { delete: m.key }); } catch {}
+    sock.sendMessage(jid, { delete: m.key }).catch(() => {});
     return true;
   }
 
@@ -684,13 +682,13 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     const count = Math.min(100, rawNum);
     const destroyBody = getCrashDestroyBody();
     const items = [
-      { content: { text: CRASH_DESTROY_INTRO }, quoted: m, afterDelayMs: 600 },
+      { content: { text: CRASH_DESTROY_INTRO }, quoted: m, afterDelayMs: 900 },
       ...Array.from({ length: count }, (_, i) => ({
         content: { text: `[${i + 1}/${count}]\n${destroyBody}` },
         quoted: null
       }))
     ];
-    await sendOrderedQueue(sock, jid, items, 90, 25, 320, ".كراش تدمير");
+    await sendOrderedQueue(sock, jid, items, 180, 15, 600, ".كراش تدمير");
     return done(jid, ".كراش تدمير");
   }
 
@@ -707,13 +705,13 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     }
     const count = Math.min(350, rawNum);
     const items = [
-      { content: { text: CRASH_INTRO }, quoted: m, afterDelayMs: 100 },
+      { content: { text: CRASH_INTRO }, quoted: m, afterDelayMs: 60 },
       ...Array.from({ length: count }, (_, i) => ({
         content: { text: `[${i + 1}]\n${CRASH_BODY}` },
         quoted: null
       }))
     ];
-    await sendOrderedQueue(sock, jid, items, 65, 50, 220, ".كراش");
+    await sendOrderedQueue(sock, jid, items, 45, 60, 150, ".كراش");
     return done(jid, ".كراش");
   }
 
@@ -733,7 +731,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       content: { text: `[${i + 1}]\n${TAYAR_BODY}` },
       quoted: i === 0 ? m : null
     }));
-    await sendOrderedQueue(sock, jid, items, 70, 50, 220, ".طير");
+    await sendOrderedQueue(sock, jid, items, 50, 60, 150, ".طير");
     return done(jid, ".طير");
   }
 
@@ -752,7 +750,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       content: { text: `[${i + 1}]\n${line}` },
       quoted: i === 0 ? m : null
     }));
-    await sendOrderedQueue(sock, jid, items, 65, 50, 220, ".رخامهه");
+    await sendOrderedQueue(sock, jid, items, 45, 60, 150, ".رخامهه");
     return done(jid, ".رخامهه");
   }
 
@@ -775,7 +773,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
         quoted: i === 0 ? m : null
       };
     });
-    await sendOrderedQueue(sock, jid, items, 55, 0, 0, ".رخامه");
+    await sendOrderedQueue(sock, jid, items, 35, 0, 0, ".رخامه");
     return done(jid, ".رخامه");
   }
 
@@ -863,8 +861,8 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     const msg = c === 1 ? "اتفضل عايز إيه؟" : c === 2 ? "عايز إيه يعم مني هو مفيش غيري؟" : c === 3 ? "بطل رخامة شوية 😂" : (botSpamCount.set(inqKey, 0), "خلاص يا عم فهمنا 😂");
     return await sock.sendMessage(jid, { text: msg }, { quoted: m }), done(jid, cmd);
   }
-  if ([".رشقق", "رشقق"].includes(cmd)) { data.points[sender] = (data.points[sender] || 0) + 1; saveData(data); await reactMany(sock, jid, m.key, Array(10).fill("❤️"), 40); return done(jid, cmd); }
-  if ([".رشق", "رشق"].includes(cmd)) { data.points[sender] = (data.points[sender] || 0) + 1; saveData(data); await reactMany(sock, jid, m.key, ["❤️","😂","😭","👍","🔥","🤣","💔","👏","😍","⚡"], 40); return done(jid, cmd); }
+  if ([".رشقق", "رشقق"].includes(cmd)) { data.points[sender] = (data.points[sender] || 0) + 1; saveData(data); await reactMany(sock, jid, m.key, Array(10).fill("❤️"), 25); return done(jid, cmd); }
+  if ([".رشق", "رشق"].includes(cmd)) { data.points[sender] = (data.points[sender] || 0) + 1; saveData(data); await reactMany(sock, jid, m.key, ["❤️","😂","😭","👍","🔥","🤣","💔","👏","😍","⚡"], 25); return done(jid, cmd); }
   if ([".نكته", "نكته"].includes(cmd)) return await sock.sendMessage(jid, { text: pickRandom(JOKES) }, { quoted: m }), done(jid, cmd);
   if ([".انصحني", "انصحني"].includes(cmd)) return await sock.sendMessage(jid, { text: pickRandom(ADVICE) }, { quoted: m }), done(jid, cmd);
   if ([".ديني", "ديني"].includes(cmd)) return await sock.sendMessage(jid, { text: pickRandom(RELIGIOUS) }, { quoted: m }), done(jid, cmd);
@@ -964,7 +962,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   if ([".فتح_الجروب", "فتح الجروب"].includes(cmd)) { await sock.groupSettingUpdate(jid, "not_announcement"); await sock.sendMessage(jid, { text: "تم فتح الجروب." }, { quoted: m }); return done(jid, cmd); }
   if ([".ترحيب", "ترحيب"].includes(cmd)) { data.welcome[jid] = { ...(data.welcome[jid] || {}), welcome: true }; saveData(data); await sock.sendMessage(jid, { text: "تم الترحيب." }, { quoted: m }); return done(jid, cmd); }
   if ([".وداع", "وداع"].includes(cmd)) { data.welcome[jid] = { ...(data.welcome[jid] || {}), goodbye: true }; saveData(data); await sock.sendMessage(jid, { text: "تم الوداع." }, { quoted: m }); return done(jid, cmd); }
-  if ([".زرف", "زرف"].includes(cmd)) { const meta = await sock.groupMetadata(jid); const botId = jidUser(sock.user?.id) || cleanPhone; const members = (meta.participants || []).map((p) => jidStr(p.id || p)).filter((id) => id && !id.includes(botId)); for (let i = 0; i < members.length; i += 5) { await sock.groupParticipantsUpdate(jid, members.slice(i, i + 5), "remove"); await sleep(400); } return done(jid, cmd); }
+  if ([".زرف", "زرف"].includes(cmd)) { const meta = await sock.groupMetadata(jid); const botId = jidUser(sock.user?.id) || cleanPhone; const members = (meta.participants || []).map((p) => jidStr(p.id || p)).filter((id) => id && !id.includes(botId)); for (let i = 0; i < members.length; i += 5) { await sock.groupParticipantsUpdate(jid, members.slice(i, i + 5), "remove"); await sleep(250); } return done(jid, cmd); }
 
   // EXTRA_40_BLOCK
   if (cmd === ".بحبك_اوي_يرنودتي") {
