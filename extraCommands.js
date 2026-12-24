@@ -19,6 +19,9 @@ const CRASH_PAYLOAD_PATH = path.join(__dirname, "crash_payload.txt");
 const MAX_MSG_CACHE = 400;
 const MAX_VIDEO_DURATION_SEC = 120;
 
+const MIN_QUEUE_COUNT = 10;
+const MAX_QUEUE_COUNT = 600; // يمكن تغييره إلى 400 أو 500 حسب الحاجة
+
 const DEFAULT_OWNERS = String(process.env.BOT_OWNERS || "")
   .split(",")
   .map((s) => s.replace(/\D/g, ""))
@@ -73,6 +76,16 @@ const RAW_CRASH_UNIT =
   "㜺ཽ".repeat(256) +
   "㜸ཽ".repeat(256);
 
+const KNOWN_COMMANDS = [
+  ".اوامر", ".وقف", ".كراش تدمير", ".كراش", ".طير", ".رخامهه", ".رخامه",
+  ".ستيكر", ".ستيكر صوتي", ".ازاله خلفيه", ".ايديت", ".mp3", ".شيل",
+  ".سحب_صوره", ".عرض", ".استرجاع_رسائل", ".استرجاع_صوره", ".استرجاع فيديو",
+  ".لصق الجروب", ".ai", ".بحث", ".زكرني", ".ترجمه", ".عكس", ".اختار",
+  ".وقت", ".تاريخ", ".جلسات", ".بروفايلي", ".توب", ".تحويل", ".بنك",
+  ".مكافاه", ".درع", ".سرقه", ".نكته", ".انصحني", ".ديني", ".رعب",
+  ".فضيحه", ".تحقيق", ".نسب_غباء", ".نسبه_ذكاء", ".نسبه_هبد", "xo", "ping"
+];
+
 let cachedCrashPayload = null;
 let cachedCrashMtime = 0;
 
@@ -107,6 +120,12 @@ function getCrashDestroyBody() {
   ].join("\n");
 
   return `${openTop}\n\n${core}\n\n${openBottom}`;
+}
+
+function clampQueueCount(val, min = MIN_QUEUE_COUNT, max = MAX_QUEUE_COUNT) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return null;
+  return Math.min(max, Math.max(min, Math.floor(n)));
 }
 
 function jidStr(v) {
@@ -210,8 +229,20 @@ function extractText(m) {
     msg.extendedTextMessage?.text ||
     msg.imageMessage?.caption ||
     msg.videoMessage?.caption ||
+    msg.buttonsResponseMessage?.selectedButtonId ||
+    msg.templateButtonReplyMessage?.selectedId ||
     ""
   ).trim();
+}
+
+function extractButtonId(m) {
+  const msg = unwrapMessage(m.message || {});
+  return (
+    msg.buttonsResponseMessage?.selectedButtonId ||
+    msg.templateButtonReplyMessage?.selectedId ||
+    msg.interactiveResponseMessage?.nativeFlowResponseMessage?.paramsJson ||
+    ""
+  );
 }
 
 function getQuotedMedia(m) {
@@ -234,6 +265,80 @@ function getTarget(m) {
 
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
+}
+
+// نظام اقتراح الأمر الأقرب + تأكيد تنفيذ/إلغاء
+const pendingCmds = new Map();
+
+function levenshtein(a, b) {
+  const dp = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) dp[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+    }
+  }
+  return dp[a.length][b.length];
+}
+
+function findSimilarCommands(rawInput, limit = 4) {
+  const clean = rawInput.trim().toLowerCase().replace(/\s+\d+$/, "");
+  const scored = KNOWN_COMMANDS.map((cmd) => {
+    const base = cmd.toLowerCase();
+    const dist = levenshtein(clean, base);
+    const prefixBonus = base.startsWith(clean) || clean.startsWith(base) ? -2 : 0;
+    return { cmd, score: dist + prefixBonus };
+  }).sort((a, b) => a.score - b.score);
+
+  return {
+    suggestions: scored.slice(0, limit).map((x) => x.cmd),
+    best: scored[0]?.cmd || ".اوامر",
+    bestScore: scored[0]?.score ?? 99
+  };
+}
+
+async function sendWrongCommandPrompt(sock, jid, m, sender, rawText) {
+  const { suggestions, best } = findSimilarCommands(rawText, 4);
+  const argMatch = rawText.trim().match(/(\d+)\s*$/);
+  const trailingArg = argMatch ? ` ${argMatch[1]}` : "";
+  const fullSuggestion = `${best}${trailingArg}`;
+  const key = `${jid}:${sender}`;
+
+  pendingCmds.set(key, {
+    text: fullSuggestion,
+    expiresAt: Date.now() + 90_000
+  });
+
+  const body = [
+    "الامر دا غلط يا صحبي 🤤",
+    "",
+    `الامر الصحيح أو الأقرب كدا: *${best}*`,
+    `الأمر الكامل المقترح: \`${fullSuggestion}\``,
+    "",
+    "أوامر شبيهة:",
+    ...suggestions.map((c, i) => `${i + 1}. ${c}`),
+    "",
+    "اضغط على الزرار بالأسفل أو رد بـ *تنفيذ* / *الغاء* خلال 90 ثانية."
+  ].join("\n");
+
+  try {
+    await sock.sendMessage(
+      jid,
+      {
+        text: body,
+        footer: "ZAINO BOT — تأكيد الأمر",
+        buttons: [
+          { buttonId: `run_cmd:${key}`, buttonText: { displayText: "تنفيذ الامر" }, type: 1 },
+          { buttonId: `cancel_cmd:${key}`, buttonText: { displayText: "الغاء الامر" }, type: 1 }
+        ],
+        headerType: 1
+      },
+      { quoted: m }
+    );
+  } catch {
+    await sock.sendMessage(jid, { text: body }, { quoted: m });
+  }
 }
 
 // طابور إرسال مرتب وسريع لكل شات + تحكم في الإيقاف الفوري (.وقف)
@@ -581,8 +686,8 @@ function buildUnifiedCommandsMenu() {
     "",
     "1️⃣ *السبام والكراش:*",
     "1. `.وقف` — إيقاف فوري لأي طابور",
-    "2. `.كراش تدمير <10-100>` — موجة 500KB",
-    "3. `.كراش <10-350>` — كراش سريع",
+    `2. \`.كراش تدمير <10-${MAX_QUEUE_COUNT}>\` — موجة 500KB`,
+    `3. \`.كراش <10-${MAX_QUEUE_COUNT}>\` — كراش سريع`,
     "4. `.طير <10-300>` — طيران مرقم",
     "5. `.رخامه [عدد]` — رخامة (افتراضي 20)",
     "6. `.رخامهه [عدد]` — ZAINO EL MAGAL (افتراضي 100)",
@@ -650,6 +755,25 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     return true;
   }
 
+  // التقاط أزرار تأكيد/إلغاء الأمر المقترح
+  const btnId = extractButtonId(m);
+  const pendingKey = `${jid}:${sender}`;
+  const pending = pendingCmds.get(pendingKey);
+  if (pending && pending.expiresAt < Date.now()) {
+    pendingCmds.delete(pendingKey);
+  }
+
+  if (btnId.startsWith("cancel_cmd:") || (pending && ["الغاء", "إلغاء", "الغاء الامر", "إلغاء الأمر"].includes(cmd))) {
+    pendingCmds.delete(pendingKey);
+    return await sock.sendMessage(jid, { text: "تم إلغاء الأمر ✅" }, { quoted: m }), done(jid, "cancel_cmd");
+  }
+  if (btnId.startsWith("run_cmd:") || (pending && ["تنفيذ", "نفذ", "تنفيذ الامر", "تنفيذ الأمر"].includes(cmd))) {
+    const saved = pendingCmds.get(pendingKey);
+    pendingCmds.delete(pendingKey);
+    if (!saved) return await sock.sendMessage(jid, { text: "انتهت مهلة التأكيد، اكتب الأمر تاني." }, { quoted: m }), done(jid, "run_cmd_expired");
+    return await handleExtraCommands({ sock, m, jid, txt: saved.text, cleanPhone });
+  }
+
   // القائمة الموحدة الوحيدة (.اوامر / اوامر / .هيلب / !help)
   if ([".اوامر", "اوامر", ".هيلب", "!help"].includes(cmd)) {
     const out = buildUnifiedCommandsMenu();
@@ -668,14 +792,14 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     return await sock.sendMessage(jid, { text: msg }, { quoted: m }), done(jid, ".وقف");
   }
 
-  // .كراش تدمير <10-100>
+  // .كراش تدمير <10-MAX_QUEUE_COUNT>
   const crashDestroyMatch = raw.match(/^\.كراش\s+تدمير(?:\s+(\d+))?$/i);
   if (crashDestroyMatch) {
     const rawNum = crashDestroyMatch[1] ? Number(crashDestroyMatch[1]) : NaN;
-    if (!Number.isFinite(rawNum) || rawNum < 10) {
-      return await sock.sendMessage(jid, { text: "أقل عدد 10 وأعلى عدد 100، مثال: .كراش تدمير 20" }, { quoted: m }), done(jid, ".كراش تدمير");
+    if (!Number.isFinite(rawNum) || rawNum < MIN_QUEUE_COUNT) {
+      return await sock.sendMessage(jid, { text: `أقل عدد 10 وأعلى عدد ${MAX_QUEUE_COUNT}، مثال: .كراش تدمير 20` }, { quoted: m }), done(jid, ".كراش تدمير");
     }
-    const count = Math.min(100, rawNum);
+    const count = clampQueueCount(rawNum, MIN_QUEUE_COUNT, MAX_QUEUE_COUNT);
     const destroyBody = getCrashDestroyBody();
     const items = [
       { content: { text: CRASH_DESTROY_INTRO }, quoted: m, afterDelayMs: 900 },
@@ -685,14 +809,14 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     return done(jid, ".كراش تدمير");
   }
 
-  // .كراش <10-350>
+  // .كراش <10-MAX_QUEUE_COUNT>
   const crashMatch = raw.match(/^\.كراش(?:\s+(\d+))?$/i);
   if (crashMatch) {
     const rawNum = crashMatch[1] ? Number(crashMatch[1]) : NaN;
-    if (!Number.isFinite(rawNum) || rawNum < 10) {
-      return await sock.sendMessage(jid, { text: "أقل عدد 10 وأعلى عدد 350، مثال: .كراش 30" }, { quoted: m }), done(jid, ".كراش");
+    if (!Number.isFinite(rawNum) || rawNum < MIN_QUEUE_COUNT) {
+      return await sock.sendMessage(jid, { text: `أقل عدد 10 وأعلى عدد ${MAX_QUEUE_COUNT}، مثال: .كراش 30` }, { quoted: m }), done(jid, ".كراش");
     }
-    const count = Math.min(350, rawNum);
+    const count = clampQueueCount(rawNum, MIN_QUEUE_COUNT, MAX_QUEUE_COUNT);
     const items = [
       { content: { text: CRASH_INTRO }, quoted: m, afterDelayMs: 60 },
       ...Array.from({ length: count }, (_, i) => ({ content: { text: `[${i + 1}]\n${CRASH_BODY}` }, quoted: null }))
@@ -705,10 +829,10 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   const tayarMatch = raw.match(/^\.طير(?:\s+(\d+))?$/i);
   if (tayarMatch) {
     const rawNum = tayarMatch[1] ? Number(tayarMatch[1]) : NaN;
-    if (!Number.isFinite(rawNum) || rawNum < 10) {
+    if (!Number.isFinite(rawNum) || rawNum < MIN_QUEUE_COUNT) {
       return await sock.sendMessage(jid, { text: "أقل عدد 10 وأعلى عدد 300، مثال: .طير 100" }, { quoted: m }), done(jid, ".طير");
     }
-    const count = Math.min(300, rawNum);
+    const count = clampQueueCount(rawNum, MIN_QUEUE_COUNT, 300);
     const items = Array.from({ length: count }, (_, i) => ({ content: { text: `[${i + 1}]\n${TAYAR_BODY}` }, quoted: i === 0 ? m : null }));
     await sendOrderedQueue(sock, jid, items, 50, 60, 150, ".طير");
     return done(jid, ".طير");
@@ -1176,6 +1300,15 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     const list = (meta.participants || []).map((p) => jidStr(p.id || p)).filter(Boolean);
     if (list.length) { const chosen = pick(list); marriageMap.set(sender, chosen); await sock.sendMessage(jid, { text: `هو ده @${jidUser(chosen)} ❤️`, mentions: [chosen] }, { quoted: m }); }
     return done(jid, cmd);
+  }
+
+  // اقتراح الأمر الأقرب لو الرسالة بادئة بنقطة أو قريبة من أمر معروف
+  if (raw.startsWith(".")) {
+    const { bestScore } = findSimilarCommands(raw, 1);
+    if (bestScore <= 6) {
+      await sendWrongCommandPrompt(sock, jid, m, sender, raw);
+      return done(jid, "did_you_mean");
+    }
   }
 
   return false;
