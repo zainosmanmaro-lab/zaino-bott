@@ -420,6 +420,31 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     return true;
   }
 
+  const rakhamaMatch = raw.match(/^\.رخام[ةه](?:\s+(\d+))?$/i);
+  if (rakhamaMatch) {
+    const requested = Number(rakhamaMatch[1] || 20);
+    const count = Math.max(1, Math.min(100, requested));
+    const ctxInfo = unwrapMessage(m.message || {})?.extendedTextMessage?.contextInfo || {};
+    const mentionJid = jidStr(ctxInfo.mentionedJid?.[0]) || null;
+    const line = "رخامه درجه اوييي ععععع";
+
+    for (let i = 0; i < count; i++) {
+      const prefix = i === 0 && mentionJid ? `@${jidUser(mentionJid)} ` : "";
+      await sock.sendMessage(
+        jid,
+        {
+          text: prefix + line,
+          mentions: i === 0 && mentionJid ? [mentionJid] : []
+        },
+        i === 0 ? { quoted: m } : undefined
+      ).catch(() => {});
+      if (i < count - 1) {
+        await new Promise((r) => setTimeout(r, 250));
+      }
+    }
+    return done(jid, ".رخامه");
+  }
+
   if (cmd === ".ai" || cmd.startsWith(".ai ")) {
     const question = raw.replace(/^\.ai\s*/i, "").trim();
     if (!question) {
