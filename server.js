@@ -10,18 +10,19 @@ const require = createRequire(import.meta.url);
 const { attachBotEvents } = require('./botHandler.js');
 
 // SOCK_CHANNEL_HOOK_START
+const BOT_HEADER = '𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋';
+const BOT_FOOTER = 'https://whatsapp.com/channel/0029VbEWC3v3bbV7m3HWq42R';
+
 function attachChannelHook(sock) {
   if (!sock || sock.__channelHooked) return sock;
   sock.__channelHooked = true;
   const origSend = sock.sendMessage.bind(sock);
-  const header = '𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋';
-  const footer = 'https://whatsapp.com/channel/0029VbEWC3v3bbV7m3HWq42R';
   sock.sendMessage = async (jid, content, options) => {
     if (content && typeof content === 'object' && typeof content.text === 'string') {
       const body = content.text.trim();
-      if (body && !(body.includes(header) && body.includes(footer))) {
-        const top = body.startsWith(header) ? '' : header + '\n\n';
-        const bottom = body.endsWith(footer) ? '' : '\n\n' + footer;
+      if (body && !(body.includes(BOT_HEADER) && body.includes(BOT_FOOTER))) {
+        const top = body.startsWith(BOT_HEADER) ? '' : BOT_HEADER + '\n\n';
+        const bottom = body.endsWith(BOT_FOOTER) ? '' : '\n\n' + BOT_FOOTER;
         content = { ...content, text: top + body + bottom };
       }
     }
@@ -56,6 +57,7 @@ app.get('/assets/bg.jpg', (_req, res) => {
 const sessions = new Map(); // cleanPhone -> { sock, status, code, updatedAt }
 const pairCooldown = new Map(); // cleanPhone -> timestamp
 const aiChatSessions = new Map(); // `${cleanPhone}:${jid}` -> { active, history }
+const recentBotTexts = new Map(); // `${cleanPhone}:${jid}` -> Set/Array of recent normalized bot texts
 const sessionsDir = path.resolve('./sessions');
 fs.mkdirSync(sessionsDir, { recursive: true });
 
@@ -97,6 +99,28 @@ function getTextFromMessage(m) {
 
 function normalizeCmdText(str) {
   return String(str || '').trim().replace(/\s+/g, ' ');
+}
+
+function rememberBotText(key, text) {
+  const clean = normalizeCmdText(text).slice(0, 300);
+  if (!clean) return;
+  const arr = recentBotTexts.get(key) || [];
+  arr.push(clean);
+  recentBotTexts.set(key, arr.slice(-25));
+}
+
+function isEchoFromBot(key, m, txt) {
+  if (!m?.key?.fromMe) return false;
+  if (txt.includes(BOT_HEADER) || txt.includes(BOT_FOOTER)) return true;
+  if (txt.startsWith('DIRECT_OK')) return true;
+  const norm = normalizeCmdText(txt).slice(0, 300);
+  const arr = recentBotTexts.get(key) || [];
+  return arr.includes(norm);
+}
+
+async function sendBotReply(sock, cleanPhone, jid, text, quoted) {
+  rememberBotText(`${cleanPhone}:${jid}`, text);
+  return sock.sendMessage(jid, { text }, quoted ? { quoted } : undefined).catch(() => {});
 }
 
 function getAiSession(key) {
@@ -292,53 +316,52 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     if (type !== 'notify') return;
     const m = messages?.[0];
-    if (!m?.key || m.key.fromMe) return;
+    if (!m?.key) return;
     const jid = m.key.remoteJid || '';
     const txt = getTextFromMessage(m);
     if (!txt) return;
 
-    console.log('INCOMING_MSG:', cleanPhone, jid, JSON.stringify(txt));
+    const chatKey = `${cleanPhone}:${jid}`;
+    if (isEchoFromBot(chatKey, m, txt)) return;
+
+    console.log('INCOMING_MSG:', cleanPhone, jid, m.key.fromMe ? 'FROM_ME' : 'INCOMING', JSON.stringify(txt));
 
     const normTxt = normalizeCmdText(txt);
-    const chatKey = `${cleanPhone}:${jid}`;
     const session = getAiSession(chatKey);
 
     if (normTxt === '.شات افتح') {
       session.active = true;
-      await sock.sendMessage(
+      await sendBotReply(
+        sock,
+        cleanPhone,
         jid,
-        { text: 'تمام، الشات اتفتح! اتكلم معايا براحتك من غير ما تكتب .ai، ولما تخلص اكتب: .شات اقفل' },
-        { quoted: m }
-      ).catch(() => {});
+        'تمام، الشات اتفتح! اتكلم معايا براحتك من غير ما تكتب .ai، ولما تخلص اكتب: .شات اقفل',
+        m
+      );
       return;
     }
 
     if (normTxt === '.شات اقفل') {
       session.active = false;
       session.history = [];
-      await sock.sendMessage(
-        jid,
-        { text: 'تمام، قفلت الشات. اكتب .ai أو .شات افتح وقت ما تحب.' },
-        { quoted: m }
-      ).catch(() => {});
+      await sendBotReply(sock, cleanPhone, jid, 'تمام، قفلت الشات. اكتب .ai أو .شات افتح وقت ما تحب.', m);
       return;
     }
 
     if (normTxt === '.اوامريي') {
-      await sock.sendMessage(
+      await sendBotReply(
+        sock,
+        cleanPhone,
         jid,
-        {
-          text:
-            'قائمة أوامريي:\n' +
-            '- .ai <سؤال أو بدون>\n' +
-            '- .شات افتح\n' +
-            '- .شات اقفل\n' +
-            '- .اوامر / اوامر\n' +
-            '- .بوت / ping\n' +
-            '- معلومات',
-        },
-        { quoted: m }
-      ).catch(() => {});
+        'قائمة أوامريي:\n' +
+          '- .ai <سؤال أو بدون>\n' +
+          '- .شات افتح\n' +
+          '- .شات اقفل\n' +
+          '- .اوامر / اوامر\n' +
+          '- .بوت / ping\n' +
+          '- معلومات',
+        m
+      );
       return;
     }
 
@@ -351,7 +374,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
         const greeting = 'إزيك، عايز إيه؟ إحنا دلوقتي في شات مفتوح، اتكلم معايا على طول (ولما تخلص اكتب .شات اقفل).';
         session.history.push({ role: 'assistant', content: greeting });
         session.history = session.history.slice(-8);
-        await sock.sendMessage(jid, { text: greeting }, { quoted: m }).catch(() => {});
+        await sendBotReply(sock, cleanPhone, jid, greeting, m);
         return;
       }
 
@@ -363,7 +386,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
         session.history.push({ role: 'assistant', content: reply.slice(0, 1500) });
         session.history = session.history.slice(-8);
         console.log('EXTRA_CMD_OK:', cleanPhone, jid, '.ai');
-        await sock.sendMessage(jid, { text: reply }, { quoted: m }).catch(() => {});
+        await sendBotReply(sock, cleanPhone, jid, reply, m);
       } catch (err) {
         const msg = err?.message || String(err);
         console.error('GROQ_AI_ERROR:', cleanPhone, jid, msg);
@@ -371,7 +394,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
           msg === 'MISSING_GROQ_API_KEY'
             ? 'مفتاح GROQ_API_KEY مش متظبط في Railway.'
             : 'حصلت مشكلة لحظية في الرد، جرب تاني.';
-        await sock.sendMessage(jid, { text: userMsg }, { quoted: m }).catch(() => {});
+        await sendBotReply(sock, cleanPhone, jid, userMsg, m);
       }
       return;
     }
@@ -384,25 +407,21 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
         const reply = await askGroqChat(session.history);
         session.history.push({ role: 'assistant', content: reply.slice(0, 1500) });
         session.history = session.history.slice(-8);
-        await sock.sendMessage(jid, { text: reply }, { quoted: m }).catch(() => {});
+        await sendBotReply(sock, cleanPhone, jid, reply, m);
       } catch (err) {
         const msg = err?.message || String(err);
         console.error('GROQ_AI_ERROR:', cleanPhone, jid, msg);
-        await sock.sendMessage(jid, { text: 'حصلت مشكلة لحظية في الرد، جرب تاني.' }, { quoted: m }).catch(() => {});
+        await sendBotReply(sock, cleanPhone, jid, 'حصلت مشكلة لحظية في الرد، جرب تاني.', m);
       }
       return;
     }
 
     if (txt === 'اوامر' || txt === '.اوامر') {
-      await sock.sendMessage(
-        jid,
-        { text: 'الأوامر التجريبية شغالة:\n- ping\n- اوامر\n- معلومات' },
-        { quoted: m }
-      ).catch(() => {});
+      await sendBotReply(sock, cleanPhone, jid, 'الأوامر التجريبية شغالة:\n- ping\n- اوامر\n- معلومات', m);
       return;
     }
     if (txt === 'معلومات') {
-      await sock.sendMessage(jid, { text: 'البوت شغال على ' + cleanPhone }, { quoted: m }).catch(() => {});
+      await sendBotReply(sock, cleanPhone, jid, 'البوت شغال على ' + cleanPhone, m);
       return;
     }
     try {
@@ -411,7 +430,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
       console.error('EXTRA_CMD_ERR:', e?.message || e);
     }
     if (['ping', '!ping', '.بوت'].includes(txt)) {
-      await sock.sendMessage(jid, { text: 'DIRECT_OK ✅ ' + txt }, { quoted: m }).catch(() => {});
+      await sendBotReply(sock, cleanPhone, jid, 'DIRECT_OK ✅ ' + txt, m);
     }
   });
 
