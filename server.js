@@ -55,6 +55,7 @@ app.get('/assets/bg.jpg', (_req, res) => {
 
 const sessions = new Map(); // cleanPhone -> { sock, status, code, updatedAt }
 const pairCooldown = new Map(); // cleanPhone -> timestamp
+const aiChatSessions = new Map(); // `${cleanPhone}:${jid}` -> { active, history }
 const sessionsDir = path.resolve('./sessions');
 fs.mkdirSync(sessionsDir, { recursive: true });
 
@@ -90,6 +91,67 @@ function getTextFromMessage(m) {
     msg.videoMessage?.caption ||
     ''
   ).trim();
+}
+
+function normalizeCmdText(str) {
+  return String(str || '').trim().replace(/\s+/g, ' ');
+}
+
+function getAiSession(key) {
+  if (!aiChatSessions.has(key)) {
+    aiChatSessions.set(key, { active: false, history: [] });
+  }
+  return aiChatSessions.get(key);
+}
+
+async function askGroqChat(history) {
+  const apiKey = (process.env.GROQ_API_KEY || '').trim();
+  if (!apiKey) {
+    throw new Error('MISSING_GROQ_API_KEY');
+  }
+
+  const models = ['llama-3.1-8b-instant', 'llama-3.3-70b-versatile'];
+  let lastErr = null;
+
+  for (const model of models) {
+    try {
+      const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        signal: AbortSignal.timeout(15000),
+        body: JSON.stringify({
+          model,
+          messages: [
+            {
+              role: 'system',
+              content: 'أنت بوت واتساب ذكي ومصري دمك خفيف، رد باختصار وطبيعي وكمّل سياق الكلام.',
+            },
+            ...history,
+          ],
+          max_tokens: 500,
+          temperature: 0.7,
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        const text = (data?.choices?.[0]?.message?.content || '').trim();
+        if (text) return text;
+        lastErr = new Error(`EMPTY_REPLY_${model}`);
+        continue;
+      }
+
+      lastErr = new Error(`HTTP_${res.status}: ${data?.error?.message || 'Groq error'}`);
+      if (res.status === 401 || res.status === 403) break;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+
+  throw lastErr || new Error('GROQ_FAILED');
 }
 
 async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
@@ -162,8 +224,88 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
 
     console.log('INCOMING_MSG:', cleanPhone, jid, JSON.stringify(txt));
 
+    const normTxt = normalizeCmdText(txt);
+    const chatKey = `${cleanPhone}:${jid}`;
+    const session = getAiSession(chatKey);
+
+    if (normTxt === '.شات افتح') {
+      session.active = true;
+      await sock.sendMessage(
+        jid,
+        { text: 'تمام، الشات اتفتح! اتكلم معايا براحتك من غير ما تكتب .ai، ولما تخلص اكتب: .شات اقفل' },
+        { quoted: m }
+      ).catch(() => {});
+      return;
+    }
+
+    if (normTxt === '.شات اقفل') {
+      session.active = false;
+      session.history = [];
+      await sock.sendMessage(
+        jid,
+        { text: 'تمام، قفلت الشات. اكتب .ai أو .شات افتح وقت ما تحب.' },
+        { quoted: m }
+      ).catch(() => {});
+      return;
+    }
+
+    const aiMatch = txt.match(/^\.ai(?:\s+([\s\S]+))?$/i);
+    if (aiMatch) {
+      const prompt = (aiMatch[1] || '').trim();
+      session.active = true;
+
+      if (!prompt) {
+        const greeting = 'إزيك، عايز إيه؟ إحنا دلوقتي في شات مفتوح، اتكلم معايا على طول (ولما تخلص اكتب .شات اقفل).';
+        session.history.push({ role: 'assistant', content: greeting });
+        session.history = session.history.slice(-8);
+        await sock.sendMessage(jid, { text: greeting }, { quoted: m }).catch(() => {});
+        return;
+      }
+
+      session.history.push({ role: 'user', content: prompt.slice(0, 1500) });
+      session.history = session.history.slice(-8);
+
+      try {
+        const reply = await askGroqChat(session.history);
+        session.history.push({ role: 'assistant', content: reply.slice(0, 1500) });
+        session.history = session.history.slice(-8);
+        console.log('EXTRA_CMD_OK:', cleanPhone, jid, '.ai');
+        await sock.sendMessage(jid, { text: reply }, { quoted: m }).catch(() => {});
+      } catch (err) {
+        const msg = err?.message || String(err);
+        console.error('GROQ_AI_ERROR:', cleanPhone, jid, msg);
+        const userMsg =
+          msg === 'MISSING_GROQ_API_KEY'
+            ? 'مفتاح GROQ_API_KEY مش متظبط في Railway.'
+            : 'حصلت مشكلة لحظية في الرد، جرب تاني.';
+        await sock.sendMessage(jid, { text: userMsg }, { quoted: m }).catch(() => {});
+      }
+      return;
+    }
+
+    if (session.active && !txt.startsWith('.') && !txt.startsWith('!')) {
+      session.history.push({ role: 'user', content: txt.slice(0, 1500) });
+      session.history = session.history.slice(-8);
+
+      try {
+        const reply = await askGroqChat(session.history);
+        session.history.push({ role: 'assistant', content: reply.slice(0, 1500) });
+        session.history = session.history.slice(-8);
+        await sock.sendMessage(jid, { text: reply }, { quoted: m }).catch(() => {});
+      } catch (err) {
+        const msg = err?.message || String(err);
+        console.error('GROQ_AI_ERROR:', cleanPhone, jid, msg);
+        await sock.sendMessage(jid, { text: 'حصلت مشكلة لحظية في الرد، جرب تاني.' }, { quoted: m }).catch(() => {});
+      }
+      return;
+    }
+
     if (txt === 'اوامر' || txt === '.اوامر') {
-      await sock.sendMessage(jid, { text: 'الأوامر التجريبية شغالة:\n- ping\n- اوامر\n- معلومات' }, { quoted: m }).catch(() => {});
+      await sock.sendMessage(
+        jid,
+        { text: 'الأوامر التجريبية شغالة:\n- .ai\n- .شات افتح\n- .شات اقفل\n- ping\n- اوامر\n- معلومات' },
+        { quoted: m }
+      ).catch(() => {});
       return;
     }
     if (txt === 'معلومات') {
@@ -466,8 +608,11 @@ app.get('/', (_req, res) => {
           </div>
         </div>
         <div class="cmd-box">
-          <h3>القوائم والأوامر</h3>
+          <h3>الذكاء والقوائم</h3>
           <div class="cmd-list">
+            <button class="cmd-chip" type="button" data-cmd=".ai">.ai</button>
+            <button class="cmd-chip" type="button" data-cmd=".شات افتح">.شات افتح</button>
+            <button class="cmd-chip" type="button" data-cmd=".شات اقفل">.شات اقفل</button>
             <button class="cmd-chip" type="button" data-cmd=".اوامر">.اوامر</button>
             <button class="cmd-chip" type="button" data-cmd="اوامر">اوامر</button>
             <button class="cmd-chip" type="button" data-cmd="!ping">!ping</button>
