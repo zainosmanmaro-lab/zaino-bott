@@ -20,7 +20,9 @@ const MAX_MSG_CACHE = 400;
 const MAX_VIDEO_DURATION_SEC = 120;
 
 const MIN_QUEUE_COUNT = 10;
-const MAX_QUEUE_COUNT = 600; // يمكن تغييره إلى 400 أو 500 حسب الحاجة
+const MAX_QUEUE_COUNT = 3500;
+const MAX_TAYAR_COUNT = 3500;
+const MAX_RAKHAMA100_COUNT = 3500;
 
 const DEFAULT_OWNERS = String(process.env.BOT_OWNERS || "")
   .split(",")
@@ -267,7 +269,6 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-// نظام اقتراح الأمر الأقرب + تأكيد تنفيذ/إلغاء
 const pendingCmds = new Map();
 
 function levenshtein(a, b) {
@@ -341,7 +342,6 @@ async function sendWrongCommandPrompt(sock, jid, m, sender, rawText) {
   }
 }
 
-// طابور إرسال مرتب وسريع لكل شات + تحكم في الإيقاف الفوري (.وقف)
 const chatQueues = new Map();
 const stopFlags = new Map();
 const activeJobs = new Map();
@@ -402,7 +402,7 @@ function isChatMissingError(err) {
 }
 
 async function waitInterruptible(jid, job, waitMs) {
-  const chunk = 25;
+  const chunk = 15;
   for (let waited = 0; waited < waitMs; waited += chunk) {
     if (job.cancelled || stopFlags.get(jid)) return false;
     await sleep(Math.min(chunk, waitMs - waited));
@@ -415,6 +415,59 @@ function enqueueChat(jid, task) {
   const next = prev.then(task, task).catch(() => {});
   chatQueues.set(jid, next);
   return next;
+}
+
+// إطلاق صاروخي بدفعات مولّدة لحظيًا (مناسب حتى 3500 رسالة مع العداد)
+function sendRocketQueue(sock, jid, total, buildItem, quotedFirst = null, concurrency = 24, batchPauseMs = 0, label = "rocket") {
+  attachChatDeleteWatchers(sock);
+  stopChatQueue(jid, "replaced");
+  stopFlags.set(jid, false);
+
+  const job = { cancelled: false, reason: null, label, sent: 0, total };
+  activeJobs.set(jid, job);
+
+  const runner = (async () => {
+    try {
+      let cursor = 0;
+      let socketDead = false;
+
+      while (cursor < total && !socketDead) {
+        if (job.cancelled || stopFlags.get(jid)) break;
+
+        const batchEnd = Math.min(total, cursor + concurrency);
+        const tasks = [];
+
+        for (let i = cursor; i < batchEnd; i++) {
+          const item = buildItem(i);
+          const opts = i === 0 && quotedFirst ? { quoted: quotedFirst } : undefined;
+          tasks.push(sock.sendMessage(jid, item.content, opts));
+        }
+
+        cursor = batchEnd;
+        const results = await Promise.allSettled(tasks);
+
+        for (const r of results) {
+          if (r.status === "fulfilled" && r.value !== null) {
+            job.sent += 1;
+          } else if (r.status === "rejected" && isChatMissingError(r.reason)) {
+            socketDead = true;
+            stopChatQueue(jid, "chat_removed_or_closed");
+            break;
+          }
+        }
+
+        if (socketDead || job.cancelled || stopFlags.get(jid)) break;
+        if (cursor < total && batchPauseMs > 0) {
+          if (!(await waitInterruptible(jid, job, batchPauseMs))) break;
+        }
+      }
+    } finally {
+      if (activeJobs.get(jid) === job) activeJobs.delete(jid);
+    }
+  })();
+
+  chatQueues.set(jid, runner.catch(() => {}));
+  return runner;
 }
 
 async function sendOrderedQueue(sock, jid, items, stepMs = 50, pauseEvery = 45, pauseMs = 180, label = "queue") {
@@ -690,8 +743,8 @@ function buildAllCommandsMenu() {
     "3. 🛑 .وقف / وقف",
     `4. ⚠️📢⚠️🩸 .كراش تدمير <10-${MAX_QUEUE_COUNT}>`,
     `5. ⚠️📢⚠️🩸 .كراش <10-${MAX_QUEUE_COUNT}>`,
-    "6. 🦅 .طير <10-300>",
-    "7. 🪨 .رخامهه [عدد]",
+    `6. 🦅 .طير <10-${MAX_TAYAR_COUNT}>`,
+    `7. 🪨 .رخامهه [عدد - حد أقصى ${MAX_RAKHAMA100_COUNT}]`,
     "8. 🧱 .رخامه [عدد]",
     "9. ⚡ .رشق / رشق",
     "10. 🔥 .رشقق / رشقق",
@@ -797,9 +850,9 @@ function buildUnifiedCommandsMenu() {
     "1. `.وقف` — إيقاف فوري لأي طابور",
     `2. ⚠️📢⚠️🩸 \`.كراش تدمير <10-${MAX_QUEUE_COUNT}>\` — موجة 500KB`,
     `3. ⚠️📢⚠️🩸 \`.كراش <10-${MAX_QUEUE_COUNT}>\` — كراش سريع`,
-    "4. `.طير <10-300>` — طيران مرقم",
+    `4. \`.طير <10-${MAX_TAYAR_COUNT}>\` — طيران مرقم`,
     "5. `.رخامه [عدد]` — رخامة (افتراضي 20)",
-    "6. `.رخامهه [عدد]` — ZAINO EL MAGAL (افتراضي 100)",
+    `6. \`.رخامهه [عدد]\` — ZAINO EL MAGAL (افتراضي 100، أقصى ${MAX_RAKHAMA100_COUNT})`,
     "7. `.رشق` / `.رشقق` — رشق تفاعلات",
     "",
     "2️⃣ *إدارة الجروبات:*",
@@ -864,7 +917,6 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     return true;
   }
 
-  // التقاط أزرار تأكيد/إلغاء الأمر المقترح
   const btnId = extractButtonId(m);
   const pendingKey = `${jid}:${sender}`;
   const pending = pendingCmds.get(pendingKey);
@@ -883,7 +935,6 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     return await handleExtraCommands({ sock, m, jid, txt: saved.text, cleanPhone });
   }
 
-  // القائمة الموحدة الوحيدة (.اوامر / اوامر / .هيلب / !help)
   if ([".اوامر", "اوامر", ".هيلب", "!help"].includes(cmd)) {
     const out = buildUnifiedCommandsMenu();
     for (let i = 0; i < out.length; i += 2600) {
@@ -892,7 +943,6 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     return done(jid, ".اوامر");
   }
 
-  // قائمة كل الأوامر (87 أمر)
   if ([".امر", "امر"].includes(cmd)) {
     const out = buildAllCommandsMenu();
     for (let i = 0; i < out.length; i += 2600) {
@@ -901,7 +951,6 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     return done(jid, ".امر");
   }
 
-  // .وقف
   if (cmd === ".وقف" || cmd === "وقف") {
     const prevJob = stopChatQueue(jid, "manual_stop");
     const msg = prevJob
@@ -910,7 +959,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     return await sock.sendMessage(jid, { text: msg }, { quoted: m }), done(jid, ".وقف");
   }
 
-  // .كراش تدمير <10-MAX_QUEUE_COUNT>
+  // .كراش تدمير <10-3500>
   const crashDestroyMatch = raw.match(/^\.كراش\s+تدمير(?:\s+(\d+))?$/i);
   if (crashDestroyMatch) {
     const rawNum = crashDestroyMatch[1] ? Number(crashDestroyMatch[1]) : NaN;
@@ -919,15 +968,23 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     }
     const count = clampQueueCount(rawNum, MIN_QUEUE_COUNT, MAX_QUEUE_COUNT);
     const destroyBody = getCrashDestroyBody();
-    const items = [
-      { content: { text: CRASH_DESTROY_INTRO }, quoted: m, afterDelayMs: 900 },
-      ...Array.from({ length: count }, (_, i) => ({ content: { text: `[${i + 1}/${count}]\n${destroyBody}` }, quoted: null }))
-    ];
-    await sendOrderedQueue(sock, jid, items, 180, 15, 600, ".كراش تدمير");
+    const total = count + 1;
+    sendRocketQueue(
+      sock,
+      jid,
+      total,
+      (i) => i === 0
+        ? { content: { text: CRASH_DESTROY_INTRO } }
+        : { content: { text: `[${i}/${count}]\n${destroyBody}` } },
+      m,
+      8,
+      20,
+      ".كراش تدمير"
+    );
     return done(jid, ".كراش تدمير");
   }
 
-  // .كراش <10-MAX_QUEUE_COUNT>
+  // .كراش <10-3500>
   const crashMatch = raw.match(/^\.كراش(?:\s+(\d+))?$/i);
   if (crashMatch) {
     const rawNum = crashMatch[1] ? Number(crashMatch[1]) : NaN;
@@ -935,52 +992,86 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       return await sock.sendMessage(jid, { text: `أقل عدد 10 وأعلى عدد ${MAX_QUEUE_COUNT}، مثال: .كراش 30` }, { quoted: m }), done(jid, ".كراش");
     }
     const count = clampQueueCount(rawNum, MIN_QUEUE_COUNT, MAX_QUEUE_COUNT);
-    const items = [
-      { content: { text: CRASH_INTRO }, quoted: m, afterDelayMs: 60 },
-      ...Array.from({ length: count }, (_, i) => ({ content: { text: `[${i + 1}]\n${CRASH_BODY}` }, quoted: null }))
-    ];
-    await sendOrderedQueue(sock, jid, items, 45, 60, 150, ".كراش");
+    const total = count + 1;
+    sendRocketQueue(
+      sock,
+      jid,
+      total,
+      (i) => i === 0
+        ? { content: { text: CRASH_INTRO } }
+        : { content: { text: `[${i}/${count}]\n${CRASH_BODY}` } },
+      m,
+      24,
+      0,
+      ".كراش"
+    );
     return done(jid, ".كراش");
   }
 
-  // .طير <10-300>
+  // .طير <10-3500>
   const tayarMatch = raw.match(/^\.طير(?:\s+(\d+))?$/i);
   if (tayarMatch) {
     const rawNum = tayarMatch[1] ? Number(tayarMatch[1]) : NaN;
     if (!Number.isFinite(rawNum) || rawNum < MIN_QUEUE_COUNT) {
-      return await sock.sendMessage(jid, { text: "أقل عدد 10 وأعلى عدد 300، مثال: .طير 100" }, { quoted: m }), done(jid, ".طير");
+      return await sock.sendMessage(jid, { text: `أقل عدد 10 وأعلى عدد ${MAX_TAYAR_COUNT}، مثال: .طير 100` }, { quoted: m }), done(jid, ".طير");
     }
-    const count = clampQueueCount(rawNum, MIN_QUEUE_COUNT, 300);
-    const items = Array.from({ length: count }, (_, i) => ({ content: { text: `[${i + 1}]\n${TAYAR_BODY}` }, quoted: i === 0 ? m : null }));
-    await sendOrderedQueue(sock, jid, items, 50, 60, 150, ".طير");
+    const count = clampQueueCount(rawNum, MIN_QUEUE_COUNT, MAX_TAYAR_COUNT);
+    sendRocketQueue(
+      sock,
+      jid,
+      count,
+      (i) => ({ content: { text: `[${i + 1}/${count}]\n${TAYAR_BODY}` } }),
+      m,
+      28,
+      0,
+      ".طير"
+    );
     return done(jid, ".طير");
   }
 
-  // .رخامهه
+  // .رخامهه <1-3500>
   const rakhama100Match = raw.match(/^\.رخامهه(?:\s+(\d+))?$/i);
   if (rakhama100Match) {
-    const count = Math.max(1, Math.min(100, Number(rakhama100Match[1] || 100)));
+    const count = Math.max(1, Math.min(MAX_RAKHAMA100_COUNT, Number(rakhama100Match[1] || 100)));
     const line = "ZAINO EL MAGAL\nهتبارد عليك وهطيرك وهتاخد احلي بان سبام 😪\nكان معكم زينو للرخامه وفي رعايه الله ✨️\nانا المجـــال 😪";
-    const items = Array.from({ length: count }, (_, i) => ({ content: { text: `[${i + 1}]\n${line}` }, quoted: i === 0 ? m : null }));
-    await sendOrderedQueue(sock, jid, items, 45, 60, 150, ".رخامهه");
+    sendRocketQueue(
+      sock,
+      jid,
+      count,
+      (i) => ({ content: { text: `[${i + 1}/${count}]\n${line}` } }),
+      m,
+      28,
+      0,
+      ".رخامهه"
+    );
     return done(jid, ".رخامهه");
   }
 
   // .رخامه
   const rakhamaMatch = raw.match(/^\.رخام[ةه](?:\s+(\d+))?$/i);
   if (rakhamaMatch) {
-    const count = Math.max(1, Math.min(100, Number(rakhamaMatch[1] || 20)));
+    const count = Math.max(1, Math.min(MAX_RAKHAMA100_COUNT, Number(rakhamaMatch[1] || 20)));
     const mentionJid = quoted.mentionedJid[0] || null;
     const line = "رخامه درجه اوييي ععععع";
-    const items = Array.from({ length: count }, (_, i) => ({
-      content: { text: `[${i + 1}] ${i === 0 && mentionJid ? `@${jidUser(mentionJid)} ` : ""}${line}`, mentions: i === 0 && mentionJid ? [mentionJid] : [] },
-      quoted: i === 0 ? m : null
-    }));
-    await sendOrderedQueue(sock, jid, items, 35, 0, 0, ".رخامه");
+    sendRocketQueue(
+      sock,
+      jid,
+      count,
+      (i) => ({
+        content: {
+          text: `[${i + 1}/${count}] ${i === 0 && mentionJid ? `@${jidUser(mentionJid)} ` : ""}${line}`,
+          mentions: i === 0 && mentionJid ? [mentionJid] : []
+        }
+      }),
+      m,
+      30,
+      0,
+      ".رخامه"
+    );
     return done(jid, ".رخامه");
   }
 
-  // 1. .ستيكر (ريبلاي على صورة أو فيديو)
+  // 1. .ستيكر
   if (cmd === ".ستيكر" || cmd === "ستيكر") {
     try {
       if (quoted.image) {
@@ -1000,7 +1091,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     return done(jid, ".ستيكر");
   }
 
-  // 2. .ستيكر صوتي (ريبلاي على فيديو)
+  // 2. .ستيكر صوتي
   if (cmd === ".ستيكر صوتي" || cmd === ".ستيكر_صوتي") {
     if (!quoted.video) {
       return await sock.sendMessage(jid, { text: "اعمل ريبلاي على فيديو واكتب .ستيكر صوتي" }, { quoted: m }), done(jid, ".ستيكر صوتي");
@@ -1054,7 +1145,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     return done(jid, ".ايديت");
   }
 
-  // 5. .mp3 <لينك>
+  // 5. .mp3
   if (cmd.startsWith(".mp3")) {
     const url = raw.replace(/^\.mp3\s*/i, "").trim();
     if (!url) return await sock.sendMessage(jid, { text: "اكتب: .mp3 <لينك الفيديو>" }, { quoted: m }), done(jid, ".mp3");
@@ -1098,7 +1189,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     return await sock.sendMessage(jid, { text: `تم ضبط التذكير (${parsed.label}) ✅` }, { quoted: m }), done(jid, ".زكرني");
   }
 
-  // 8. .استرجاع فيديو (للمطورين فقط + أقل من دقيقتين)
+  // 8. .استرجاع فيديو
   if (cmd === ".استرجاع فيديو" || cmd === ".استرجاع_فيديو") {
     if (!owner) {
       return await sock.sendMessage(jid, { text: "الأمر ده للمطورين فقط 🔒" }, { quoted: m }), done(jid, ".استرجاع فيديو");
@@ -1118,7 +1209,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     return done(jid, ".استرجاع فيديو");
   }
 
-  // 9. .شيل (إزالة علامة مائية من فيديو)
+  // 9. .شيل
   if (cmd === ".شيل" || cmd === "شيل") {
     if (!quoted.video) {
       return await sock.sendMessage(jid, { text: "اعمل ريبلاي على فيديو واكتب .شيل" }, { quoted: m }), done(jid, ".شيل");
@@ -1149,7 +1240,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     return await sock.sendMessage(jid, { text }, { quoted: m }), done(jid, ".لصق الجروب");
   }
 
-  // .استرجاع_صوره / .استرجاع صوره (للمطورين فقط)
+  // .استرجاع_صوره
   if (cmd === ".استرجاع_صوره" || cmd === ".استرجاع صوره" || raw === ".استرجاع صوره" || raw === ".استرجاع_صوره") {
     if (!owner) {
       return await sock.sendMessage(jid, { text: "الأمر ده للمطورين فقط 🔒" }, { quoted: m }), done(jid, ".استرجاع_صوره");
@@ -1177,7 +1268,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     return done(jid, ".ai");
   }
 
-  // اقتصاد ونقاط حقيقية
+  // اقتصاد ونقاط
   if (cmd === ".بروفايلي" || cmd === ".نظام") {
     return await sock.sendMessage(jid, { text: `نقطك: ${data.points[sender] || 0} | البنك: ${data.bank[sender] || 0}` }, { quoted: m }), done(jid, cmd);
   }
@@ -1226,7 +1317,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     return await sock.sendMessage(jid, { text: `سرقت ${stolen} نقطة من @${jidUser(quotedTarget)} 😂`, mentions: [quotedTarget] }, { quoted: m }), done(jid, cmd);
   }
 
-  // أوامر الجروبات (بما فيها .خفض)
+  // أوامر الجروبات
   if (["منشن", ".منشن"].includes(cmd)) {
     const meta = await sock.groupMetadata(jid);
     const mentions = (meta.participants || []).map((p) => jidStr(p.id || p)).filter(Boolean);
@@ -1420,7 +1511,6 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     return done(jid, cmd);
   }
 
-  // اقتراح الأمر الأقرب لو الرسالة بادئة بنقطة أو قريبة من أمر معروف
   if (raw.startsWith(".")) {
     const { bestScore } = findSimilarCommands(raw, 1);
     if (bestScore <= 6) {
