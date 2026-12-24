@@ -262,6 +262,24 @@ async function reactMany(sock, jid, key, emojis, delayMs = 100) {
   }
 }
 
+async function sendBurst(sock, jid, items, batchSize = 4, delayMs = 60) {
+  for (let i = 0; i < items.length; i += batchSize) {
+    const batch = items.slice(i, i + batchSize);
+    await Promise.allSettled(
+      batch.map((payload, idx) =>
+        sock.sendMessage(
+          jid,
+          payload.content,
+          i === 0 && idx === 0 && payload.quoted ? { quoted: payload.quoted } : undefined
+        )
+      )
+    );
+    if (i + batchSize < items.length && delayMs > 0) {
+      await new Promise((r) => setTimeout(r, delayMs));
+    }
+  }
+}
+
 async function saveImageFromMessage(sock, m, jid, sender) {
   try {
     ensureDirs();
@@ -420,7 +438,41 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     return true;
   }
 
-  // .رخامهه (100 رسالة) - لازم ييجي قبل .رخامه
+  // .طير <عدد من 10 إلى 300> - سريع ومرقم
+  const tayarMatch = raw.match(/^\.طير(?:\s+(\d+))?$/i);
+  if (tayarMatch) {
+    const rawNum = tayarMatch[1] ? Number(tayarMatch[1]) : NaN;
+    if (!Number.isFinite(rawNum) || rawNum < 10) {
+      return await sock.sendMessage(
+        jid,
+        { text: "أقل عدد 10 وأعلى عدد 300، مثال: .طير 100" },
+        { quoted: m }
+      ), done(jid, ".طير");
+    }
+    const count = Math.min(300, rawNum);
+    const body = [
+      "𝒁𝑨𝑰𝑵𝑶      AL MGAL   😋",
+      "هتطير بسببي يحب",
+      "عمك حضر لازم تخاف ",
+      "Al magal ",
+      "ولا يشغلني ",
+      "جهز نفسك للطيران يحب 😪",
+      "اشراف ZAINO ALMAGAL ",
+      "جود باي يا نرم 😪",
+      "11111111111111111111111111111111111122222222222222222222222222233333333333333333333333333344444444444444444444444445555555555555555555555555",
+      "هيحح  متعيطش 😪",
+      "باي"
+    ].join("\n");
+
+    const items = Array.from({ length: count }, (_, i) => ({
+      content: { text: `[${i + 1}]\n${body}` },
+      quoted: i === 0 ? m : null
+    }));
+    await sendBurst(sock, jid, items, 4, 60);
+    return done(jid, ".طير");
+  }
+
+  // .رخامهه (100 رسالة مرقمة) - سريع - لازم ييجي قبل .رخامه
   const rakhama100Match = raw.match(/^\.رخامهه(?:\s+(\d+))?$/i);
   if (rakhama100Match) {
     const requested = Number(rakhama100Match[1] || 100);
@@ -431,20 +483,15 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       "كان معكم زينو للرخامه وفي رعايه الله ✨️\n" +
       "انا المجـــال 😪";
 
-    for (let i = 0; i < count; i++) {
-      await sock.sendMessage(
-        jid,
-        { text: line },
-        i === 0 ? { quoted: m } : undefined
-      ).catch(() => {});
-      if (i < count - 1) {
-        await new Promise((r) => setTimeout(r, 400));
-      }
-    }
+    const items = Array.from({ length: count }, (_, i) => ({
+      content: { text: `[${i + 1}]\n${line}` },
+      quoted: i === 0 ? m : null
+    }));
+    await sendBurst(sock, jid, items, 4, 50);
     return done(jid, ".رخامهه");
   }
 
-  // .رخامه (20 رسالة)
+  // .رخامه (20 رسالة مرقمة) - سريع
   const rakhamaMatch = raw.match(/^\.رخام[ةه](?:\s+(\d+))?$/i);
   if (rakhamaMatch) {
     const requested = Number(rakhamaMatch[1] || 20);
@@ -453,20 +500,17 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     const mentionJid = jidStr(ctxInfo.mentionedJid?.[0]) || null;
     const line = "رخامه درجه اوييي ععععع";
 
-    for (let i = 0; i < count; i++) {
+    const items = Array.from({ length: count }, (_, i) => {
       const prefix = i === 0 && mentionJid ? `@${jidUser(mentionJid)} ` : "";
-      await sock.sendMessage(
-        jid,
-        {
-          text: prefix + line,
+      return {
+        content: {
+          text: `[${i + 1}] ${prefix}${line}`,
           mentions: i === 0 && mentionJid ? [mentionJid] : []
         },
-        i === 0 ? { quoted: m } : undefined
-      ).catch(() => {});
-      if (i < count - 1) {
-        await new Promise((r) => setTimeout(r, 250));
-      }
-    }
+        quoted: i === 0 ? m : null
+      };
+    });
+    await sendBurst(sock, jid, items, 5, 30);
     return done(jid, ".رخامه");
   }
 
@@ -481,8 +525,9 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       "• .شات افتح / .شات اقفل — تحكم في الشات من server.js",
       "",
       "😂 *الرخامة والترفيه:*",
-      "• .رخامه [عدد] — 20 رسالة رخامة افتراضيًا",
-      "• .رخامهه [عدد] — 100 رسالة ZAINO EL MAGAL",
+      "• .طير <10-300> — رسائل طيران مرقمة [1]..[N]",
+      "• .رخامه [عدد] — 20 رسالة رخامة مرقمة افتراضيًا",
+      "• .رخامهه [عدد] — 100 رسالة ZAINO EL MAGAL مرقمة",
       "• .رشق / .رشقق / .نكته / .رعب / .فضيحه / .تحقيق / xo",
       "",
       "⚙️ *الجروبات والميديا:*",
