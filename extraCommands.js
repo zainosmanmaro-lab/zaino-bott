@@ -303,6 +303,7 @@ const forbiddenGames = new Map();
 const movieGames = new Map();
 const duels = new Map();
 const mediaBufferCache = new Map();
+const mediaIdCache = new Map();
 
 const FORBIDDEN_LETTERS = ["ا", "م", "ر", "س", "ل", "ن"];
 
@@ -398,23 +399,36 @@ function isDuplicateMessage(m, jid) {
   return false;
 }
 
-function cacheMediaBuffer(filePath, buf) {
-  if (!filePath || !buf?.length) return;
-  if (mediaBufferCache.size > 160) {
-    const oldest = mediaBufferCache.keys().next().value;
-    mediaBufferCache.delete(oldest);
+function cacheMediaBuffer(filePath, buf, msgId = "") {
+  if (!buf?.length) return;
+  if (filePath) {
+    if (mediaBufferCache.size > 240) {
+      const oldest = mediaBufferCache.keys().next().value;
+      mediaBufferCache.delete(oldest);
+    }
+    mediaBufferCache.set(filePath, buf);
   }
-  mediaBufferCache.set(filePath, buf);
+  if (msgId) {
+    if (mediaIdCache.size > 240) {
+      const oldestId = mediaIdCache.keys().next().value;
+      mediaIdCache.delete(oldestId);
+    }
+    mediaIdCache.set(msgId, buf);
+  }
 }
 
-function readCachedMediaBuffer(filePath) {
-  if (!filePath) return null;
-  if (mediaBufferCache.has(filePath)) {
+function readCachedMediaBuffer(itemOrPath) {
+  const filePath = typeof itemOrPath === "string" ? itemOrPath : itemOrPath?.filePath;
+  const msgId = typeof itemOrPath === "object" ? itemOrPath?.id : "";
+  if (msgId && mediaIdCache.has(msgId)) {
+    return mediaIdCache.get(msgId);
+  }
+  if (filePath && mediaBufferCache.has(filePath)) {
     return mediaBufferCache.get(filePath);
   }
-  if (fs.existsSync(filePath)) {
+  if (filePath && fs.existsSync(filePath)) {
     const buf = fs.readFileSync(filePath);
-    cacheMediaBuffer(filePath, buf);
+    cacheMediaBuffer(filePath, buf, msgId);
     return buf;
   }
   return null;
@@ -768,10 +782,11 @@ function saveData(data) {
     saveTimer = null;
     try {
       const tmp = `${DATA_PATH}.${process.pid}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify(memData));
-      fs.renameSync(tmp, DATA_PATH);
+      fs.writeFile(tmp, JSON.stringify(memData), () => {
+        fs.rename(tmp, DATA_PATH, () => {});
+      });
     } catch {}
-  }, 400);
+  }, 120);
 }
 
 function norm(s = "") {
@@ -1112,13 +1127,13 @@ async function runFfmpegTemp(args, inputBuf, inputExt, outputExt) {
   const stamp = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   const inPath = path.join(CACHE_DIR, `in_${stamp}.${inputExt}`);
   const outPath = path.join(CACHE_DIR, `out_${stamp}.${outputExt}`);
-  fs.writeFileSync(inPath, inputBuf);
+  await fs.promises.writeFile(inPath, inputBuf);
   try {
     await execFileAsync("ffmpeg", ["-y", "-i", inPath, ...args, outPath], { timeout: 45000 });
-    return fs.readFileSync(outPath);
+    return await fs.promises.readFile(outPath);
   } finally {
-    try { fs.unlinkSync(inPath); } catch {}
-    try { fs.unlinkSync(outPath); } catch {}
+    fs.promises.unlink(inPath).catch(() => {});
+    fs.promises.unlink(outPath).catch(() => {});
   }
 }
 
@@ -1271,6 +1286,7 @@ export async function recordIncomingMessage(sock, m) {
     const text = extractText(m);
     const data = loadData();
     let changed = false;
+    const msgId = m.key.id || `${Date.now()}`;
 
     if (m.key.id && text) {
       const list = data.messages[jid] || [];
@@ -1284,11 +1300,11 @@ export async function recordIncomingMessage(sock, m) {
       const buf = await downloadMediaBuffer(msg.imageMessage, "image");
       if (buf.length) {
         ensureDirs();
-        const fp = path.join(CACHE_DIR, `${m.key.id || Date.now()}.jpg`);
-        fs.writeFileSync(fp, buf);
-        cacheMediaBuffer(fp, buf);
+        const fp = path.join(CACHE_DIR, `${msgId}.jpg`);
+        cacheMediaBuffer(fp, buf, msgId);
+        fs.promises.writeFile(fp, buf).catch(() => {});
         const list = data.images[jid] || [];
-        list.unshift({ id: m.key.id || `${Date.now()}`, sender, filePath: fp, ts: Date.now() });
+        list.unshift({ id: msgId, sender, filePath: fp, ts: Date.now() });
         data.images[jid] = list.slice(0, 80);
         changed = true;
       }
@@ -1298,12 +1314,12 @@ export async function recordIncomingMessage(sock, m) {
       const buf = await downloadMediaBuffer(msg.videoMessage, "video");
       if (buf.length) {
         ensureDirs();
-        const fp = path.join(CACHE_DIR, `${m.key.id || Date.now()}.mp4`);
-        fs.writeFileSync(fp, buf);
-        cacheMediaBuffer(fp, buf);
+        const fp = path.join(CACHE_DIR, `${msgId}.mp4`);
+        cacheMediaBuffer(fp, buf, msgId);
+        fs.promises.writeFile(fp, buf).catch(() => {});
         const list = data.videos[jid] || [];
         list.unshift({
-          id: m.key.id || `${Date.now()}`,
+          id: msgId,
           sender,
           filePath: fp,
           seconds: Number(msg.videoMessage.seconds || 0),
@@ -1430,13 +1446,16 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   }
 
   attachChatDeleteWatchers(sock);
-  recordIncomingMessage(sock, m).catch(() => {});
+  const raw = norm(txt);
+  const cmd = raw.toLowerCase();
+  const isRecoverCmd = cmd.startsWith(".استرجاع") || cmd === "استرجاع" || cmd === "استرجاع الرسائل" || cmd === ".عرض" || cmd === "عرض" || cmd === ".عرضض" || cmd === "عرضض";
+  if (!isRecoverCmd) {
+    recordIncomingMessage(sock, m).catch(() => {});
+  }
   if (cleanPhone) {
     activeSessions.add(cleanPhone);
   }
 
-  const raw = norm(txt);
-  const cmd = raw.toLowerCase();
   const isGroup = jid.endsWith("@g.us");
   const sender = jidStr(m?.key?.participant) || jid;
   const installerOwner = isInstallerOwner(m, sender, cleanPhone);
@@ -1900,26 +1919,58 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
 
   if (cmd === ".شيل" || cmd.startsWith(".شيل ") || cmd === "شيل" || cmd.startsWith("شيل ")) {
     if (!quoted.video) {
-      await sendLuxMessage(sock, jid, { text: "🧽 اعمل ريبلاي على فيديو واكتب .شيل (أو .شيل auto / tr / tl / br / bl)" }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "🧽 اعمل ريبلاي على فيديو واكتب .شيل (أو .شيل auto / tr / tl / br / bl / ml / mr)" }, { quoted: m });
       return done(jid, ".شيل");
     }
     try {
       const posArg = raw.replace(/^\.?شيل\s*/i, "").trim().toLowerCase() || "auto";
       const presets = {
-        tl: ["x=iw*0.02:y=ih*0.03:w=iw*0.28:h=ih*0.12"],
-        tr: ["x=iw*0.70:y=ih*0.03:w=iw*0.28:h=ih*0.12"],
-        bl: ["x=iw*0.02:y=ih*0.84:w=iw*0.30:h=ih*0.13"],
-        br: ["x=iw*0.68:y=ih*0.84:w=iw*0.32:h=ih*0.13"],
-        ml: ["x=iw*0.01:y=ih*0.36:w=iw*0.30:h=ih*0.14"],
-        mr: ["x=iw*0.69:y=ih*0.36:w=iw*0.30:h=ih*0.14"]
+        tl: [{ x: 0.02, y: 0.03, w: 0.28, h: 0.12 }],
+        tr: [{ x: 0.70, y: 0.03, w: 0.28, h: 0.12 }],
+        bl: [{ x: 0.02, y: 0.84, w: 0.30, h: 0.13 }],
+        br: [{ x: 0.68, y: 0.84, w: 0.32, h: 0.13 }],
+        ml: [{ x: 0.01, y: 0.36, w: 0.30, h: 0.14 }],
+        mr: [{ x: 0.69, y: 0.36, w: 0.30, h: 0.14 }]
       };
       const boxes = posArg === "auto"
         ? [...presets.ml, ...presets.br, ...presets.tr]
         : (presets[posArg] || presets.br);
-      const vfFilters = boxes.map((b) => `delogo=${b}:show=0`).join(",");
 
       await sendLuxMessage(sock, jid, { text: execBanner(".شيل", `إزالة العلامة المائية (${posArg})`) }, { quoted: m });
       const buf = await downloadMediaBuffer(quoted.video, "video");
+
+      let vidW = Number(quoted.video.width) || 576;
+      let vidH = Number(quoted.video.height) || 1024;
+      try {
+        ensureDirs();
+        const probeIn = path.join(CACHE_DIR, `probe_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.mp4`);
+        await fs.promises.writeFile(probeIn, buf);
+        try {
+          const { stdout } = await execFileAsync(
+            "ffprobe",
+            ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0:s=x", probeIn],
+            { timeout: 15000 }
+          );
+          const [pw, ph] = String(stdout).trim().split("x").map(Number);
+          if (pw > 0 && ph > 0) {
+            vidW = pw;
+            vidH = ph;
+          }
+        } finally {
+          fs.promises.unlink(probeIn).catch(() => {});
+        }
+      } catch {}
+
+      const vfFilters = boxes
+        .map((b) => {
+          const x = Math.max(1, Math.min(vidW - 2, Math.round(vidW * b.x)));
+          const y = Math.max(1, Math.min(vidH - 2, Math.round(vidH * b.y)));
+          const w = Math.max(1, Math.min(vidW - x - 1, Math.round(vidW * b.w)));
+          const h = Math.max(1, Math.min(vidH - y - 1, Math.round(vidH * b.h)));
+          return `delogo=x=${x}:y=${y}:w=${w}:h=${h}:show=0`;
+        })
+        .join(",");
+
       const cleaned = await runFfmpegTemp(
         [
           "-vf", vfFilters,
@@ -1932,7 +1983,9 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       );
       await sock.sendMessage(jid, { video: cleaned, caption: decorateLuxuryText("🧽 تم") }, { quoted: m });
     } catch (err) {
-      await sendLuxMessage(sock, jid, { text: `⚠️ فشل إزالة العلامة المائية: ${err?.message || "ffmpeg"}` }, { quoted: m });
+      const rawErr = String(err?.stderr || err?.message || "ffmpeg");
+      const shortErr = rawErr.split("\n").filter(Boolean).slice(-2).join(" | ").slice(-260);
+      await sendLuxMessage(sock, jid, { text: `⚠️ فشل إزالة العلامة المائية:\n${shortErr}` }, { quoted: m });
     }
     return done(jid, ".شيل");
   }
@@ -2035,12 +2088,12 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       ...list
     ].filter(Boolean);
 
-    const chosen = candidates.find((x) => readCachedMediaBuffer(x.filePath));
+    const chosen = candidates.find((x) => readCachedMediaBuffer(x));
     if (!chosen) {
       await sendLuxMessage(sock, jid, { text: "🎥 مفيش فيديو محفوظ في الكاش." }, { quoted: m });
       return done(jid, ".استرجاع فيديو");
     }
-    const vidBuf = readCachedMediaBuffer(chosen.filePath);
+    const vidBuf = readCachedMediaBuffer(chosen);
     await sock.sendMessage(
       jid,
       {
@@ -2059,12 +2112,12 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       return done(jid, ".استرجاع_صوره");
     }
     const imgs = data.images[jid] || [];
-    const chosen = (quoted.stanzaId ? imgs.find((x) => x.id === quoted.stanzaId) : null) || imgs.find((x) => readCachedMediaBuffer(x.filePath));
+    const chosen = (quoted.stanzaId ? imgs.find((x) => x.id === quoted.stanzaId) : null) || imgs.find((x) => readCachedMediaBuffer(x));
     if (!chosen) {
       await sendLuxMessage(sock, jid, { text: "🖼️ مفيش صور في الكاش لهذا الشات." }, { quoted: m });
       return done(jid, ".استرجاع_صوره");
     }
-    const imgBuf = readCachedMediaBuffer(chosen.filePath);
+    const imgBuf = readCachedMediaBuffer(chosen);
     await sock.sendMessage(jid, { image: imgBuf, caption: decorateLuxuryText("🖼️ تم استرجاع آخر صورة ⚡") }, { quoted: m });
     return done(jid, ".استرجاع_صوره");
   }
@@ -2788,8 +2841,8 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
 
   if ([".عرض", "عرض"].includes(cmd)) {
     const imgs = data.images[jid] || [];
-    const chosen = (quoted.stanzaId ? imgs.find((x) => x.id === quoted.stanzaId) : null) || imgs.find((x) => readCachedMediaBuffer(x.filePath));
-    const imgBuf = readCachedMediaBuffer(chosen?.filePath);
+    const chosen = (quoted.stanzaId ? imgs.find((x) => x.id === quoted.stanzaId) : null) || imgs.find((x) => readCachedMediaBuffer(x));
+    const imgBuf = readCachedMediaBuffer(chosen);
     if (imgBuf) {
       await sock.sendMessage(jid, { image: imgBuf, caption: decorateLuxuryText("👁️") }, { quoted: m });
     } else {
@@ -2802,15 +2855,15 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     const imgs = data.images[jid] || [];
     const vids = data.videos[jid] || [];
     const msgs = (data.messages[jid] || []).filter((x) => x.id !== m.key.id).slice(0, 3);
-    const chosenImg = (quoted.stanzaId ? imgs.find((x) => x.id === quoted.stanzaId) : null) || imgs.find((x) => readCachedMediaBuffer(x.filePath));
-    const chosenVid = (quoted.stanzaId ? vids.find((x) => x.id === quoted.stanzaId) : null) || vids.find((x) => readCachedMediaBuffer(x.filePath));
+    const chosenImg = (quoted.stanzaId ? imgs.find((x) => x.id === quoted.stanzaId) : null) || imgs.find((x) => readCachedMediaBuffer(x));
+    const chosenVid = (quoted.stanzaId ? vids.find((x) => x.id === quoted.stanzaId) : null) || vids.find((x) => readCachedMediaBuffer(x));
 
     const tasks = [];
-    const imgBuf = readCachedMediaBuffer(chosenImg?.filePath);
+    const imgBuf = readCachedMediaBuffer(chosenImg);
     if (imgBuf) {
       tasks.push(sock.sendMessage(jid, { image: imgBuf, caption: decorateLuxuryText("🚀 عرض قوي — صورة") }, { quoted: m }));
     }
-    const vidBuf = readCachedMediaBuffer(chosenVid?.filePath);
+    const vidBuf = readCachedMediaBuffer(chosenVid);
     if (vidBuf) {
       tasks.push(sock.sendMessage(jid, { video: vidBuf, mimetype: "video/mp4", caption: decorateLuxuryText("🚀 عرض قوي — فيديو") }, { quoted: m }));
     }
