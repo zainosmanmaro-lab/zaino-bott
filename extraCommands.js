@@ -1927,9 +1927,10 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
           text: [
             "🧽 *استخدام أمر .شيل المطوّر:*",
             "• اعمل ريبلاي على فيديو واكتب:",
-            "  .شيل أو .شيل auto (مسح ذكي شامل)",
-            "  .شيل tl / tr / bl / br / ml / mr",
-            "  .شيل crop (قص الحواف العلوية والسفلية للعلامات العنيدة)"
+            "  .شيل أو .شيل auto (مسح شامل يشمل منتصف الشمال)",
+            "  .شيل ml / tl / tr / bl / br / mr",
+            "  .شيل cover (تمويه قوي على مكان العلامة لإخفاء النص)",
+            "  .شيل crop (قص الحواف)"
           ].join("\n")
         },
         { quoted: m }
@@ -1938,16 +1939,20 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     }
     try {
       const posArg = raw.replace(/^\.?شيل\s*/i, "").trim().toLowerCase() || "auto";
+      // معايرة دقيقة بناءً على لقطات الشاشة (TikTok @borz_vide في منتصف الشمال)
       const presets = {
         tl: [{ x: 0.015, y: 0.015, w: 0.34, h: 0.14 }],
         tr: [{ x: 0.645, y: 0.015, w: 0.34, h: 0.14 }],
         bl: [{ x: 0.015, y: 0.82, w: 0.36, h: 0.16 }],
         br: [{ x: 0.625, y: 0.82, w: 0.36, h: 0.16 }],
-        ml: [{ x: 0.01, y: 0.33, w: 0.35, h: 0.18 }],
-        mr: [{ x: 0.64, y: 0.33, w: 0.35, h: 0.18 }]
+        ml: [
+          { x: 0.005, y: 0.44, w: 0.30, h: 0.13 },
+          { x: 0.005, y: 0.36, w: 0.32, h: 0.16 }
+        ],
+        mr: [{ x: 0.66, y: 0.42, w: 0.33, h: 0.16 }]
       };
 
-      await sendLuxMessage(sock, jid, { text: execBanner(".شيل", `إزالة قوية للعلامة المائية (${posArg})`) }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: execBanner(".شيل", `إزالة العلامة المائية (${posArg})`) }, { quoted: m });
       const buf = await downloadMediaBuffer(quoted.video, "video");
 
       let vidW = Number(quoted.video.width) || 576;
@@ -1975,13 +1980,18 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       const evenW = Math.max(2, Math.floor(vidW / 2) * 2);
       const evenH = Math.max(2, Math.floor(vidH / 2) * 2);
 
-      const buildChain = (boxes) =>
+      const clampBox = (b) => {
+        const x = Math.max(1, Math.min(evenW - 4, Math.round(evenW * b.x)));
+        const y = Math.max(1, Math.min(evenH - 4, Math.round(evenH * b.y)));
+        const w = Math.max(2, Math.min(evenW - x - 2, Math.round(evenW * b.w)));
+        const h = Math.max(2, Math.min(evenH - y - 2, Math.round(evenH * b.h)));
+        return { x, y, w, h };
+      };
+
+      const buildDelogoChain = (boxes) =>
         boxes
           .map((b) => {
-            const x = Math.max(1, Math.min(evenW - 4, Math.round(evenW * b.x)));
-            const y = Math.max(1, Math.min(evenH - 4, Math.round(evenH * b.y)));
-            const w = Math.max(2, Math.min(evenW - x - 2, Math.round(evenW * b.w)));
-            const h = Math.max(2, Math.min(evenH - y - 2, Math.round(evenH * b.h)));
+            const { x, y, w, h } = clampBox(b);
             return `delogo=x=${x}:y=${y}:w=${w}:h=${h}:show=0`;
           })
           .join(",");
@@ -2000,15 +2010,33 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
           "mp4",
           "mp4"
         );
+      } else if (posArg === "cover" || posArg === "blur") {
+        const box = clampBox({ x: 0.005, y: 0.45, w: 0.28, h: 0.11 });
+        const vf = [
+          `scale=${evenW}:${evenH}`,
+          `split[base][tmp]`,
+          `[tmp]crop=${box.w}:${box.h}:${box.x}:${box.y},boxblur=18:4[blur]`,
+          `[base][blur]overlay=${box.x}:${box.y}`
+        ].join(";");
+        cleaned = await runFfmpegTemp(
+          [
+            "-filter_complex", vf,
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+            "-c:a", "copy"
+          ],
+          buf,
+          "mp4",
+          "mp4"
+        );
       } else {
         const boxes = posArg === "auto"
-          ? [...presets.tl, ...presets.tr, ...presets.bl, ...presets.br, ...presets.ml, ...presets.mr]
-          : (presets[posArg] || presets.br);
+          ? [...presets.ml, ...presets.tl, ...presets.tr, ...presets.bl, ...presets.br, ...presets.mr]
+          : (presets[posArg] || presets.ml);
 
         try {
           cleaned = await runFfmpegTemp(
             [
-              "-vf", `scale=${evenW}:${evenH},${buildChain(boxes)}`,
+              "-vf", `scale=${evenW}:${evenH},${buildDelogoChain(boxes)}`,
               "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
               "-c:a", "copy"
             ],
@@ -2017,10 +2045,16 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
             "mp4"
           );
         } catch {
-          const fb = posArg === "auto" ? [...presets.tr, ...presets.bl, ...presets.br] : presets.br;
+          const box = clampBox({ x: 0.005, y: 0.45, w: 0.28, h: 0.11 });
+          const vf = [
+            `scale=${evenW}:${evenH}`,
+            `split[base][tmp]`,
+            `[tmp]crop=${box.w}:${box.h}:${box.x}:${box.y},boxblur=18:4[blur]`,
+            `[base][blur]overlay=${box.x}:${box.y}`
+          ].join(";");
           cleaned = await runFfmpegTemp(
             [
-              "-vf", `scale=${evenW}:${evenH},${buildChain(fb)}`,
+              "-filter_complex", vf,
               "-c:v", "libx264", "-preset", "ultrafast", "-crf", "24", "-pix_fmt", "yuv420p",
               "-c:a", "copy"
             ],
