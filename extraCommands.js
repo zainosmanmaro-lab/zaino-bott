@@ -18,8 +18,11 @@ const AUDIO_LAUGH = path.join(__dirname, "laugh.ogg");
 const CRASH_PAYLOAD_PATH = path.join(__dirname, "crash_payload.txt");
 const KARTESH_DIR = path.join(__dirname, "تي");
 const KARTESH_PAYLOAD_PATH = path.join(__dirname, "kartesh_payload.txt");
+const CHANNEL_URL = "https://whatsapp.com/channel/0029VbEWC3v3bbV7m3HWq42R";
+
 const MAX_MSG_CACHE = 400;
 const MAX_VIDEO_DURATION_SEC = 120;
+const MSG_DEDUP_TTL_MS = 30_000;
 
 const MIN_QUEUE_COUNT = 10;
 const MAX_QUEUE_COUNT = 5000;
@@ -128,9 +131,27 @@ const KNOWN_COMMANDS = [
   ".اظهار_رقم", ".نسبه_غباء", ".نسبه_ذكاء", ".نسبه_هبد", ".فزوره",
   ".لغز", ".دعاء", ".اذكار", ".حقيقه", ".صراحه", ".تحدي", ".مقارنه",
   ".مزاج", ".طاقه", ".بطاريه", ".شحن", ".سؤال_عشوائي", ".مين_حبيبي",
-  ".مراتي", ".طلقي", ".نور_عيوني", ".زين_بيحب_رينو", ".بحبك_اوي_يرنودتي",
-  ".بحبك", ".مش_بحبك", ".زهقان", ".مجال", ".زينو", ".عمك", ".استفسار", ".بوت"
+  ".مراتي", ".طلقي", ".ممنوع", ".فيلم", ".مين_قالها", ".مافيا", ".تصويت",
+  ".غاره", ".مبارزه", ".مبارزة", ".قبول", ".رفض", ".ضرب", ".مراوغه",
+  ".روليت_روسي", ".رهان_نرد", ".نور_عيوني", ".زين_بيحب_رينو",
+  ".بحبك_اوي_يرنودتي", ".بحبك", ".مش_بحبك", ".زهقان", ".مجال",
+  ".زينو", ".عمك", ".استفسار", ".بوت"
 ];
+
+const processedMsgIds = new Map();
+
+function isDuplicateMessage(m, jid) {
+  const id = m?.key?.id;
+  if (!id) return false;
+  const key = `${jidStr(jid)}:${id}`;
+  const now = Date.now();
+  for (const [k, exp] of processedMsgIds.entries()) {
+    if (exp <= now) processedMsgIds.delete(k);
+  }
+  if (processedMsgIds.has(key)) return true;
+  processedMsgIds.set(key, now + MSG_DEDUP_TTL_MS);
+  return false;
+}
 
 let cachedCrashPayload = null;
 let cachedCrashMtime = 0;
@@ -338,6 +359,26 @@ function isProtectedDeveloper(v, cleanPhone = "", meta = null) {
 
   const botNorm = normalizePhoneEG(cleanPhone);
   return Boolean(botNorm && phones.has(botNorm));
+}
+
+async function guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, actionLabel = "guard") {
+  const meta = isGroup ? await sock.groupMetadata(jid).catch(() => null) : null;
+  const candidates = [
+    jid,
+    quoted?.participant,
+    ...(quoted?.mentionedJid || []),
+    m?.key?.remoteJid,
+    m?.key?.participant
+  ].filter(Boolean);
+
+  if (!candidates.some((c) => isProtectedDeveloper(c, cleanPhone, meta))) return false;
+  await sock.sendMessage(
+    jid,
+    { text: "أرقام وشاتات المطورين خط أحمر 🛡️ مفيش طرد أو كتم أو خفض أو كراش عليهم." },
+    { quoted: m }
+  );
+  done(jid, `dev_guard_${actionLabel}`);
+  return true;
 }
 
 function isSelfUser(m, v, cleanPhone = "") {
@@ -943,11 +984,39 @@ async function runFfmpegTemp(args, inputBuf, inputExt, outputExt) {
   }
 }
 
+async function downloadWithYtDlp(url, audioOnly = false) {
+  ensureDirs();
+  const stamp = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const outTemplate = path.join(CACHE_DIR, `dl_${stamp}.%(ext)s`);
+  const args = audioOnly
+    ? ["-x", "--audio-format", "mp3", "--no-playlist", "-o", outTemplate, url]
+    : ["-f", "mp4[height<=720]/best[ext=mp4]/best", "--no-playlist", "-o", outTemplate, url];
+
+  await execFileAsync("yt-dlp", args, { timeout: 120000 });
+  const prefix = `dl_${stamp}.`;
+  const file = fs.readdirSync(CACHE_DIR).find((f) => f.startsWith(prefix) && !f.endsWith(".part"));
+  if (!file) throw new Error("NO_OUTPUT_FILE");
+  return path.join(CACHE_DIR, file);
+}
+
 const botSpamCount = new Map();
 const inquiryWaiting = new Map();
 const marriageMap = new Map();
 const xoGames = new Map();
 const activeSessions = new Set();
+
+const mafiaGames = new Map();
+const forbiddenGames = new Map();
+const movieGames = new Map();
+const duels = new Map();
+
+const FORBIDDEN_LETTERS = ["ا", "م", "ر", "س", "ل", "ن"];
+const MOVIE_BANK = [
+  { clue: "أنا مش خايف منك.. أنا خايف عليك", answer: "الناظر" },
+  { clue: "إحنا بتوع الأتوبيس", answer: "الحريف" },
+  { clue: "اللي اختشوا ماتوا", answer: "إسكندرية ليه" },
+  { clue: "جزيرة ديناصورات وعالم مفقود بره الزمن", answer: "العالم المفقود" }
+];
 
 const JOKES = [
   "مرة واحد بخيل اشترى قلم رصاص عشان يكتب بيه ويمسحه ويكتبه تاني.",
@@ -978,6 +1047,8 @@ function done(jid, cmd) { console.log("EXTRA_CMD_OK:", jid, cmd); return true; }
 
 function buildAllCommandsMenu() {
   return [
+    "𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋",
+    "",
     "📜 *قائمة الأوامر الـ 88 (ZAINO BOT)* 🩸",
     "━━━━━━━━━━━━━━━━━━━━",
     "",
@@ -1056,7 +1127,7 @@ function buildAllCommandsMenu() {
     "62. 🛡️ .درع",
     "63. 🕵️ .سرقه",
     "",
-    "🎮 *الألعاب والتسلية:*",
+    "🎮 *الألعاب والتسلية (جماعي + 1 ضد 1):*",
     "64. ❌⭕ xo + 1-9",
     "65. 🎯 .نرد",
     "66. 🪙 .عمله",
@@ -1082,10 +1153,18 @@ function buildAllCommandsMenu() {
     "86. 🧩 .فزوره / .لغز",
     "87. 🤲 .دعاء / .اذكار",
     "88. ⚖️ .مقارنه / .مزاج / .طاقه / .بطاريه / .شحن / .سؤال_عشوائي / .مين_حبيبي / .مراتي / .طلقي",
+    "89. 🚫 .ممنوع",
+    "90. 🎬 .فيلم / .مين_قالها",
+    "91. 🕵️‍♂️ .مافيا / .تصويت 1-4",
+    "92. ⚔️ .غاره @شخص",
+    "93. 🥊 .مبارزه @شخص [رهان] / .قبول / .رفض / .ضرب / .مراوغه",
+    "94. 🔫 .روليت_روسي @شخص",
+    "95. 🎲 .رهان_نرد @شخص [نقط]",
     "",
     "💬 *الردود السريعة:*",
     "• .نور_عيوني | .زين_بيحب_رينو | .بحبك_اوي_يرنودتي | .بحبك | .مش_بحبك | .زهقان | .مجال | .زينو | .عمك | .استفسار | .بوت",
-    "━━━━━━━━━━━━━━━━━━━━"
+    "━━━━━━━━━━━━━━━━━━━━",
+    CHANNEL_URL
   ].join("\n");
 }
 
@@ -1117,27 +1196,29 @@ function buildUnifiedCommandsMenu() {
     "",
     "3️⃣ *الميديا والاسترجاع (للمطورين):*",
     "18. `.ستيكر` — ريبلاي صورة/فيديو → ملصق",
-    "19. `.ستيكر صوتي` — ريبلاي فيديو → صوت",
+    "19. `.ستيكر صوتي` — ريبلاي فيديو → صوت + ملصق",
     "20. `.ازاله خلفيه` — إزالة خلفية صورة",
     "21. `.ايديت` — إيديت قوي للفيديو",
-    "22. `.mp3 <لينك>` — تحميل صوت",
-    "23. `.شيل` — إزالة علامة مائية من فيديو 😋",
-    "24. `.سحب_صوره` / `.عرض` — سحب وعرض صورة",
-    "25. `.استرجاع_رسائل` — استرجاع رسائل",
-    "26. `.استرجاع_صوره` — *(مطورين فقط)* استرجاع صورة",
-    "27. `.استرجاع فيديو` — *(مطورين فقط، أقل من دقيقتين)* استرجاع فيديو 😋",
+    "22. `.mp3 <لينك>` — تحميل صوت (yt-dlp)",
+    "23. `.رابط <لينك>` — تحميل فيديو (yt-dlp)",
+    "24. `.شيل` — إزالة علامة مائية من فيديو 😋",
+    "25. `.سحب_صوره` / `.عرض` — سحب وعرض صورة",
+    "26. `.استرجاع_رسائل` — استرجاع رسائل",
+    "27. `.استرجاع_صوره` — *(مطورين فقط)* استرجاع صورة",
+    "28. `.استرجاع فيديو` — *(مطورين فقط، أقل من دقيقتين)* استرجاع فيديو 😋",
     "",
     "4️⃣ *الذكاء والأدوات والتذكيرات:*",
-    "28. `.ai <سؤال>` — ذكاء اصطناعي",
-    "29. `.بحث <موضوع>` — بحث على الإنترنت",
-    "30. `.زكرني <وقت/الساعة> <رسالة>` — تذكير مجدول",
-    "31. `.ترجمه <نص>` — ترجمة سريعة",
-    "32. `.عكس` / `.اختار` / `.وقت` / `.تاريخ` / `ping` / `.جلسات`",
+    "29. `.ai <سؤال>` — ذكاء اصطناعي",
+    "30. `.بحث <موضوع>` — بحث على الإنترنت",
+    "31. `.زكرني <وقت/الساعة> <رسالة>` — تذكير مجدول",
+    "32. `.ترجمه <نص>` — ترجمة سريعة",
+    "33. `.عكس` / `.اختار` / `.وقت` / `.تاريخ` / `ping` / `.جلسات`",
     "",
     "5️⃣ *النقاط والألعاب والتسلية:*",
-    "33. `xo` + `1-9` — لعبة XO",
-    "34. `.بروفايلي` / `.توب` / `.تحويل` / `.بنك` / `.مكافاه` / `.درع` / `.سرقه`",
-    "35. `.نكته` / `.انصحني` / `.ديني` / `.رعب` / `.فضيحه` / `.تحقيق` / `.نسب`",
+    "34. `xo` + `1-9` — لعبة XO",
+    "35. `.بروفايلي` / `.توب` / `.تحويل` / `.بنك` / `.مكافاه` / `.درع` / `.سرقه`",
+    "36. `.نكته` / `.انصحني` / `.ديني` / `.رعب` / `.فضيحه` / `.تحقيق` / `.نسب`",
+    "37. `.ممنوع` / `.فيلم` / `.مافيا` / `.غاره` / `.مبارزه` / `.روليت_روسي` / `.رهان_نرد`",
     "━━━━━━━━━━━━━━━━━━━━"
   ].join("\n");
 }
@@ -1145,6 +1226,7 @@ function buildUnifiedCommandsMenu() {
 export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhone }) {
   const jid = jidStr(rawJid) || jidStr(m?.key?.remoteJid);
   if (!jid) return false;
+  if (isDuplicateMessage(m, jid)) return true;
 
   attachChatDeleteWatchers(sock);
   recordIncomingMessage(sock, m).catch(() => {});
@@ -1160,12 +1242,14 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   const target = quotedTarget || sender;
   const data = loadData();
   const mutedSet = new Set(data.muted || []);
+  const senderMeta = isGroup ? await sock.groupMetadata(jid).catch(() => null) : null;
+  const senderIsDev = isProtectedDeveloper(sender, cleanPhone, senderMeta);
 
   if (
     isGroup &&
     mutedSet.has(`${jid}:${sender}`) &&
     !m.key.fromMe &&
-    !isProtectedDeveloper(sender, cleanPhone) &&
+    !senderIsDev &&
     !isSelfUser(m, sender, cleanPhone)
   ) {
     sock.sendMessage(jid, { delete: m.key }).catch(() => {});
@@ -1230,6 +1314,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   // .كراش تدمير <10-5000> — عد 5 ثواني + صاروخ
   const crashDestroyMatch = raw.match(/^\.كراش\s+تدمير(?:\s+(\d+))?$/i);
   if (crashDestroyMatch) {
+    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "crash_destroy")) return true;
     const rawNum = crashDestroyMatch[1] ? Number(crashDestroyMatch[1]) : NaN;
     if (!Number.isFinite(rawNum) || rawNum < MIN_QUEUE_COUNT) {
       return await sock.sendMessage(jid, { text: `أقل عدد 10 وأعلى عدد ${MAX_QUEUE_COUNT}، مثال: .كراش تدمير 20` }, { quoted: m }), done(jid, ".كراش تدمير");
@@ -1254,6 +1339,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   // .كرتش / .كراتش <1-30> — مكدس تقيل بدون مسافات من مجلد تي
   const karteshMatch = raw.match(/^\.كر[ا]?تش(?:\s+(\d+))?$/i);
   if (karteshMatch) {
+    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "kartesh")) return true;
     const rawNum = karteshMatch[1] ? Number(karteshMatch[1]) : 10;
     if (!Number.isFinite(rawNum) || rawNum < MIN_KARTESH_COUNT) {
       return await sock.sendMessage(jid, { text: `أقل عدد ${MIN_KARTESH_COUNT} وأعلى عدد ${MAX_KARTESH_COUNT}، مثال: .كرتش 15` }, { quoted: m }), done(jid, ".كرتش");
@@ -1278,6 +1364,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   // .كراش <10-5000> — عد 5 ثواني + صاروخ
   const crashMatch = raw.match(/^\.كراش(?:\s+(\d+))?$/i);
   if (crashMatch) {
+    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "crash")) return true;
     const rawNum = crashMatch[1] ? Number(crashMatch[1]) : NaN;
     if (!Number.isFinite(rawNum) || rawNum < MIN_QUEUE_COUNT) {
       return await sock.sendMessage(jid, { text: `أقل عدد 10 وأعلى عدد ${MAX_QUEUE_COUNT}، مثال: .كراش 30` }, { quoted: m }), done(jid, ".كراش");
@@ -1301,6 +1388,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   // .طير <10-5000> — صاروخ
   const tayarMatch = raw.match(/^\.طير(?:\s+(\d+))?$/i);
   if (tayarMatch) {
+    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "tayar")) return true;
     const rawNum = tayarMatch[1] ? Number(tayarMatch[1]) : NaN;
     if (!Number.isFinite(rawNum) || rawNum < MIN_QUEUE_COUNT) {
       return await sock.sendMessage(jid, { text: `أقل عدد 10 وأعلى عدد ${MAX_TAYAR_COUNT}، مثال: .طير 100` }, { quoted: m }), done(jid, ".طير");
@@ -1322,6 +1410,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   // .رخامهه <1-5000>
   const rakhama100Match = raw.match(/^\.رخامهه(?:\s+(\d+))?$/i);
   if (rakhama100Match) {
+    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "rakhama100")) return true;
     const count = Math.max(1, Math.min(MAX_RAKHAMA100_COUNT, Number(rakhama100Match[1] || 100)));
     const line = "ZAINO EL MAGAL\nهتبارد عليك وهطيرك وهتاخد احلي بان سبام 😪\nكان معكم زينو للرخامه وفي رعايه الله ✨️\nانا المجـــال 😪";
     sendRocketQueue(
@@ -1340,6 +1429,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   // .رخامه
   const rakhamaMatch = raw.match(/^\.رخام[ةه](?:\s+(\d+))?$/i);
   if (rakhamaMatch) {
+    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "rakhama")) return true;
     const count = Math.max(1, Math.min(MAX_RAKHAMA100_COUNT, Number(rakhamaMatch[1] || 20)));
     const mentionJid = quoted.mentionedJid[0] || null;
     const line = "رخامه درجه اوييي ععععع";
@@ -1388,8 +1478,14 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     }
     try {
       const buf = await downloadMediaBuffer(quoted.video, "video");
-      const ogg = await runFfmpegTemp(["-vn", "-c:a", "libopus", "-b:a", "64k"], buf, "mp4", "ogg");
-      await sock.sendMessage(jid, { audio: ogg, mimetype: "audio/ogg; codecs=opus", ptt: true }, { quoted: m });
+      const webp = await runFfmpegTemp(["-t", "6", "-vf", "fps=12,scale=512:512:force_original_aspect_ratio=decrease,format=rgba,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000", "-loop", "0", "-an"], buf, "mp4", "webp");
+      const ogg = await runFfmpegTemp(["-t", "10", "-vn", "-c:a", "libopus", "-b:a", "64k"], buf, "mp4", "ogg");
+      try {
+        await sock.sendMessage(jid, { sticker: webp, sound: ogg }, { quoted: m });
+      } catch {
+        await sock.sendMessage(jid, { sticker: webp }, { quoted: m });
+        await sock.sendMessage(jid, { audio: ogg, mimetype: "audio/ogg; codecs=opus", ptt: true }, { quoted: m });
+      }
     } catch {
       await sock.sendMessage(jid, { text: "فشل استخراج الصوت من الفيديو (تأكد من ffmpeg)." }, { quoted: m });
     }
@@ -1438,22 +1534,40 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   // 5. .mp3
   if (cmd.startsWith(".mp3")) {
     const url = raw.replace(/^\.mp3\s*/i, "").trim();
-    if (!url) return await sock.sendMessage(jid, { text: "اكتب: .mp3 <لينك الفيديو>" }, { quoted: m }), done(jid, ".mp3");
+    if (!/^https?:\/\/\S+/i.test(url)) {
+      return await sock.sendMessage(jid, { text: "اكتب: .mp3 <لينك الفيديو>" }, { quoted: m }), done(jid, ".mp3");
+    }
+    let fullPath = null;
     try {
-      ensureDirs();
-      const outTemplate = path.join(CACHE_DIR, `audio_${Date.now()}.%(ext)s`);
-      await execFileAsync("yt-dlp", ["-x", "--audio-format", "mp3", "-o", outTemplate, url], { timeout: 90000 });
-      const dir = path.dirname(outTemplate);
-      const base = path.basename(outTemplate).split(".")[0];
-      const file = fs.readdirSync(dir).find((f) => f.startsWith(base) && f.endsWith(".mp3"));
-      if (!file) throw new Error("NO_FILE");
-      const full = path.join(dir, file);
-      await sock.sendMessage(jid, { audio: fs.readFileSync(full), mimetype: "audio/mpeg", ptt: false }, { quoted: m });
-      try { fs.unlinkSync(full); } catch {}
+      fullPath = await downloadWithYtDlp(url, true);
+      await sock.sendMessage(jid, { audio: fs.readFileSync(fullPath), mimetype: "audio/mpeg", ptt: false }, { quoted: m });
     } catch {
-      await sock.sendMessage(jid, { text: "محتاج تثبيت yt-dlp وffmpeg على السيرفر لتحميل الصوت." }, { quoted: m });
+      await sock.sendMessage(jid, { text: "فشل تحميل الصوت — تأكد من تثبيت yt-dlp وffmpeg في nixpacks.toml." }, { quoted: m });
+    } finally {
+      if (fullPath) try { fs.unlinkSync(fullPath); } catch {}
     }
     return done(jid, ".mp3");
+  }
+
+  // .رابط — تحميل فيديو بـ yt-dlp
+  if (cmd.startsWith(".رابط") || cmd.startsWith("رابط")) {
+    const url = raw.replace(/^\.?رابط\s*/i, "").trim();
+    if (!/^https?:\/\/\S+/i.test(url)) {
+      return await sock.sendMessage(jid, { text: "اكتب: .رابط <لينك الفيديو>" }, { quoted: m }), done(jid, ".رابط");
+    }
+    let fullPath = null;
+    try {
+      fullPath = await downloadWithYtDlp(url, false);
+      if (fs.statSync(fullPath).size > 60 * 1024 * 1024) {
+        return await sock.sendMessage(jid, { text: "حجم الفيديو كبير جدًا (أكبر من 60MB)." }, { quoted: m }), done(jid, ".رابط_too_big");
+      }
+      await sock.sendMessage(jid, { video: fs.readFileSync(fullPath), mimetype: "video/mp4", caption: "تم تحميل الفيديو ✅" }, { quoted: m });
+    } catch {
+      await sock.sendMessage(jid, { text: "فشل تحميل الفيديو — تأكد من تثبيت yt-dlp وffmpeg في nixpacks.toml." }, { quoted: m });
+    } finally {
+      if (fullPath) try { fs.unlinkSync(fullPath); } catch {}
+    }
+    return done(jid, ".رابط");
   }
 
   // 6. .بحث
@@ -1558,6 +1672,137 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     return done(jid, ".ai");
   }
 
+  // الألعاب الجماعية + 1 ضد 1
+  if (cmd === ".ممنوع") {
+    const letter = pick(FORBIDDEN_LETTERS);
+    forbiddenGames.set(jid, { letter, expiresAt: Date.now() + 60_000, strikes: {} });
+    return await sock.sendMessage(jid, { text: `🚫 تحدي الحرف الممنوع (60 ثانية): ممنوع تكتب حرف *(${letter})*!` }, { quoted: m }), done(jid, ".ممنوع");
+  }
+  const fg = forbiddenGames.get(jid);
+  if (fg && !raw.startsWith(".") && !senderIsDev) {
+    if (fg.expiresAt <= Date.now()) forbiddenGames.delete(jid);
+    else if (raw.includes(fg.letter)) {
+      fg.strikes[sender] = (fg.strikes[sender] || 0) + 1;
+      data.points[sender] = Math.max(0, (data.points[sender] || 0) - 2);
+      saveData(data);
+      return await sock.sendMessage(jid, { text: `💥 فاول! @${jidUser(sender)} كتب *(${fg.letter})* (-2 نقط)`, mentions: [sender] }, { quoted: m }), done(jid, "forbidden_strike");
+    }
+  }
+
+  if (cmd === ".فيلم" || cmd === ".مين_قالها") {
+    const item = pick(MOVIE_BANK);
+    movieGames.set(jid, { answer: item.answer, expiresAt: Date.now() + 60_000 });
+    return await sock.sendMessage(jid, { text: `🎬 خمن الاسم خلال 60 ثانية:\n"${item.clue}"` }, { quoted: m }), done(jid, ".فيلم");
+  }
+  const mv = movieGames.get(jid);
+  if (mv && mv.expiresAt > Date.now() && raw.includes(mv.answer)) {
+    movieGames.delete(jid);
+    data.points[sender] = (data.points[sender] || 0) + 6;
+    saveData(data);
+    return await sock.sendMessage(jid, { text: `🔥 صح يا @${jidUser(sender)}! الإجابة *${mv.answer}* (+6 نقط)`, mentions: [sender] }, { quoted: m }), done(jid, "movie_win");
+  }
+
+  if (cmd === ".مافيا" && isGroup) {
+    const meta = senderMeta || (await sock.groupMetadata(jid).catch(() => null));
+    const pool = (meta?.participants || []).map((p) => jidStr(p.id || p)).filter((id) => id && !isProtectedDeveloper(id, cleanPhone, meta) && id !== jidStr(sock.user?.id));
+    if (pool.length < 3) return await sock.sendMessage(jid, { text: "محتاج 3 أعضاء على الأقل." }, { quoted: m }), done(jid, ".مافيا");
+    const suspects = pool.sort(() => Math.random() - 0.5).slice(0, Math.min(4, pool.length));
+    const killer = pick(suspects);
+    mafiaGames.set(jid, { suspects, killer, votes: {}, expiresAt: Date.now() + 60_000 });
+    return await sock.sendMessage(jid, { text: `🕵️‍♂️ *مافيا الجروب* — صوّت بـ \`.تصويت 1..${suspects.length}\`:\n${suspects.map((id, i) => `${i + 1}. @${jidUser(id)}`).join("\n")}`, mentions: suspects }, { quoted: m }), done(jid, ".مافيا");
+  }
+  const voteMatch = raw.match(/^\.تصويت\s+([1-9])$/);
+  if (voteMatch && mafiaGames.has(jid)) {
+    const mg = mafiaGames.get(jid);
+    if (mg.expiresAt <= Date.now()) { mafiaGames.delete(jid); return await sock.sendMessage(jid, { text: "انتهى وقت التصويت." }, { quoted: m }), done(jid, "mafia_exp"); }
+    const picked = mg.suspects[Number(voteMatch[1]) - 1];
+    if (!picked) return await sock.sendMessage(jid, { text: "رقم غلط." }, { quoted: m }), done(jid, "mafia_bad");
+    mg.votes[sender] = picked;
+    const tally = {};
+    for (const v of Object.values(mg.votes)) tally[v] = (tally[v] || 0) + 1;
+    const topTarget = Object.entries(tally).sort((a, b) => b[1] - a[1])[0]?.[0];
+    if (Object.keys(mg.votes).length >= Math.min(3, mg.suspects.length)) {
+      mafiaGames.delete(jid);
+      if (topTarget === mg.killer) {
+        data.points[sender] = (data.points[sender] || 0) + 8; saveData(data);
+        return await sock.sendMessage(jid, { text: `🎯 كشفتوا القاتل! @${jidUser(mg.killer)} (+8 نقط)`, mentions: [mg.killer, sender] }, { quoted: m }), done(jid, "mafia_caught");
+      }
+      data.points[mg.killer] = (data.points[mg.killer] || 0) + 10; saveData(data);
+      return await sock.sendMessage(jid, { text: `😈 المافيا كسبت! القاتل @${jidUser(mg.killer)} (+10 نقط)`, mentions: [mg.killer] }, { quoted: m }), done(jid, "mafia_won");
+    }
+    return await sock.sendMessage(jid, { text: "تم تسجيل صوتك ✅" }, { quoted: m }), done(jid, "mafia_voted");
+  }
+
+  if (cmd.startsWith(".غاره")) {
+    if (!quotedTarget || quotedTarget === sender) return await sock.sendMessage(jid, { text: "منشن أو ريبلاي على حد." }, { quoted: m }), done(jid, ".غاره");
+    if (isProtectedDeveloper(quotedTarget, cleanPhone, senderMeta)) return await sock.sendMessage(jid, { text: "مينفعش غارة على المطورين 🛡️" }, { quoted: m }), done(jid, ".غاره_dev");
+    const win = Math.random() < 0.5;
+    const targetBank = data.bank[quotedTarget] || 0;
+    if (win && targetBank > 0) {
+      const loot = Math.max(1, Math.min(15, Math.floor(targetBank * 0.2)));
+      data.bank[quotedTarget] -= loot; data.points[sender] = (data.points[sender] || 0) + loot; saveData(data);
+      return await sock.sendMessage(jid, { text: `⚔️ غارة ناجحة! سحبت ${loot} من بنك @${jidUser(quotedTarget)}`, mentions: [quotedTarget] }, { quoted: m }), done(jid, ".غاره_win");
+    }
+    const fine = Math.min(data.points[sender] || 0, 6);
+    data.points[sender] = (data.points[sender] || 0) - fine; saveData(data);
+    return await sock.sendMessage(jid, { text: `🚨 اتقفشت! خسرت ${fine} نقط.`, mentions: [sender] }, { quoted: m }), done(jid, ".غاره_fail");
+  }
+
+  if (cmd.startsWith(".مبارزه") || cmd.startsWith(".مبارزة")) {
+    if (!quotedTarget || quotedTarget === sender) return await sock.sendMessage(jid, { text: "منشن خصمك: .مبارزه @شخص 10" }, { quoted: m }), done(jid, ".مبارزه");
+    const bet = Math.max(0, Math.min(50, Number((raw.match(/\d+/) || [])[0] || 5)));
+    if ((data.points[sender] || 0) < bet) return await sock.sendMessage(jid, { text: "نقطك مش كافية." }, { quoted: m }), done(jid, ".مبارزه_low");
+    duels.set(`${jid}:${quotedTarget}`, { jid, challenger: sender, opponent: quotedTarget, bet, state: "pending", hp: { [sender]: 100, [quotedTarget]: 100 }, expiresAt: Date.now() + 60_000 });
+    return await sock.sendMessage(jid, { text: `⚔️ @${jidUser(sender)} تحدى @${jidUser(quotedTarget)} (رهان: ${bet})! اكتب \`.قبول\` أو \`.رفض\``, mentions: [sender, quotedTarget] }, { quoted: m }), done(jid, ".مبارزه_sent");
+  }
+  if (cmd === ".رفض" && duels.has(`${jid}:${sender}`)) { duels.delete(`${jid}:${sender}`); return await sock.sendMessage(jid, { text: "تم رفض التحدي ❌" }, { quoted: m }), done(jid, ".رفض"); }
+  if (cmd === ".قبول" && duels.has(`${jid}:${sender}`)) {
+    const d = duels.get(`${jid}:${sender}`);
+    if (d.expiresAt <= Date.now()) { duels.delete(`${jid}:${sender}`); return await sock.sendMessage(jid, { text: "انتهى الوقت." }, { quoted: m }), done(jid, ".قبول_exp"); }
+    d.state = "active"; d.turn = d.challenger;
+    return await sock.sendMessage(jid, { text: `🔥 بدأت المبارزة! دور @${jidUser(d.turn)} — \`.ضرب\` أو \`.مراوغه\``, mentions: [d.challenger, d.opponent] }, { quoted: m }), done(jid, ".قبول");
+  }
+  const activeDuel = Array.from(duels.values()).find((d) => d.jid === jid && d.state === "active" && (d.challenger === sender || d.opponent === sender));
+  if (activeDuel && (cmd === ".ضرب" || cmd === ".مراوغه")) {
+    if (activeDuel.turn !== sender) return await sock.sendMessage(jid, { text: "مش دورك ⏳" }, { quoted: m }), done(jid, "duel_turn");
+    const defender = sender === activeDuel.challenger ? activeDuel.opponent : activeDuel.challenger;
+    let line = "";
+    if (cmd === ".مراوغه") { activeDuel.dodging = sender; line = `🛡️ @${jidUser(sender)} راوغ!`; }
+    else {
+      const dodged = activeDuel.dodging === defender && Math.random() < 0.65;
+      activeDuel.dodging = null;
+      if (dodged) line = `💨 @${jidUser(defender)} راوغ الضربة!`;
+      else {
+        const dmg = 20 + Math.floor(Math.random() * 25);
+        activeDuel.hp[defender] = Math.max(0, activeDuel.hp[defender] - dmg);
+        line = `💥 @${jidUser(sender)} ضرب @${jidUser(defender)} (-${dmg} HP)`;
+      }
+    }
+    if (activeDuel.hp[defender] <= 0) {
+      duels.delete(`${jid}:${activeDuel.opponent}`);
+      if (activeDuel.bet > 0) { data.points[defender] = Math.max(0, (data.points[defender] || 0) - activeDuel.bet); data.points[sender] = (data.points[sender] || 0) + activeDuel.bet; saveData(data); }
+      return await sock.sendMessage(jid, { text: `${line}\n🏆 الفائز: @${jidUser(sender)} (+${activeDuel.bet} نقط)!`, mentions: [sender, defender] }, { quoted: m }), done(jid, "duel_win");
+    }
+    activeDuel.turn = defender;
+    return await sock.sendMessage(jid, { text: `${line}\nHP: ${activeDuel.hp[activeDuel.challenger]} | ${activeDuel.hp[activeDuel.opponent]} — دور @${jidUser(defender)}`, mentions: [defender] }, { quoted: m }), done(jid, "duel_hit");
+  }
+  if (cmd.startsWith(".روليت_روسي")) {
+    if (!quotedTarget || quotedTarget === sender) return await sock.sendMessage(jid, { text: "منشن خصمك: .روليت_روسي @شخص" }, { quoted: m }), done(jid, ".روليت_روسي");
+    const loser = Math.random() < 0.5 ? sender : quotedTarget;
+    const winner = loser === sender ? quotedTarget : sender;
+    data.points[winner] = (data.points[winner] || 0) + 5; data.points[loser] = Math.max(0, (data.points[loser] || 0) - 5); saveData(data);
+    return await sock.sendMessage(jid, { text: `🔫 @${jidUser(loser)} خسر 5 نقط — مبروك @${jidUser(winner)} (+5)`, mentions: [loser, winner] }, { quoted: m }), done(jid, ".روليت_روسي");
+  }
+  if (cmd.startsWith(".رهان_نرد")) {
+    if (!quotedTarget || quotedTarget === sender) return await sock.sendMessage(jid, { text: "منشن خصمك: .رهان_نرد @شخص 10" }, { quoted: m }), done(jid, ".رهان_نرد");
+    const bet = Math.max(1, Math.min(50, Number((raw.match(/\d+/) || [])[0] || 5)));
+    const r1 = 1 + Math.floor(Math.random() * 6), r2 = 1 + Math.floor(Math.random() * 6);
+    if (r1 === r2) return await sock.sendMessage(jid, { text: `🎲 تعادل (${r1} - ${r2})` }, { quoted: m }), done(jid, ".رهان_نرد_draw");
+    const winner = r1 > r2 ? sender : quotedTarget, loser = winner === sender ? quotedTarget : sender;
+    data.points[winner] = (data.points[winner] || 0) + bet; data.points[loser] = Math.max(0, (data.points[loser] || 0) - bet); saveData(data);
+    return await sock.sendMessage(jid, { text: `🎲 (${r1}) vs (${r2}) — كسب @${jidUser(winner)} (+${bet})`, mentions: [winner] }, { quoted: m }), done(jid, ".رهان_نرد");
+  }
+
   // اقتصاد ونقاط
   if (cmd === ".بروفايلي" || cmd === ".نظام") {
     return await sock.sendMessage(jid, { text: `نقطك: ${data.points[sender] || 0} | البنك: ${data.bank[sender] || 0}` }, { quoted: m }), done(jid, cmd);
@@ -1595,6 +1840,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   }
   if (cmd === ".سرقه") {
     if (!quotedTarget || quotedTarget === sender) return await sock.sendMessage(jid, { text: "منشن/ريبلاي على حد." }, { quoted: m }), done(jid, cmd);
+    if (isProtectedDeveloper(quotedTarget, cleanPhone, senderMeta)) return await sock.sendMessage(jid, { text: "مينفعش تسرق المطورين 🛡️" }, { quoted: m }), done(jid, cmd);
     if (data.shields[quotedTarget]) {
       data.shields[quotedTarget] = false;
       saveData(data);
@@ -1615,19 +1861,13 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   }
   if ([".برا", "برا", ".طرد", "طرد"].includes(cmd)) {
     if (!quotedTarget) return await sock.sendMessage(jid, { text: "منشن أو ريبلاي." }, { quoted: m }), done(jid, cmd);
-    const meta = isGroup ? await sock.groupMetadata(jid).catch(() => null) : null;
-    if (isProtectedDeveloper(quotedTarget, cleanPhone, meta) || isSelfUser(m, quotedTarget, cleanPhone)) {
-      return await sock.sendMessage(jid, { text: "مينفعش أطرد المطورين 🛡️" }, { quoted: m }), done(jid, cmd);
-    }
+    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "kick")) return true;
     await sock.groupParticipantsUpdate(jid, [quotedTarget], "remove");
     return await sock.sendMessage(jid, { text: "تم الطرد." }, { quoted: m }), done(jid, cmd);
   }
   if ([".كتم", "كتم"].includes(cmd)) {
     if (!quotedTarget) return await sock.sendMessage(jid, { text: "منشن أو ريبلاي." }, { quoted: m }), done(jid, cmd);
-    const meta = isGroup ? await sock.groupMetadata(jid).catch(() => null) : null;
-    if (isProtectedDeveloper(quotedTarget, cleanPhone, meta) || isSelfUser(m, quotedTarget, cleanPhone)) {
-      return await sock.sendMessage(jid, { text: "مينفعش أكتم المطورين 🛡️" }, { quoted: m }), done(jid, cmd);
-    }
+    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "mute")) return true;
     mutedSet.add(`${jid}:${quotedTarget}`); data.muted = Array.from(mutedSet); saveData(data);
     return await sock.sendMessage(jid, { text: "تم الكتم." }, { quoted: m }), done(jid, cmd);
   }
@@ -1644,10 +1884,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   if ([".خفض", "خفض", ".تنزيل", "تنزيل"].includes(cmd)) {
     if (!isGroup) return await sock.sendMessage(jid, { text: "الأمر ده للجروبات فقط." }, { quoted: m }), done(jid, cmd);
     if (!quotedTarget) return await sock.sendMessage(jid, { text: "منشن أو ريبلاي على المشرف." }, { quoted: m }), done(jid, cmd);
-    const meta = await sock.groupMetadata(jid).catch(() => null);
-    if (isProtectedDeveloper(quotedTarget, cleanPhone, meta)) {
-      return await sock.sendMessage(jid, { text: "مينفعش أنزل المطورين من الإشراف 🛡️" }, { quoted: m }), done(jid, cmd);
-    }
+    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "demote")) return true;
     try {
       await sock.groupParticipantsUpdate(jid, [quotedTarget], "demote");
       await sock.sendMessage(jid, { text: `تم تنزيل @${jidUser(quotedTarget)} من الإشراف ✅`, mentions: [quotedTarget] }, { quoted: m });
@@ -1748,10 +1985,6 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     else await sock.sendMessage(jid, { text: "ههههههه 😂 (حط laugh.ogg لفويس حقيقي)" }, { quoted: m });
     return done(jid, cmd);
   }
-  if (cmd.startsWith(".رابط") || cmd.startsWith("رابط")) {
-    const url = raw.split(/\s+/).slice(1).join(" ").trim();
-    return await sock.sendMessage(jid, { text: url ? `اللينك: ${url}` : "اكتب: .رابط <لينك>" }, { quoted: m }), done(jid, cmd);
-  }
   if ([".طلقي", "طلقي"].includes(cmd)) return marriageMap.delete(sender), await sock.sendMessage(jid, { text: "تم الطلاق 😂" }, { quoted: m }), done(jid, cmd);
   if ([".مراتي", "مراتي"].includes(cmd)) {
     const p = jidStr(marriageMap.get(sender));
@@ -1823,7 +2056,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   if (cmd === ".ملخص") return await sock.sendMessage(jid, { text: "ملخص الجروب: نشاط عادي وهادئ." }, { quoted: m }), done(jid, cmd);
   if (cmd === ".قوانين") return await sock.sendMessage(jid, { text: "احترام المتواجدين ومنع السبام." }, { quoted: m }), done(jid, cmd);
   if (cmd === ".معلومات_الجروب") return await sock.sendMessage(jid, { text: isGroup ? "ده جروب واتساب مفعّل عليه البوت." : "الأمر ده للجروبات." }, { quoted: m }), done(jid, cmd);
-  if (cmd === ".نسخه") return await sock.sendMessage(jid, { text: "نسخة موحدة + 10 أوامر جديدة + .خفض + .كرتش" }, { quoted: m }), done(jid, cmd);
+  if (cmd === ".نسخه") return await sock.sendMessage(jid, { text: "نسخة موحدة + ألعاب 1v1 وجماعية + حماية مطورين + yt-dlp" }, { quoted: m }), done(jid, cmd);
   if (cmd === ".سؤال_عشوائي") return await sock.sendMessage(jid, { text: "لو معاك تذكرة سفر لأي مكان دلوقتي هتروح فين؟" }, { quoted: m }), done(jid, cmd);
   if ([".مين_حبيبي", "مين_حبيبي"].includes(cmd)) {
     const meta = await sock.groupMetadata(jid);
