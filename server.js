@@ -53,8 +53,21 @@ const bgCandidates = [
   { file: path.resolve('./1000050771.jpg'), mime: 'image/jpeg' },
 ];
 
+const bannerCandidates = [
+  { file: path.resolve('./banner.jpg'), mime: 'image/jpeg' },
+  { file: path.resolve('./public/banner.jpg'), mime: 'image/jpeg' },
+  ...bgCandidates,
+];
+
 app.get('/assets/bg.jpg', (_req, res) => {
   const found = bgCandidates.find((c) => fs.existsSync(c.file));
+  if (!found) return res.status(404).end();
+  res.type(found.mime);
+  fs.createReadStream(found.file).pipe(res);
+});
+
+app.get('/assets/banner.jpg', (_req, res) => {
+  const found = bannerCandidates.find((c) => fs.existsSync(c.file));
   if (!found) return res.status(404).end();
   res.type(found.mime);
   fs.createReadStream(found.file).pipe(res);
@@ -489,6 +502,7 @@ app.get('/api/stats', (_req, res) => {
   res.json({
     linkedAccounts: countSavedSessions(),
     activeSessions: sessions.size,
+    maxSessions: MAX_ACTIVE_SESSIONS,
     uptimeLabel: '24/7',
     pairTimeLabel: '~10s',
   });
@@ -508,12 +522,10 @@ app.get('/', (_req, res) => {
   <style>
     :root{
       --bg:#050406;
-      --panel:rgba(16, 8, 12, 0.9);
-      --border:rgba(245, 208, 97, 0.42);
+      --panel:rgba(16, 8, 12, 0.92);
+      --border:rgba(245, 208, 97, 0.45);
       --crimson:#ef4444;
-      --crimson-dark:#7f1d1d;
       --gold:#f5d061;
-      --gold-deep:#b45309;
       --text:#fff7ed;
       --muted:#e2c7c7;
     }
@@ -525,25 +537,20 @@ app.get('/', (_req, res) => {
       font-family:'Cairo',system-ui,sans-serif;
       color:var(--text);
       background:
-        radial-gradient(circle at 50% 0%, rgba(239,68,68,0.34), transparent 46%),
-        radial-gradient(circle at 50% 90%, rgba(245,208,97,0.2), transparent 55%),
+        radial-gradient(circle at 50% 0%, rgba(239,68,68,0.36), transparent 46%),
+        radial-gradient(circle at 50% 90%, rgba(245,208,97,0.22), transparent 55%),
         var(--bg);
-      padding:16px 14px 98px;
+      padding:16px 14px 102px;
       overflow-x:hidden;
     }
     .wrap{position:relative;z-index:1;width:100%;max-width:540px;margin:0 auto}
 
     .sponsor-banner{
-      text-align:center;
-      font-size:12.5px;
-      font-weight:900;
-      color:#fde047;
-      background:linear-gradient(90deg, rgba(127,29,29,0.55), rgba(245,208,97,0.18), rgba(127,29,29,0.55));
-      border:1px solid rgba(245,208,97,0.55);
-      border-radius:999px;
-      padding:6px 14px;
-      margin-bottom:12px;
-      box-shadow:0 0 24px rgba(239,68,68,0.22);
+      text-align:center;font-size:12.5px;font-weight:900;color:#fde047;
+      background:linear-gradient(90deg, rgba(127,29,29,0.6), rgba(245,208,97,0.2), rgba(127,29,29,0.6));
+      border:1px solid rgba(245,208,97,0.6);border-radius:999px;
+      padding:6px 14px;margin-bottom:12px;
+      box-shadow:0 0 24px rgba(239,68,68,0.25);
     }
 
     .topbar{
@@ -553,7 +560,7 @@ app.get('/', (_req, res) => {
     }
     .live-pill{
       display:inline-flex;align-items:center;gap:6px;
-      background:rgba(127,29,29,0.5);border:1px solid rgba(248,113,113,0.55);
+      background:rgba(127,29,29,0.55);border:1px solid rgba(248,113,113,0.55);
       color:#fecaca;font-size:12px;font-weight:800;padding:5px 12px;border-radius:999px;
     }
     .dot{width:8px;height:8px;border-radius:50%;background:#ef4444;box-shadow:0 0 10px #ef4444}
@@ -561,28 +568,34 @@ app.get('/', (_req, res) => {
     .brand-mini strong{display:block;font-size:14px;color:#fde047;line-height:1.2}
     .brand-mini span{display:block;font-size:10.5px;color:#fca5a5;letter-spacing:1.2px}
     .avatar{
-      width:44px;height:44px;border-radius:50%;overflow:hidden;
+      width:46px;height:46px;border-radius:50%;overflow:hidden;
       border:2px solid var(--gold);background:linear-gradient(135deg,#7f1d1d,#14080c);
       display:grid;place-items:center;color:#fde047;font-weight:900;flex-shrink:0;
     }
-    .avatar img{width:100%;height:100%;object-fit:cover;display:block}
+    .avatar img{width:100%;height:100%;object-fit:cover;object-position:center 20%;display:block}
 
     .card{
       background:var(--panel);border:1px solid var(--border);border-radius:22px;
       padding:20px 18px;backdrop-filter:blur(16px);margin-bottom:14px;
-      box-shadow:0 22px 60px rgba(0,0,0,0.82), 0 0 0 1px rgba(239,68,68,0.16);
+      box-shadow:0 22px 60px rgba(0,0,0,0.85), 0 0 0 1px rgba(239,68,68,0.18);
     }
     .hero-art{
-      width:100%;aspect-ratio:16/9;border-radius:16px;overflow:hidden;
-      border:1.5px solid rgba(245,208,97,0.5);margin-bottom:14px;
+      width:100%;aspect-ratio:16/10;border-radius:16px;overflow:hidden;
+      border:1.5px solid rgba(245,208,97,0.55);margin-bottom:14px;
       background:
-        linear-gradient(135deg, rgba(127,29,29,0.75), rgba(10,7,10,0.92)),
-        url('/assets/bg.jpg') center/cover no-repeat;
-      position:relative;display:flex;align-items:flex-end;padding:14px;
+        linear-gradient(180deg, rgba(5,4,6,0.16) 0%, rgba(5,4,6,0.92) 100%),
+        url('/assets/banner.jpg'),
+        url('/assets/bg.jpg');
+      background-size:cover;background-position:center 24%;
+      position:relative;display:flex;align-items:flex-end;justify-content:space-between;gap:8px;padding:14px;
     }
     .hero-badge{
-      background:rgba(5,4,6,0.82);border:1px solid rgba(245,208,97,0.65);
+      background:rgba(5,4,6,0.84);border:1px solid rgba(245,208,97,0.68);
       color:#fde047;font-size:12px;font-weight:900;padding:5px 12px;border-radius:999px;
+    }
+    .slot-badge{
+      background:rgba(127,29,29,0.78);border:1px solid rgba(248,113,113,0.65);
+      color:#fef2f2;font-size:11.5px;font-weight:800;padding:5px 10px;border-radius:999px;direction:ltr;
     }
     h1{
       margin:0;text-align:center;font-size:21px;font-weight:900;white-space:pre-wrap;
@@ -592,12 +605,20 @@ app.get('/', (_req, res) => {
     .subtitle{margin:6px 0 14px;text-align:center;font-size:13px;color:var(--muted)}
 
     .cta-main{
-      width:100%;padding:14px 16px;border:1px solid rgba(253,224,71,0.65);border-radius:15px;
+      position:relative;overflow:hidden;
+      width:100%;padding:14px 16px;border:1px solid rgba(253,224,71,0.7);border-radius:15px;
       font-family:inherit;font-size:16px;font-weight:900;cursor:pointer;
       color:#1a0905;
       background:linear-gradient(135deg, #fde047 0%, #f59e0b 45%, #dc2626 100%);
-      box-shadow:0 12px 30px rgba(220,38,38,0.32);
+      box-shadow:0 12px 30px rgba(220,38,38,0.34);
     }
+    .cta-main::after{
+      content:'';position:absolute;top:0;left:-120%;width:60%;height:100%;
+      background:linear-gradient(90deg,transparent,rgba(255,255,255,0.36),transparent);
+      animation:shimmer 3.2s infinite;
+    }
+    @keyframes shimmer{0%{left:-120%}60%,100%{left:160%}}
+
     .cta-sec{
       width:100%;margin-top:10px;padding:12px 16px;border-radius:14px;
       border:1px solid rgba(239,68,68,0.65);background:linear-gradient(135deg, rgba(153,27,27,0.55), rgba(24,8,12,0.85));
@@ -618,13 +639,13 @@ app.get('/', (_req, res) => {
     }
     .cmd-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
     .cmd-box{
-      background:rgba(8,4,6,0.82);border:1px solid rgba(239,68,68,0.36);
+      background:rgba(8,4,6,0.84);border:1px solid rgba(239,68,68,0.38);
       border-radius:16px;padding:12px;
     }
-    .cmd-box h3{margin:0 0 8px;font-size:13.5px;color:#fde047;border-bottom:1px solid rgba(245,208,97,0.2);padding-bottom:5px}
+    .cmd-box h3{margin:0 0 8px;font-size:13.5px;color:#fde047;border-bottom:1px solid rgba(245,208,97,0.22);padding-bottom:5px}
     .cmd-list{display:flex;flex-wrap:wrap;gap:6px}
     .cmd-chip{
-      background:rgba(127,29,29,0.36);border:1px solid rgba(245,208,97,0.38);
+      background:rgba(127,29,29,0.38);border:1px solid rgba(245,208,97,0.4);
       color:#fef3c7;font-size:11.5px;font-weight:700;padding:4px 8px;border-radius:9px;
       cursor:pointer;font-family:inherit;
     }
@@ -632,26 +653,27 @@ app.get('/', (_req, res) => {
 
     label{display:block;font-size:12.5px;font-weight:800;color:#fde047;margin-bottom:6px}
     input{
-      width:100%;padding:13px 14px;border-radius:14px;background:rgba(6,4,6,0.94);
-      color:#fff;border:1px solid rgba(245,208,97,0.45);font-size:15.5px;
+      width:100%;padding:13px 14px;border-radius:14px;background:rgba(6,4,6,0.95);
+      color:#fff;border:1px solid rgba(245,208,97,0.48);font-size:15.5px;
       font-family:inherit;direction:ltr;text-align:center;outline:none;
     }
     input:focus{border-color:#ef4444;box-shadow:0 0 0 3px rgba(239,68,68,0.24)}
     .status{margin-top:12px;min-height:20px;text-align:center;font-size:13px;color:#fde047}
     .code-box{
       display:none;margin-top:10px;padding:15px;border-radius:16px;
-      background:rgba(8,4,6,0.95);border:1px dashed rgba(245,208,97,0.8);text-align:center;
+      background:rgba(8,4,6,0.96);border:1px dashed rgba(245,208,97,0.85);text-align:center;
     }
-    .code{font-size:28px;font-weight:900;letter-spacing:6px;color:#fde047;direction:ltr;user-select:all}
+    .code{font-size:28px;font-weight:900;letter-spacing:5px;color:#fde047;direction:ltr;user-select:all}
+    .ttl{margin-top:6px;font-size:11.5px;color:#fca5a5}
     .copy-btn{
       margin-top:10px;width:100%;padding:9px 14px;border-radius:11px;
-      border:1px solid rgba(239,68,68,0.65);background:rgba(153,27,27,0.45);
+      border:1px solid rgba(239,68,68,0.65);background:rgba(153,27,27,0.48);
       color:#fecaca;font-family:inherit;font-size:13px;font-weight:700;cursor:pointer;
     }
 
     .channel-box{
-      background:linear-gradient(135deg, rgba(153,27,27,0.42), rgba(16,8,12,0.94));
-      border:1px solid rgba(245,208,97,0.45);border-radius:18px;padding:14px;
+      background:linear-gradient(135deg, rgba(153,27,27,0.45), rgba(16,8,12,0.95));
+      border:1px solid rgba(245,208,97,0.48);border-radius:18px;padding:14px;
       font-size:12.5px;color:#fef2f2;line-height:1.65;
     }
     .channel-box a{display:inline-block;margin-top:6px;color:#fde047;font-weight:800;text-decoration:none;word-break:break-all}
@@ -660,15 +682,15 @@ app.get('/', (_req, res) => {
       position:fixed;bottom:12px;left:50%;transform:translateX(-50%);
       width:calc(100% - 24px);max-width:520px;z-index:20;
       display:grid;grid-template-columns:repeat(4,1fr);gap:6px;
-      background:rgba(15,6,9,0.95);border:1px solid var(--border);
+      background:rgba(15,6,9,0.96);border:1px solid var(--border);
       border-radius:20px;padding:8px;backdrop-filter:blur(16px);
-      box-shadow:0 16px 40px rgba(0,0,0,0.88);
+      box-shadow:0 16px 40px rgba(0,0,0,0.9);
     }
     .dock a{
       text-decoration:none;color:#fecaca;font-size:11.5px;font-weight:800;
       text-align:center;padding:8px 4px;border-radius:13px;
     }
-    .dock a.active{background:linear-gradient(135deg,rgba(220,38,38,0.45),rgba(245,208,97,0.28));color:#fde047;border:1px solid rgba(245,208,97,0.5)}
+    .dock a.active{background:linear-gradient(135deg,rgba(220,38,38,0.48),rgba(245,208,97,0.3));color:#fde047;border:1px solid rgba(245,208,97,0.55)}
     @media (max-width:460px){.cmd-grid{grid-template-columns:1fr}}
   </style>
 </head>
@@ -679,7 +701,7 @@ app.get('/', (_req, res) => {
     <div class="topbar">
       <div class="live-pill"><span class="dot"></span> VIP شغال</div>
       <div class="brand-mini">
-        <div class="avatar"><img src="/assets/bg.jpg" alt="ZAINO" onerror="this.style.display='none';this.parentElement.textContent='👑';"></div>
+        <div class="avatar"><img src="/assets/banner.jpg" alt="ZAINO" onerror="this.onerror=null;this.src='/assets/bg.jpg';"></div>
         <div>
           <strong>ZAINO BOT</strong>
           <span>VIP • BLACK • RED • GOLD</span>
@@ -690,6 +712,7 @@ app.get('/', (_req, res) => {
     <section id="home" class="card">
       <div class="hero-art">
         <span class="hero-badge">👑 ZAINO VIP EDITION</span>
+        <span id="slotBadge" class="slot-badge">0 / ${MAX_ACTIVE_SESSIONS}</span>
       </div>
       <h1>𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋</h1>
       <p class="subtitle">اربط حسابك بكود واحد، وابدأ تستخدم البوت في ثواني.</p>
@@ -725,6 +748,7 @@ app.get('/', (_req, res) => {
       <div id="out" class="status"></div>
       <div id="codeBox" class="code-box">
         <div id="codeVal" class="code"></div>
+        <div id="ttlText" class="ttl"></div>
         <button id="copyBtn" type="button" class="copy-btn">نسخ الكود</button>
       </div>
     </section>
@@ -733,6 +757,7 @@ app.get('/', (_req, res) => {
       <div class="section-title">
         <span>أقسام الأوامر (اضغط للنسخ)</span>
       </div>
+      <input id="cmdSearch" placeholder="ابحث عن أمر (مثال: .كراش، .بوت نام، xo)..." style="margin-bottom:10px;text-align:right;direction:rtl;">
       <div class="cmd-grid">
         <div class="cmd-box">
           <h3>👑 أوامر البوت (.امر)</h3>
@@ -828,10 +853,35 @@ app.get('/', (_req, res) => {
   </nav>
 
   <script>
+    let ttlTimer = null;
+
     function goPair() {
       const el = document.getElementById('pair');
       el.scrollIntoView({ behavior: 'smooth' });
       setTimeout(() => document.getElementById('phone')?.focus(), 350);
+    }
+
+    function formatCode(raw) {
+      const clean = String(raw || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
+      return clean.length > 4 ? clean.slice(0, 4) + '-' + clean.slice(4) : clean;
+    }
+
+    function startCodeTtl(seconds = 90) {
+      clearInterval(ttlTimer);
+      const el = document.getElementById('ttlText');
+      let rem = seconds;
+      const tick = () => {
+        if (!el) return;
+        if (rem <= 0) {
+          el.textContent = 'انتهت صلاحية الكود، اطلب كود جديد.';
+          clearInterval(ttlTimer);
+          return;
+        }
+        el.textContent = 'صلاحية الكود تقريباً: ' + rem + ' ثانية';
+        rem -= 1;
+      };
+      tick();
+      ttlTimer = setInterval(tick, 1000);
     }
 
     async function refreshStats() {
@@ -841,10 +891,26 @@ app.get('/', (_req, res) => {
         if (typeof d.linkedAccounts === 'number') {
           document.getElementById('linkedCount').textContent = d.linkedAccounts;
         }
+        if (typeof d.activeSessions === 'number' && typeof d.maxSessions === 'number') {
+          document.getElementById('slotBadge').textContent = d.activeSessions + ' / ' + d.maxSessions;
+        }
       } catch {}
     }
     refreshStats();
     setInterval(refreshStats, 15000);
+
+    document.getElementById('cmdSearch')?.addEventListener('input', (e) => {
+      const q = e.target.value.trim().toLowerCase();
+      document.querySelectorAll('.cmd-box').forEach((box) => {
+        let anyVisible = false;
+        box.querySelectorAll('.cmd-chip').forEach((chip) => {
+          const match = !q || chip.textContent.toLowerCase().includes(q) || (chip.dataset.cmd || '').toLowerCase().includes(q);
+          chip.style.display = match ? '' : 'none';
+          if (match) anyVisible = true;
+        });
+        box.style.display = anyVisible ? '' : 'none';
+      });
+    });
 
     document.querySelectorAll('.cmd-chip').forEach((chip) => {
       chip.addEventListener('click', async () => {
@@ -866,7 +932,7 @@ app.get('/', (_req, res) => {
 
     copyBtn.onclick = async () => {
       try {
-        await navigator.clipboard.writeText(codeVal.textContent.trim());
+        await navigator.clipboard.writeText(codeVal.textContent.replace(/-/g, '').trim());
         copyBtn.textContent = 'تم النسخ ✓';
         setTimeout(() => (copyBtn.textContent = 'نسخ الكود'), 1800);
       } catch {}
@@ -876,6 +942,7 @@ app.get('/', (_req, res) => {
       e.preventDefault();
       btn.disabled = true;
       codeBox.style.display = 'none';
+      clearInterval(ttlTimer);
       out.textContent = 'جاري توليد كود الربط...';
       try {
         const r = await fetch('/api/pair', {
@@ -885,9 +952,10 @@ app.get('/', (_req, res) => {
         });
         const d = await r.json();
         if (d.code) {
-          out.textContent = 'الكود جاهز (صالح لفترة قصيرة):';
-          codeVal.textContent = d.code;
+          out.textContent = 'الكود جاهز:';
+          codeVal.textContent = formatCode(d.code);
           codeBox.style.display = 'block';
+          startCodeTtl(90);
           refreshStats();
         } else {
           out.textContent = d.error || 'تعذر التوليد';
