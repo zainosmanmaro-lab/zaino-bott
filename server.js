@@ -4,8 +4,11 @@ import fs from 'fs';
 import path from 'path';
 import pino from 'pino';
 import { createRequire } from 'module';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
 import { handleExtraCommands, markMessageDeleted, handleGroupParticipantsEvent } from './extraCommands.js';
 
+const execFileAsync = promisify(execFile);
 const require = createRequire(import.meta.url);
 const { attachBotEvents } = require('./botHandler.js');
 
@@ -54,6 +57,8 @@ const bgCandidates = [
 ];
 
 const bannerCandidates = [
+  { file: path.resolve('./IMG-20261225-WA0014.jpg'), mime: 'image/jpeg' },
+  { file: path.resolve('./public/IMG-20261225-WA0014.jpg'), mime: 'image/jpeg' },
   { file: path.resolve('./banner.jpg'), mime: 'image/jpeg' },
   { file: path.resolve('./public/banner.jpg'), mime: 'image/jpeg' },
   ...bgCandidates,
@@ -508,6 +513,55 @@ app.get('/api/stats', (_req, res) => {
   });
 });
 
+// بحث الأغاني (iTunes Search API)
+app.get('/api/media/search', async (req, res) => {
+  const q = String(req.query?.q || '').trim();
+  if (!q) return res.status(400).json({ error: 'اكتب اسم الأغنية أو الفنان' });
+  try {
+    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&media=music&limit=6`;
+    const r = await fetch(url, { signal: AbortSignal.timeout(9000) });
+    const data = await r.json().catch(() => ({}));
+    const items = (data?.results || []).map((it) => ({
+      title: it.trackName || 'بدون عنوان',
+      artist: it.artistName || '',
+      artwork: (it.artworkUrl100 || '').replace('100x100', '300x300'),
+      previewUrl: it.previewUrl || '',
+      trackViewUrl: it.trackViewUrl || '',
+    }));
+    res.json({ items });
+  } catch {
+    res.status(502).json({ error: 'تعذر البحث حالياً' });
+  }
+});
+
+// تحميل رابط فيديو/أغنية عبر yt-dlp إن كان متوفراً على السيرفر
+app.post('/api/media/download', async (req, res) => {
+  const rawUrl = String(req.body?.url || '').trim();
+  const format = req.body?.format === 'mp4' ? 'mp4' : 'mp3';
+  if (!/^https?:\/\//i.test(rawUrl)) {
+    return res.status(400).json({ error: 'حط لينك صحيح يبدأ بـ http أو https' });
+  }
+  try {
+    const args =
+      format === 'mp3'
+        ? ['-x', '--audio-format', 'mp3', '--no-playlist', '--dump-single-json', rawUrl]
+        : ['-f', 'best[ext=mp4]/best', '--no-playlist', '--dump-single-json', rawUrl];
+    const { stdout } = await execFileAsync('yt-dlp', args, { timeout: 25000 });
+    const info = JSON.parse(stdout || '{}');
+    const directUrl = info.url || info.webpage_url || '';
+    if (!directUrl) return res.status(502).json({ error: 'لم يتم استخراج رابط التحميل' });
+    res.json({
+      title: info.title || 'Media',
+      format,
+      downloadUrl: directUrl,
+    });
+  } catch {
+    res.status(501).json({
+      error: 'أداة yt-dlp غير مفعّلة على السيرفر حالياً؛ جرّب البحث بالاسم للمعاينة أو استخدم رابط مباشر.',
+    });
+  }
+});
+
 app.get('/', (_req, res) => {
   const initialLinked = countSavedSessions();
   res.send(`<!doctype html>
@@ -521,61 +575,60 @@ app.get('/', (_req, res) => {
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
   <style>
     :root{
-      --bg:#040305;
-      --panel:rgba(17, 7, 11, 0.92);
-      --border:rgba(245, 208, 97, 0.46);
+      --bg:#040204;
+      --panel:rgba(18, 6, 11, 0.93);
+      --border:rgba(245, 208, 97, 0.52);
       --crimson:#ef4444;
-      --crimson-glow:rgba(239,68,68,0.34);
+      --crimson-glow:rgba(239,68,68,0.42);
       --gold:#f5d061;
       --text:#fff7ed;
-      --muted:#e5c8c8;
+      --muted:#e9cccc;
     }
     *{box-sizing:border-box}
     html{scroll-behavior:smooth}
     body{
       margin:0;min-height:100vh;font-family:'Cairo',system-ui,sans-serif;color:var(--text);
       background:
-        radial-gradient(ellipse at 50% -6%, rgba(239,68,68,0.42), transparent 52%),
-        radial-gradient(circle at 15% 45%, rgba(185,28,28,0.22), transparent 45%),
-        radial-gradient(circle at 85% 78%, rgba(245,208,97,0.2), transparent 52%),
+        radial-gradient(ellipse at 50% -8%, rgba(239,68,68,0.48), transparent 54%),
+        radial-gradient(circle at 12% 40%, rgba(220,38,38,0.24), transparent 46%),
+        radial-gradient(circle at 88% 76%, rgba(245,208,97,0.24), transparent 54%),
         var(--bg);
-      padding:14px 13px 108px;overflow-x:hidden;
+      padding:14px 13px 112px;overflow-x:hidden;
     }
     body::before{
       content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
-      background-image:linear-gradient(rgba(245,208,97,0.035) 1px, transparent 1px),linear-gradient(90deg, rgba(239,68,68,0.04) 1px, transparent 1px);
-      background-size:28px 28px;
+      background-image:linear-gradient(rgba(245,208,97,0.04) 1px, transparent 1px),linear-gradient(90deg, rgba(239,68,68,0.05) 1px, transparent 1px);
+      background-size:26px 26px;
     }
-    .wrap{position:relative;z-index:1;width:100%;max-width:550px;margin:0 auto}
+    .wrap{position:relative;z-index:1;width:100%;max-width:560px;margin:0 auto}
 
     .ticker{
       overflow:hidden;white-space:nowrap;
-      background:linear-gradient(90deg, rgba(127,29,29,0.7), rgba(245,208,97,0.18), rgba(127,29,29,0.7));
-      border:1px solid rgba(245,208,97,0.65);border-radius:999px;
+      background:linear-gradient(90deg, rgba(127,29,29,0.78), rgba(245,208,97,0.22), rgba(127,29,29,0.78));
+      border:1px solid rgba(245,208,97,0.72);border-radius:999px;
       padding:7px 14px;margin-bottom:12px;
-      box-shadow:0 0 28px var(--crimson-glow);
+      box-shadow:0 0 32px var(--crimson-glow), inset 0 0 12px rgba(245,208,97,0.18);
     }
-    .ticker-track{display:inline-block;padding-right:100%;animation:marquee 14s linear infinite;font-size:12.5px;font-weight:900;color:#fde047}
+    .ticker-track{display:inline-block;padding-right:100%;animation:marquee 12s linear infinite;font-size:12.5px;font-weight:900;color:#fef08a;text-shadow:0 0 10px rgba(239,68,68,0.65)}
     @keyframes marquee{0%{transform:translateX(0)}100%{transform:translateX(100%)}}
 
     .topbar{
       display:flex;align-items:center;justify-content:space-between;gap:10px;
       background:var(--panel);border:1px solid var(--border);border-radius:20px;
       padding:10px 14px;backdrop-filter:blur(16px);margin-bottom:14px;
-      box-shadow:0 12px 35px rgba(0,0,0,0.75);
+      box-shadow:0 14px 38px rgba(0,0,0,0.82);
     }
     .live-pill{
       display:inline-flex;align-items:center;gap:6px;
-      background:rgba(127,29,29,0.62);border:1px solid rgba(248,113,113,0.6);
+      background:rgba(127,29,29,0.68);border:1px solid rgba(248,113,113,0.68);
       color:#fecaca;font-size:12px;font-weight:900;padding:5px 12px;border-radius:999px;
     }
-    .dot{width:8px;height:8px;border-radius:50%;background:#ef4444;box-shadow:0 0 12px #ef4444}
     .brand-mini{display:flex;align-items:center;gap:10px;text-align:right}
     .brand-mini strong{display:block;font-size:14.5px;color:#fde047;line-height:1.15}
     .brand-mini span{display:block;font-size:10px;color:#fca5a5;letter-spacing:1.3px}
     .avatar{
       width:48px;height:48px;border-radius:50%;overflow:hidden;
-      border:2px solid var(--gold);box-shadow:0 0 18px rgba(245,208,97,0.35);
+      border:2px solid var(--gold);box-shadow:0 0 20px rgba(245,208,97,0.42);
       background:linear-gradient(135deg,#7f1d1d,#14080c);
       display:grid;place-items:center;color:#fde047;font-weight:900;flex-shrink:0;
     }
@@ -584,65 +637,65 @@ app.get('/', (_req, res) => {
     .card{
       position:relative;background:var(--panel);border:1px solid var(--border);border-radius:24px;
       padding:20px 18px;backdrop-filter:blur(18px);margin-bottom:14px;
-      box-shadow:0 24px 65px rgba(0,0,0,0.88), inset 0 1px 0 rgba(255,224,130,0.14);
+      box-shadow:0 26px 70px rgba(0,0,0,0.9), inset 0 1px 0 rgba(255,224,130,0.18);
     }
     .card::before{
       content:'';position:absolute;inset:0;border-radius:24px;pointer-events:none;
-      box-shadow:inset 0 0 0 1px rgba(239,68,68,0.22);
+      box-shadow:inset 0 0 0 1px rgba(239,68,68,0.26);
     }
     .hero-art{
       width:100%;aspect-ratio:16/10;border-radius:18px;overflow:hidden;
-      border:1.5px solid rgba(245,208,97,0.62);margin-bottom:14px;
+      border:1.5px solid rgba(245,208,97,0.68);margin-bottom:14px;
       background:
-        linear-gradient(180deg, rgba(4,3,5,0.12) 0%, rgba(4,3,5,0.94) 100%),
+        linear-gradient(180deg, rgba(4,2,4,0.1) 0%, rgba(4,2,4,0.94) 100%),
         url('/assets/banner.jpg'),
         url('/assets/bg.jpg');
       background-size:cover;background-position:center 22%;
       position:relative;display:flex;align-items:flex-end;justify-content:space-between;gap:8px;padding:14px;
-      box-shadow:0 16px 40px rgba(0,0,0,0.75);
+      box-shadow:0 18px 44px rgba(0,0,0,0.8), 0 0 24px rgba(239,68,68,0.22);
     }
     .hero-badge{
-      background:rgba(5,4,6,0.88);border:1px solid rgba(245,208,97,0.75);
+      background:rgba(5,4,6,0.9);border:1px solid rgba(245,208,97,0.8);
       color:#fde047;font-size:12px;font-weight:900;padding:5px 12px;border-radius:999px;
     }
     .slot-badge{
-      background:rgba(127,29,29,0.85);border:1px solid rgba(248,113,113,0.7);
+      background:rgba(127,29,29,0.88);border:1px solid rgba(248,113,113,0.75);
       color:#fef2f2;font-size:11.5px;font-weight:900;padding:5px 11px;border-radius:999px;direction:ltr;
     }
     .crown-title{
       display:flex;align-items:center;justify-content:center;gap:8px;margin:0;
       font-size:22px;font-weight:900;white-space:pre-wrap;
-      background:linear-gradient(180deg, #fff6c2 0%, #f59e0b 48%, #ef4444 100%);
+      background:linear-gradient(180deg, #fff8cc 0%, #f59e0b 48%, #ef4444 100%);
       -webkit-background-clip:text;-webkit-text-fill-color:transparent;
     }
     .subtitle{margin:6px 0 14px;text-align:center;font-size:13px;color:var(--muted)}
 
     .cta-main{
       position:relative;overflow:hidden;width:100%;padding:14px 16px;
-      border:1px solid rgba(253,224,71,0.78);border-radius:16px;
+      border:1px solid rgba(253,224,71,0.82);border-radius:16px;
       font-family:inherit;font-size:16px;font-weight:900;cursor:pointer;color:#1a0704;
       background:linear-gradient(135deg, #fef08a 0%, #f59e0b 44%, #dc2626 100%);
-      box-shadow:0 14px 34px rgba(220,38,38,0.38);
+      box-shadow:0 14px 36px rgba(220,38,38,0.42);
     }
     .cta-main::after{
       content:'';position:absolute;top:0;left:-120%;width:58%;height:100%;
-      background:linear-gradient(90deg,transparent,rgba(255,255,255,0.42),transparent);
-      animation:shimmer 3s infinite;
+      background:linear-gradient(90deg,transparent,rgba(255,255,255,0.45),transparent);
+      animation:shimmer 2.8s infinite;
     }
     @keyframes shimmer{0%{left:-120%}60%,100%{left:165%}}
 
-    .btn-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+    .btn-row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
     .cta-sec{
-      width:100%;padding:12px 12px;border-radius:14px;
-      border:1px solid rgba(239,68,68,0.68);
-      background:linear-gradient(135deg, rgba(153,27,27,0.62), rgba(24,7,11,0.9));
-      color:#fef2f2;font-family:inherit;font-size:13px;font-weight:800;cursor:pointer;
+      width:100%;padding:11px 10px;border-radius:14px;
+      border:1px solid rgba(239,68,68,0.72);
+      background:linear-gradient(135deg, rgba(153,27,27,0.68), rgba(24,7,11,0.92));
+      color:#fef2f2;font-family:inherit;font-size:12.5px;font-weight:800;cursor:pointer;
     }
 
     .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px}
     .stat{
       background:var(--panel);border:1px solid var(--border);border-radius:18px;
-      padding:13px 8px;text-align:center;box-shadow:0 12px 28px rgba(0,0,0,0.65);
+      padding:13px 8px;text-align:center;box-shadow:0 12px 28px rgba(0,0,0,0.7);
     }
     .stat .val{font-size:20px;font-weight:900;color:#fde047;direction:ltr}
     .stat .lbl{font-size:11.5px;color:var(--muted);margin-top:3px}
@@ -653,84 +706,106 @@ app.get('/', (_req, res) => {
     }
     .vip-tag{
       font-size:10.5px;padding:3px 9px;border-radius:999px;
-      background:rgba(220,38,38,0.28);border:1px solid rgba(245,208,97,0.5);color:#fef08a;
+      background:rgba(220,38,38,0.32);border:1px solid rgba(245,208,97,0.55);color:#fef08a;
     }
+
+    .tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+    .tab-btn{
+      padding:10px;border-radius:13px;border:1px solid rgba(245,208,97,0.4);
+      background:rgba(12,4,8,0.85);color:#fecaca;font-family:inherit;font-weight:800;cursor:pointer;
+    }
+    .tab-btn.active{background:linear-gradient(135deg,rgba(220,38,38,0.58),rgba(245,208,97,0.35));color:#fde047;border-color:#fde047}
+    .media-results{margin-top:12px;display:grid;gap:8px}
+    .track-item{
+      display:flex;align-items:center;gap:10px;padding:9px;border-radius:14px;
+      background:rgba(8,3,6,0.92);border:1px solid rgba(245,208,97,0.35);
+    }
+    .track-item img{width:46px;height:46px;border-radius:10px;object-fit:cover;flex-shrink:0}
+    .track-meta{flex:1;min-width:0;text-align:right}
+    .track-meta strong{display:block;font-size:12.5px;color:#fde047;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .track-meta span{display:block;font-size:11px;color:var(--muted)}
+    .track-dl{
+      padding:6px 10px;border-radius:10px;border:1px solid rgba(245,208,97,0.6);
+      background:rgba(153,27,27,0.6);color:#fff;font-size:11.5px;font-weight:800;text-decoration:none;
+    }
+
     .cmd-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
     .cmd-box{
-      background:rgba(8,3,6,0.88);border:1px solid rgba(239,68,68,0.42);
+      background:rgba(8,3,6,0.9);border:1px solid rgba(239,68,68,0.44);
       border-radius:17px;padding:12px;
     }
     .cmd-box h3{margin:0 0 8px;font-size:13.5px;color:#fde047;border-bottom:1px solid rgba(245,208,97,0.24);padding-bottom:5px}
     .cmd-list{display:flex;flex-wrap:wrap;gap:6px}
     .cmd-chip{
-      background:rgba(127,29,29,0.42);border:1px solid rgba(245,208,97,0.44);
+      background:rgba(127,29,29,0.45);border:1px solid rgba(245,208,97,0.45);
       color:#fef3c7;font-size:11.5px;font-weight:700;padding:4px 8px;border-radius:9px;
       cursor:pointer;font-family:inherit;
     }
     .cmd-chip:active{transform:scale(0.96)}
 
     label{display:block;font-size:12.5px;font-weight:800;color:#fde047;margin-bottom:6px}
-    input{
-      width:100%;padding:13px 14px;border-radius:14px;background:rgba(6,3,6,0.96);
-      color:#fff;border:1px solid rgba(245,208,97,0.5);font-size:15.5px;
-      font-family:inherit;direction:ltr;text-align:center;outline:none;
+    input,select{
+      width:100%;padding:12px 14px;border-radius:14px;background:rgba(6,3,6,0.96);
+      color:#fff;border:1px solid rgba(245,208,97,0.52);font-size:15px;
+      font-family:inherit;outline:none;
     }
-    input:focus{border-color:#ef4444;box-shadow:0 0 0 3px rgba(239,68,68,0.26)}
+    #phone{direction:ltr;text-align:center}
+    input:focus,select:focus{border-color:#ef4444;box-shadow:0 0 0 3px rgba(239,68,68,0.28)}
     .status{margin-top:12px;min-height:20px;text-align:center;font-size:13px;color:#fde047}
     .code-box{
       display:none;margin-top:10px;padding:16px;border-radius:16px;
-      background:rgba(8,3,6,0.97);border:1.5px dashed rgba(245,208,97,0.88);text-align:center;
+      background:rgba(8,3,6,0.97);border:1.5px dashed rgba(245,208,97,0.9);text-align:center;
     }
     .code{font-size:29px;font-weight:900;letter-spacing:5px;color:#fde047;direction:ltr;user-select:all}
     .ttl{margin-top:6px;font-size:12px;color:#fca5a5;font-weight:700}
     .copy-btn{
       margin-top:10px;width:100%;padding:10px 14px;border-radius:12px;
-      border:1px solid rgba(239,68,68,0.7);background:rgba(153,27,27,0.52);
+      border:1px solid rgba(239,68,68,0.72);background:rgba(153,27,27,0.55);
       color:#fecaca;font-family:inherit;font-size:13px;font-weight:800;cursor:pointer;
     }
 
     .guide-sheet{
-      background:rgba(8,3,6,0.9);border:1px solid rgba(245,208,97,0.45);
+      background:rgba(8,3,6,0.92);border:1px solid rgba(245,208,97,0.48);
       border-radius:18px;padding:15px;font-size:13.5px;line-height:1.95;color:#fef2f2;
       white-space:pre-line;
     }
 
     .channel-box{
-      background:linear-gradient(135deg, rgba(153,27,27,0.5), rgba(16,7,11,0.96));
-      border:1px solid rgba(245,208,97,0.52);border-radius:18px;padding:14px;
+      background:linear-gradient(135deg, rgba(153,27,27,0.55), rgba(16,7,11,0.97));
+      border:1px solid rgba(245,208,97,0.55);border-radius:18px;padding:14px;
       font-size:12.5px;color:#fef2f2;line-height:1.65;
     }
     .channel-box a{display:inline-block;margin-top:6px;color:#fde047;font-weight:800;text-decoration:none;word-break:break-all}
 
     .dock{
       position:fixed;bottom:12px;left:50%;transform:translateX(-50%);
-      width:calc(100% - 24px);max-width:530px;z-index:20;
-      display:grid;grid-template-columns:repeat(4,1fr);gap:6px;
-      background:rgba(14,5,9,0.96);border:1px solid var(--border);
-      border-radius:21px;padding:8px;backdrop-filter:blur(18px);
-      box-shadow:0 18px 45px rgba(0,0,0,0.92);
+      width:calc(100% - 24px);max-width:540px;z-index:20;
+      display:grid;grid-template-columns:repeat(5,1fr);gap:4px;
+      background:rgba(14,5,9,0.97);border:1px solid var(--border);
+      border-radius:21px;padding:7px;backdrop-filter:blur(18px);
+      box-shadow:0 18px 45px rgba(0,0,0,0.94);
     }
     .dock a,.dock button{
       text-decoration:none;border:0;background:transparent;font-family:inherit;cursor:pointer;
-      color:#fecaca;font-size:11.5px;font-weight:800;text-align:center;padding:8px 4px;border-radius:13px;
+      color:#fecaca;font-size:10.5px;font-weight:800;text-align:center;padding:8px 2px;border-radius:13px;
     }
-    .dock a.active{background:linear-gradient(135deg,rgba(220,38,38,0.52),rgba(245,208,97,0.32));color:#fde047;border:1px solid rgba(245,208,97,0.58)}
-    @media (max-width:460px){.cmd-grid,.btn-row{grid-template-columns:1fr}}
+    .dock a.active{background:linear-gradient(135deg,rgba(220,38,38,0.56),rgba(245,208,97,0.34));color:#fde047;border:1px solid rgba(245,208,97,0.6)}
+    @media (max-width:480px){.cmd-grid,.btn-row{grid-template-columns:1fr}}
   </style>
 </head>
 <body>
   <div class="wrap">
     <div class="ticker">
-      <div class="ticker-track">👑 زينو ءلل مجاال بيمسي عليكو • ZAINO BOT PRO MAX • VIP BLACK RED GOLD • 👑</div>
+      <div class="ticker-track">👑 زينو ءلل مجاال بيمسي عليكو • ZAINO BOT PRO MAX • VIP PAID EDITION • 👑</div>
     </div>
 
     <div class="topbar">
-      <div class="live-pill"><span class="dot"></span> PRO MAX</div>
+      <div class="live-pill">PRO MAX • VIP</div>
       <div class="brand-mini">
         <div class="avatar"><img src="/assets/banner.jpg" alt="ZAINO" onerror="this.onerror=null;this.src='/assets/bg.jpg';"></div>
         <div>
           <strong>𝒁𝑨𝑰𝑵𝑶 𝑩𝑶𝑻</strong>
-          <span>PRO MAX • VIP EDITION</span>
+          <span>PRO MAX • BLACK RED GOLD</span>
         </div>
       </div>
     </div>
@@ -741,10 +816,11 @@ app.get('/', (_req, res) => {
         <span id="slotBadge" class="slot-badge">0 / ${MAX_ACTIVE_SESSIONS}</span>
       </div>
       <h1 class="crown-title">👑 𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋</h1>
-      <p class="subtitle">زينو ءلل مجاال بيمسي عليكو — اربط حسابك بكود واحد في ثواني.</p>
+      <p class="subtitle">زينو ءلل مجاال بيمسي عليكو — نسخة VIP مدفوعة بأقصى سرعة.</p>
       <button class="cta-main" type="button" onclick="goPair()">👑 ابدأ التنصيب الآن</button>
       <div class="btn-row">
-        <button class="cta-sec" type="button" onclick="document.getElementById('commands').scrollIntoView({behavior:'smooth'})">📜 أقسام الأوامر</button>
+        <button class="cta-sec" type="button" onclick="document.getElementById('media').scrollIntoView({behavior:'smooth'})">🎵 تحميل أغاني</button>
+        <button class="cta-sec" type="button" onclick="document.getElementById('commands').scrollIntoView({behavior:'smooth'})">📜 الأوامر</button>
         <button class="cta-sec" type="button" onclick="openGuide()">📖 شرح التنصيب</button>
       </div>
     </section>
@@ -781,6 +857,37 @@ app.get('/', (_req, res) => {
         <div id="ttlText" class="ttl"></div>
         <button id="copyBtn" type="button" class="copy-btn">نسخ الكود</button>
       </div>
+    </section>
+
+    <section id="media" class="card">
+      <div class="section-title">
+        <span>🎵 تحميل أغاني وفيديو</span>
+        <span class="vip-tag">AUTO</span>
+      </div>
+      <div class="tabs">
+        <button id="tabSearch" class="tab-btn active" type="button" onclick="switchMediaTab('search')">بحث باسم الأغنية</button>
+        <button id="tabUrl" class="tab-btn" type="button" onclick="switchMediaTab('url')">تحميل بلينك فيديو</button>
+      </div>
+
+      <form id="mediaSearchForm">
+        <label for="songQuery">اسم الأغنية أو الفنان</label>
+        <input id="songQuery" placeholder="مثال: ويجز، عمرو دياب، مهرجان...">
+        <button class="cta-main" style="margin-top:10px" type="submit">بحث ومعاينة</button>
+      </form>
+
+      <form id="mediaUrlForm" style="display:none">
+        <label for="mediaUrl">لينك الفيديو أو الأغنية</label>
+        <input id="mediaUrl" placeholder="https://...">
+        <label for="mediaFormat" style="margin-top:8px">الصيغة</label>
+        <select id="mediaFormat">
+          <option value="mp3">MP3 (صوت فقط)</option>
+          <option value="mp4">MP4 (فيديو)</option>
+        </select>
+        <button class="cta-main" style="margin-top:10px" type="submit">استخراج وتحميل</button>
+      </form>
+
+      <div id="mediaStatus" class="status"></div>
+      <div id="mediaResults" class="media-results"></div>
     </section>
 
     <section id="commands" class="card">
@@ -903,7 +1010,8 @@ Link with phone number instead
 
   <nav class="dock">
     <a href="#home" class="active">الرئيسية</a>
-    <a href="#pair">التنصيب</a>
+    <a href="#pair">الربط</a>
+    <a href="#media">الأغاني</a>
     <a href="#commands">الأوامر</a>
     <button type="button" onclick="openGuide()">الشرح</button>
   </nav>
@@ -920,6 +1028,83 @@ Link with phone number instead
     function openGuide() {
       document.getElementById('guide')?.scrollIntoView({ behavior: 'smooth' });
     }
+
+    function switchMediaTab(tab) {
+      const isSearch = tab === 'search';
+      document.getElementById('tabSearch').classList.toggle('active', isSearch);
+      document.getElementById('tabUrl').classList.toggle('active', !isSearch);
+      document.getElementById('mediaSearchForm').style.display = isSearch ? '' : 'none';
+      document.getElementById('mediaUrlForm').style.display = isSearch ? 'none' : '';
+      document.getElementById('mediaStatus').textContent = '';
+      document.getElementById('mediaResults').innerHTML = '';
+    }
+
+    document.getElementById('mediaSearchForm').onsubmit = async (e) => {
+      e.preventDefault();
+      const q = document.getElementById('songQuery').value.trim();
+      const st = document.getElementById('mediaStatus');
+      const box = document.getElementById('mediaResults');
+      if (!q) return;
+      st.textContent = 'جاري البحث...';
+      box.innerHTML = '';
+      try {
+        const r = await fetch('/api/media/search?q=' + encodeURIComponent(q));
+        const d = await r.json();
+        if (!d.items?.length) {
+          st.textContent = d.error || 'مفيش نتائج';
+          return;
+        }
+        st.textContent = 'اختر نتيجة للمعاينة أو التحميل:';
+        box.innerHTML = d.items.map((it) => \`
+          <div class="track-item">
+            <img src="\${it.artwork || '/assets/banner.jpg'}" alt="">
+            <div class="track-meta">
+              <strong>\${it.title}</strong>
+              <span>\${it.artist}</span>
+              \${it.previewUrl ? \`<audio controls preload="none" src="\${it.previewUrl}" style="width:100%;height:26px;margin-top:4px"></audio>\` : ''}
+            </div>
+            \${(it.previewUrl || it.trackViewUrl) ? \`<a class="track-dl" href="\${it.previewUrl || it.trackViewUrl}" target="_blank" rel="noopener">فتح</a>\` : ''}
+          </div>
+        \`).join('');
+      } catch {
+        st.textContent = 'حصل خطأ في البحث';
+      }
+    };
+
+    document.getElementById('mediaUrlForm').onsubmit = async (e) => {
+      e.preventDefault();
+      const url = document.getElementById('mediaUrl').value.trim();
+      const format = document.getElementById('mediaFormat').value;
+      const st = document.getElementById('mediaStatus');
+      const box = document.getElementById('mediaResults');
+      if (!url) return;
+      st.textContent = 'جاري المعالجة...';
+      box.innerHTML = '';
+      try {
+        const r = await fetch('/api/media/download', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url, format })
+        });
+        const d = await r.json();
+        if (!r.ok) {
+          st.textContent = d.error || 'تعذر التحميل';
+          return;
+        }
+        st.textContent = 'تم استخراج الملف:';
+        box.innerHTML = \`
+          <div class="track-item">
+            <div class="track-meta">
+              <strong>\${d.title}</strong>
+              <span>صيغة: \${d.format.toUpperCase()}</span>
+            </div>
+            <a class="track-dl" href="\${d.downloadUrl}" target="_blank" rel="noopener">تحميل</a>
+          </div>
+        \`;
+      } catch {
+        st.textContent = 'حدث خطأ في السيرفر';
+      }
+    };
 
     function formatCode(raw) {
       const clean = String(raw || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
