@@ -71,6 +71,13 @@ const MAX_ACTIVE_SESSIONS = Number(process.env.MAX_SESSIONS || 25);
 
 let cachedGroqModels = { list: [], expiresAt: 0 };
 
+function normalizePhoneInput(raw) {
+  let digits = String(raw || '').replace(/\D/g, '');
+  if (digits.startsWith('00')) digits = digits.slice(2);
+  if (/^01\d{9}$/.test(digits)) digits = '2' + digits;
+  return digits;
+}
+
 function countSavedSessions() {
   try {
     const dirs = fs.readdirSync(sessionsDir, { withFileTypes: true }).filter((d) => d.isDirectory());
@@ -260,7 +267,7 @@ async function askGroqChat(history) {
 }
 
 async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
-  const cleanPhone = String(phone).replace(/\D/g, '');
+  const cleanPhone = normalizePhoneInput(phone);
   const existing = sessions.get(cleanPhone);
 
   if (existing && !forceRestart) {
@@ -497,16 +504,18 @@ app.get('/', (_req, res) => {
   <title>𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&family=Cinzel:wght@700;900&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
   <style>
     :root{
-      --bg:#050507;
-      --panel:rgba(14, 12, 17, 0.86);
-      --border:rgba(212, 175, 55, 0.34);
+      --bg:#050406;
+      --panel:rgba(16, 8, 12, 0.9);
+      --border:rgba(245, 208, 97, 0.42);
+      --crimson:#ef4444;
+      --crimson-dark:#7f1d1d;
       --gold:#f5d061;
-      --crimson:#dc2626;
-      --text:#f8fafc;
-      --muted:#cbd5e1;
+      --gold-deep:#b45309;
+      --text:#fff7ed;
+      --muted:#e2c7c7;
     }
     *{box-sizing:border-box}
     html{scroll-behavior:smooth}
@@ -516,23 +525,26 @@ app.get('/', (_req, res) => {
       font-family:'Cairo',system-ui,sans-serif;
       color:var(--text);
       background:
-        radial-gradient(circle at 50% 10%, rgba(220,38,38,0.22), transparent 45%),
-        radial-gradient(circle at 50% 85%, rgba(212,175,55,0.16), transparent 52%),
-        url('/assets/bg.jpg') center/cover no-repeat fixed,
+        radial-gradient(circle at 50% 0%, rgba(239,68,68,0.34), transparent 46%),
+        radial-gradient(circle at 50% 90%, rgba(245,208,97,0.2), transparent 55%),
         var(--bg);
-      padding:16px 14px 96px;
-      position:relative;
+      padding:16px 14px 98px;
       overflow-x:hidden;
     }
-    body::before{
-      content:'';
-      position:fixed;
-      inset:0;
-      background:linear-gradient(180deg, rgba(5,5,7,0.72) 0%, rgba(5,5,7,0.86) 55%, rgba(5,5,7,0.96) 100%);
-      pointer-events:none;
-      z-index:0;
+    .wrap{position:relative;z-index:1;width:100%;max-width:540px;margin:0 auto}
+
+    .sponsor-banner{
+      text-align:center;
+      font-size:12.5px;
+      font-weight:900;
+      color:#fde047;
+      background:linear-gradient(90deg, rgba(127,29,29,0.55), rgba(245,208,97,0.18), rgba(127,29,29,0.55));
+      border:1px solid rgba(245,208,97,0.55);
+      border-radius:999px;
+      padding:6px 14px;
+      margin-bottom:12px;
+      box-shadow:0 0 24px rgba(239,68,68,0.22);
     }
-    .wrap{position:relative;z-index:1;width:100%;max-width:520px;margin:0 auto}
 
     .topbar{
       display:flex;align-items:center;justify-content:space-between;gap:10px;
@@ -541,143 +553,148 @@ app.get('/', (_req, res) => {
     }
     .live-pill{
       display:inline-flex;align-items:center;gap:6px;
-      background:rgba(20,83,45,0.55);border:1px solid rgba(74,222,128,0.45);
-      color:#86efac;font-size:12px;font-weight:800;padding:5px 11px;border-radius:999px;
+      background:rgba(127,29,29,0.5);border:1px solid rgba(248,113,113,0.55);
+      color:#fecaca;font-size:12px;font-weight:800;padding:5px 12px;border-radius:999px;
     }
-    .dot{width:8px;height:8px;border-radius:50%;background:#4ade80;box-shadow:0 0 10px #4ade80}
+    .dot{width:8px;height:8px;border-radius:50%;background:#ef4444;box-shadow:0 0 10px #ef4444}
     .brand-mini{display:flex;align-items:center;gap:10px;text-align:right}
-    .brand-mini strong{display:block;font-size:13.5px;color:#fde047;line-height:1.2}
+    .brand-mini strong{display:block;font-size:14px;color:#fde047;line-height:1.2}
     .brand-mini span{display:block;font-size:10.5px;color:#fca5a5;letter-spacing:1.2px}
     .avatar{
-      width:40px;height:40px;border-radius:50%;overflow:hidden;
-      border:1.5px solid var(--gold);background:#141118;flex-shrink:0;
+      width:44px;height:44px;border-radius:50%;overflow:hidden;
+      border:2px solid var(--gold);background:linear-gradient(135deg,#7f1d1d,#14080c);
+      display:grid;place-items:center;color:#fde047;font-weight:900;flex-shrink:0;
     }
-    .avatar img{width:100%;height:100%;object-fit:cover}
+    .avatar img{width:100%;height:100%;object-fit:cover;display:block}
 
     .card{
       background:var(--panel);border:1px solid var(--border);border-radius:22px;
       padding:20px 18px;backdrop-filter:blur(16px);margin-bottom:14px;
-      box-shadow:0 20px 60px rgba(0,0,0,0.75), inset 0 1px 0 rgba(255,255,255,0.06);
+      box-shadow:0 22px 60px rgba(0,0,0,0.82), 0 0 0 1px rgba(239,68,68,0.16);
     }
     .hero-art{
       width:100%;aspect-ratio:16/9;border-radius:16px;overflow:hidden;
-      border:1px solid rgba(212,175,55,0.28);margin-bottom:14px;
-      background:#09080c url('/assets/bg.jpg') center/cover no-repeat;
-      position:relative;
+      border:1.5px solid rgba(245,208,97,0.5);margin-bottom:14px;
+      background:
+        linear-gradient(135deg, rgba(127,29,29,0.75), rgba(10,7,10,0.92)),
+        url('/assets/bg.jpg') center/cover no-repeat;
+      position:relative;display:flex;align-items:flex-end;padding:14px;
     }
-    .hero-art::after{
-      content:'';position:absolute;inset:0;
-      background:linear-gradient(180deg, transparent 40%, rgba(5,5,7,0.88) 100%);
+    .hero-badge{
+      background:rgba(5,4,6,0.82);border:1px solid rgba(245,208,97,0.65);
+      color:#fde047;font-size:12px;font-weight:900;padding:5px 12px;border-radius:999px;
     }
     h1{
-      margin:0;text-align:center;font-size:20px;font-weight:900;white-space:pre-wrap;
-      background:linear-gradient(180deg, #fff3b0 0%, #eab308 55%, #92400e 100%);
+      margin:0;text-align:center;font-size:21px;font-weight:900;white-space:pre-wrap;
+      background:linear-gradient(180deg, #fff3b0 0%, #f59e0b 48%, #ef4444 100%);
       -webkit-background-clip:text;-webkit-text-fill-color:transparent;
     }
     .subtitle{margin:6px 0 14px;text-align:center;font-size:13px;color:var(--muted)}
 
     .cta-main{
-      width:100%;padding:14px 16px;border:0;border-radius:15px;
+      width:100%;padding:14px 16px;border:1px solid rgba(253,224,71,0.65);border-radius:15px;
       font-family:inherit;font-size:16px;font-weight:900;cursor:pointer;
-      color:#1a0f00;
-      background:linear-gradient(135deg, #fde047 0%, #eab308 55%, #b45309 100%);
-      box-shadow:0 12px 28px rgba(234,179,8,0.28);
+      color:#1a0905;
+      background:linear-gradient(135deg, #fde047 0%, #f59e0b 45%, #dc2626 100%);
+      box-shadow:0 12px 30px rgba(220,38,38,0.32);
     }
     .cta-sec{
       width:100%;margin-top:10px;padding:12px 16px;border-radius:14px;
-      border:1px solid rgba(220,38,38,0.5);background:rgba(127,29,29,0.28);
-      color:#fecaca;font-family:inherit;font-size:13.5px;font-weight:700;cursor:pointer;
+      border:1px solid rgba(239,68,68,0.65);background:linear-gradient(135deg, rgba(153,27,27,0.55), rgba(24,8,12,0.85));
+      color:#fef2f2;font-family:inherit;font-size:13.5px;font-weight:800;cursor:pointer;
     }
 
-    .stats{
-      display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px;
-    }
+    .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px}
     .stat{
       background:var(--panel);border:1px solid var(--border);border-radius:16px;
-      padding:13px 8px;text-align:center;backdrop-filter:blur(12px);
+      padding:13px 8px;text-align:center;
     }
     .stat .val{font-size:20px;font-weight:900;color:#fde047;direction:ltr}
     .stat .lbl{font-size:11.5px;color:var(--muted);margin-top:3px}
 
     .section-title{
       display:flex;align-items:center;justify-content:space-between;
-      margin:0 0 12px;font-size:15px;font-weight:900;color:#fde68a;
+      margin:0 0 12px;font-size:15.5px;font-weight:900;color:#fde047;
     }
     .cmd-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
     .cmd-box{
-      background:rgba(5,5,7,0.72);border:1px solid rgba(212,175,55,0.22);
+      background:rgba(8,4,6,0.82);border:1px solid rgba(239,68,68,0.36);
       border-radius:16px;padding:12px;
     }
-    .cmd-box h3{margin:0 0 6px;font-size:13.5px;color:#fca5a5}
+    .cmd-box h3{margin:0 0 8px;font-size:13.5px;color:#fde047;border-bottom:1px solid rgba(245,208,97,0.2);padding-bottom:5px}
     .cmd-list{display:flex;flex-wrap:wrap;gap:6px}
     .cmd-chip{
-      background:rgba(234,179,8,0.12);border:1px solid rgba(234,179,8,0.35);
-      color:#fde047;font-size:12px;font-weight:700;padding:4px 9px;border-radius:9px;
+      background:rgba(127,29,29,0.36);border:1px solid rgba(245,208,97,0.38);
+      color:#fef3c7;font-size:11.5px;font-weight:700;padding:4px 8px;border-radius:9px;
       cursor:pointer;font-family:inherit;
     }
     .cmd-chip:active{transform:scale(0.96)}
 
-    label{display:block;font-size:12.5px;font-weight:700;color:#fde68a;margin-bottom:6px}
+    label{display:block;font-size:12.5px;font-weight:800;color:#fde047;margin-bottom:6px}
     input{
-      width:100%;padding:13px 14px;border-radius:14px;background:rgba(5,5,7,0.9);
-      color:#fff;border:1px solid rgba(212,175,55,0.36);font-size:15.5px;
+      width:100%;padding:13px 14px;border-radius:14px;background:rgba(6,4,6,0.94);
+      color:#fff;border:1px solid rgba(245,208,97,0.45);font-size:15.5px;
       font-family:inherit;direction:ltr;text-align:center;outline:none;
     }
-    input:focus{border-color:var(--gold);box-shadow:0 0 0 3px rgba(245,208,97,0.2)}
-    .status{margin-top:12px;min-height:20px;text-align:center;font-size:13px;color:#fde68a}
+    input:focus{border-color:#ef4444;box-shadow:0 0 0 3px rgba(239,68,68,0.24)}
+    .status{margin-top:12px;min-height:20px;text-align:center;font-size:13px;color:#fde047}
     .code-box{
       display:none;margin-top:10px;padding:15px;border-radius:16px;
-      background:rgba(5,5,7,0.92);border:1px dashed rgba(245,208,97,0.65);text-align:center;
+      background:rgba(8,4,6,0.95);border:1px dashed rgba(245,208,97,0.8);text-align:center;
     }
     .code{font-size:28px;font-weight:900;letter-spacing:6px;color:#fde047;direction:ltr;user-select:all}
     .copy-btn{
       margin-top:10px;width:100%;padding:9px 14px;border-radius:11px;
-      border:1px solid rgba(220,38,38,0.55);background:rgba(127,29,29,0.35);
+      border:1px solid rgba(239,68,68,0.65);background:rgba(153,27,27,0.45);
       color:#fecaca;font-family:inherit;font-size:13px;font-weight:700;cursor:pointer;
     }
 
     .channel-box{
-      background:linear-gradient(135deg, rgba(127,29,29,0.28), rgba(15,14,18,0.9));
-      border:1px solid rgba(212,175,55,0.3);border-radius:18px;padding:14px;
-      font-size:12.5px;color:#e2e8f0;line-height:1.65;
+      background:linear-gradient(135deg, rgba(153,27,27,0.42), rgba(16,8,12,0.94));
+      border:1px solid rgba(245,208,97,0.45);border-radius:18px;padding:14px;
+      font-size:12.5px;color:#fef2f2;line-height:1.65;
     }
     .channel-box a{display:inline-block;margin-top:6px;color:#fde047;font-weight:800;text-decoration:none;word-break:break-all}
 
     .dock{
       position:fixed;bottom:12px;left:50%;transform:translateX(-50%);
-      width:calc(100% - 24px);max-width:500px;z-index:20;
+      width:calc(100% - 24px);max-width:520px;z-index:20;
       display:grid;grid-template-columns:repeat(4,1fr);gap:6px;
-      background:rgba(12,11,15,0.92);border:1px solid var(--border);
+      background:rgba(15,6,9,0.95);border:1px solid var(--border);
       border-radius:20px;padding:8px;backdrop-filter:blur(16px);
-      box-shadow:0 16px 40px rgba(0,0,0,0.8);
+      box-shadow:0 16px 40px rgba(0,0,0,0.88);
     }
     .dock a{
-      text-decoration:none;color:#cbd5e1;font-size:11.5px;font-weight:800;
+      text-decoration:none;color:#fecaca;font-size:11.5px;font-weight:800;
       text-align:center;padding:8px 4px;border-radius:13px;
     }
-    .dock a.active{background:rgba(234,179,8,0.18);color:#fde047;border:1px solid rgba(234,179,8,0.35)}
-    @media (max-width:440px){.cmd-grid{grid-template-columns:1fr}}
+    .dock a.active{background:linear-gradient(135deg,rgba(220,38,38,0.45),rgba(245,208,97,0.28));color:#fde047;border:1px solid rgba(245,208,97,0.5)}
+    @media (max-width:460px){.cmd-grid{grid-template-columns:1fr}}
   </style>
 </head>
 <body>
   <div class="wrap">
+    <div class="sponsor-banner">👑 برعايه زينو ءلــل مجـاال 👑</div>
+
     <div class="topbar">
-      <div class="live-pill"><span class="dot"></span> شغال</div>
+      <div class="live-pill"><span class="dot"></span> VIP شغال</div>
       <div class="brand-mini">
-        <div class="avatar"><img src="/assets/bg.jpg" alt="ZAINO"></div>
+        <div class="avatar"><img src="/assets/bg.jpg" alt="ZAINO" onerror="this.style.display='none';this.parentElement.textContent='👑';"></div>
         <div>
           <strong>ZAINO BOT</strong>
-          <span>DARK • POWER • CONTROL</span>
+          <span>VIP • BLACK • RED • GOLD</span>
         </div>
       </div>
     </div>
 
     <section id="home" class="card">
-      <div class="hero-art"></div>
+      <div class="hero-art">
+        <span class="hero-badge">👑 ZAINO VIP EDITION</span>
+      </div>
       <h1>𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋</h1>
       <p class="subtitle">اربط حسابك بكود واحد، وابدأ تستخدم البوت في ثواني.</p>
-      <button class="cta-main" type="button" onclick="goPair()">⚡ ابدأ التنصيب الآن</button>
-      <button class="cta-sec" type="button" onclick="document.getElementById('commands').scrollIntoView({behavior:'smooth'})">📜 تصفح الأوامر السريعة</button>
+      <button class="cta-main" type="button" onclick="goPair()">👑 ابدأ التنصيب الآن</button>
+      <button class="cta-sec" type="button" onclick="document.getElementById('commands').scrollIntoView({behavior:'smooth'})">📜 تصفح أقسام الأوامر</button>
     </section>
 
     <div class="stats">
@@ -699,10 +716,10 @@ app.get('/', (_req, res) => {
       <div class="section-title">
         <span>تنصيب البوت برقم الهاتف</span>
       </div>
-      <p class="subtitle" style="text-align:right;margin-top:0">اكتب رقمك الدولي بدون أصفار بادئة أو + (مثال: 201012345678)، ثم أدخل الكود في <b>واتساب ← الأجهزة المرتبطة ← الربط برقم الهاتف</b>.</p>
+      <p class="subtitle" style="text-align:right;margin-top:0">اكتب رقمك بأي صيغة (<b>01096593329</b> أو <b>201096593329</b>)، ثم أدخل الكود في <b>واتساب ← الأجهزة المرتبطة ← الربط برقم الهاتف</b>.</p>
       <form id="f">
-        <label for="phone">رقم الواتساب الدولي</label>
-        <input id="phone" placeholder="201012345678" required>
+        <label for="phone">رقم الواتساب</label>
+        <input id="phone" placeholder="01096593329 أو 201096593329" required>
         <button id="btn" class="cta-main" type="submit">توليد كود الربط</button>
       </form>
       <div id="out" class="status"></div>
@@ -714,27 +731,83 @@ app.get('/', (_req, res) => {
 
     <section id="commands" class="card">
       <div class="section-title">
-        <span>الأوامر (اضغط للنسخ)</span>
+        <span>أقسام الأوامر (اضغط للنسخ)</span>
       </div>
       <div class="cmd-grid">
         <div class="cmd-box">
-          <h3>التشغيل والحالة</h3>
+          <h3>👑 أوامر البوت (.امر)</h3>
           <div class="cmd-list">
-            <button class="cmd-chip" type="button" data-cmd=".بوت">.بوت</button>
-            <button class="cmd-chip" type="button" data-cmd="ping">ping</button>
-            <button class="cmd-chip" type="button" data-cmd="معلومات">معلومات</button>
+            <button class="cmd-chip" type="button" data-cmd=".اوامر">.اوامر</button>
+            <button class="cmd-chip" type="button" data-cmd=".امر">.امر</button>
+            <button class="cmd-chip" type="button" data-cmd=".وقف">.وقف</button>
+            <button class="cmd-chip" type="button" data-cmd=".بوت نام">.بوت نام</button>
+            <button class="cmd-chip" type="button" data-cmd=".بوت اصحي">.بوت اصحي</button>
+            <button class="cmd-chip" type="button" data-cmd=".بوت خاص">.بوت خاص</button>
+            <button class="cmd-chip" type="button" data-cmd=".فحص_مكتبات">.فحص_مكتبات</button>
+            <button class="cmd-chip" type="button" data-cmd=".حاله_كرتش">.حاله_كرتش</button>
+            <button class="cmd-chip" type="button" data-cmd=".mp3">.mp3</button>
+            <button class="cmd-chip" type="button" data-cmd=".رابط">.رابط</button>
+            <button class="cmd-chip" type="button" data-cmd=".ستيكر">.ستيكر</button>
+            <button class="cmd-chip" type="button" data-cmd=".استرجاع_رسائل">.استرجاع_رسائل</button>
+            <button class="cmd-chip" type="button" data-cmd=".استرجاع_صوره">.استرجاع_صوره</button>
+            <button class="cmd-chip" type="button" data-cmd=".استرجاع فيديو">.استرجاع فيديو</button>
+            <button class="cmd-chip" type="button" data-cmd="منشن">منشن</button>
+            <button class="cmd-chip" type="button" data-cmd=".زرف">.زرف</button>
           </div>
         </div>
+
         <div class="cmd-box">
-          <h3>الذكاء والقوائم</h3>
+          <h3>💥 قسم الكراش</h3>
           <div class="cmd-list">
-            <button class="cmd-chip" type="button" data-cmd=".اوامريي">.اوامريي</button>
-            <button class="cmd-chip" type="button" data-cmd=".ai">.ai</button>
-            <button class="cmd-chip" type="button" data-cmd=".شات افتح">.شات افتح</button>
-            <button class="cmd-chip" type="button" data-cmd=".شات اقفل">.شات اقفل</button>
-            <button class="cmd-chip" type="button" data-cmd=".اوامر">.اوامر</button>
-            <button class="cmd-chip" type="button" data-cmd="اوامر">اوامر</button>
-            <button class="cmd-chip" type="button" data-cmd="!ping">!ping</button>
+            <button class="cmd-chip" type="button" data-cmd=".طير 100">.طير</button>
+            <button class="cmd-chip" type="button" data-cmd=".كراش 30">.كراش</button>
+            <button class="cmd-chip" type="button" data-cmd=".كراش تدمير 20">.كراش تدمير</button>
+            <button class="cmd-chip" type="button" data-cmd=".كرتش 15">.كرتش</button>
+            <button class="cmd-chip" type="button" data-cmd=".كراتش 15">.كراتش</button>
+            <button class="cmd-chip" type="button" data-cmd=".رخامه 20">.رخامه</button>
+            <button class="cmd-chip" type="button" data-cmd=".رخامهه 100">.رخامهه</button>
+            <button class="cmd-chip" type="button" data-cmd=".رشق">.رشق</button>
+            <button class="cmd-chip" type="button" data-cmd=".رشقق">.رشقق</button>
+          </div>
+        </div>
+
+        <div class="cmd-box">
+          <h3>🎮 قسم الألعاب</h3>
+          <div class="cmd-list">
+            <button class="cmd-chip" type="button" data-cmd="xo">xo</button>
+            <button class="cmd-chip" type="button" data-cmd=".ممنوع">.ممنوع</button>
+            <button class="cmd-chip" type="button" data-cmd=".فيلم">.فيلم</button>
+            <button class="cmd-chip" type="button" data-cmd=".مافيا">.مافيا</button>
+            <button class="cmd-chip" type="button" data-cmd=".تصويت 1">.تصويت</button>
+            <button class="cmd-chip" type="button" data-cmd=".غاره">.غاره</button>
+            <button class="cmd-chip" type="button" data-cmd=".مبارزه">.مبارزه</button>
+            <button class="cmd-chip" type="button" data-cmd=".روليت_روسي">.روليت_روسي</button>
+            <button class="cmd-chip" type="button" data-cmd=".رهان_نرد">.رهان_نرد</button>
+            <button class="cmd-chip" type="button" data-cmd=".بروفايلي">.بروفايلي</button>
+            <button class="cmd-chip" type="button" data-cmd=".بنك">.بنك</button>
+            <button class="cmd-chip" type="button" data-cmd=".توب">.توب</button>
+            <button class="cmd-chip" type="button" data-cmd=".درع">.درع</button>
+            <button class="cmd-chip" type="button" data-cmd=".سرقه">.سرقه</button>
+          </div>
+        </div>
+
+        <div class="cmd-box">
+          <h3>😂 أوامر ترفيهية</h3>
+          <div class="cmd-list">
+            <button class="cmd-chip" type="button" data-cmd=".نكته">.نكته</button>
+            <button class="cmd-chip" type="button" data-cmd=".انصحني">.انصحني</button>
+            <button class="cmd-chip" type="button" data-cmd=".ديني">.ديني</button>
+            <button class="cmd-chip" type="button" data-cmd=".رعب">.رعب</button>
+            <button class="cmd-chip" type="button" data-cmd=".فضيحه">.فضيحه</button>
+            <button class="cmd-chip" type="button" data-cmd=".تحقيق">.تحقيق</button>
+            <button class="cmd-chip" type="button" data-cmd=".حظك">.حظك</button>
+            <button class="cmd-chip" type="button" data-cmd=".حب">.حب</button>
+            <button class="cmd-chip" type="button" data-cmd=".نسبه_غباء">.نسبه_غباء</button>
+            <button class="cmd-chip" type="button" data-cmd=".نسبه_ذكاء">.نسبه_ذكاء</button>
+            <button class="cmd-chip" type="button" data-cmd=".نسبه_هبد">.نسبه_هبد</button>
+            <button class="cmd-chip" type="button" data-cmd=".زينو">.زينو</button>
+            <button class="cmd-chip" type="button" data-cmd=".عمك">.عمك</button>
+            <button class="cmd-chip" type="button" data-cmd=".بوت">.بوت</button>
           </div>
         </div>
       </div>
@@ -742,7 +815,7 @@ app.get('/', (_req, res) => {
     </section>
 
     <div class="channel-box">
-      <div>Follow the 𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋 channel on WhatsApp:</div>
+      <div>👑 برعايه زينو ءلــل مجـاال — Follow 𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋:</div>
       <a href="https://whatsapp.com/channel/0029VbEWC3v3bbV7m3HWq42R" target="_blank" rel="noopener">https://whatsapp.com/channel/0029VbEWC3v3bbV7m3HWq42R</a>
     </div>
   </div>
@@ -831,10 +904,10 @@ app.get('/', (_req, res) => {
 });
 
 app.post('/api/pair', async (req, res) => {
-  const phone = String(req.body?.phone || '').replace(/\D/g, '');
+  const phone = normalizePhoneInput(req.body?.phone);
   const forceRestart = Boolean(req.body?.forceRestart);
   if (phone.length < 8 || phone.length > 15) {
-    return res.status(400).json({ error: 'رقم غير صالح، اكتب الرقم الدولي كاملًا' });
+    return res.status(400).json({ error: 'رقم غير صالح، اكتب الرقم بصيغة 010xxxxxxxx أو 2010xxxxxxxx' });
   }
 
   const lastReq = pairCooldown.get(phone) || 0;
