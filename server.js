@@ -82,6 +82,13 @@ const sessions = new Map(); // cleanPhone -> { sock, status, code, updatedAt }
 const pairCooldown = new Map(); // cleanPhone -> timestamp
 const aiChatSessions = new Map(); // `${cleanPhone}:${jid}` -> { active, history }
 const recentBotTexts = new Map(); // `${cleanPhone}:${jid}` -> Set/Array of recent normalized bot texts
+const runtimeOwners = new Set(
+  String(process.env.BOT_OWNERS || '')
+    .split(',')
+    .map((s) => s.replace(/\D/g, ''))
+    .filter(Boolean)
+);
+const extraDataPath = path.resolve('./extraData.json');
 const sessionsDir = path.resolve('./sessions');
 fs.mkdirSync(sessionsDir, { recursive: true });
 
@@ -94,6 +101,29 @@ function normalizePhoneInput(raw) {
   if (digits.startsWith('00')) digits = digits.slice(2);
   if (/^01\d{9}$/.test(digits)) digits = '2' + digits;
   return digits;
+}
+
+function syncRuntimeOwnersEnv() {
+  const merged = [...new Set([...runtimeOwners].filter(Boolean))];
+  process.env.BOT_OWNERS = merged.join(',');
+  return merged;
+}
+
+function registerInstallerOwner(phone, privateMode = null) {
+  const clean = normalizePhoneInput(phone);
+  if (clean) {
+    runtimeOwners.add(clean);
+    syncRuntimeOwnersEnv();
+  }
+  if (typeof privateMode === 'boolean') {
+    try {
+      const current = fs.existsSync(extraDataPath)
+        ? JSON.parse(fs.readFileSync(extraDataPath, 'utf8'))
+        : {};
+      current.privateMode = privateMode;
+      fs.writeFileSync(extraDataPath, JSON.stringify(current));
+    } catch {}
+  }
 }
 
 function countSavedSessions() {
@@ -543,6 +573,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
     if (connection === 'open') {
       entry.status = 'open';
       entry.code = null;
+      registerInstallerOwner(cleanPhone);
     } else if (connection === 'close') {
       sessions.delete(cleanPhone);
       if (statusCode === DisconnectReason.loggedOut) {
@@ -565,6 +596,7 @@ app.get('/api/stats', (_req, res) => {
     linkedAccounts: countSavedSessions(),
     activeSessions: sessions.size,
     maxSessions: MAX_ACTIVE_SESSIONS,
+    ownersCount: runtimeOwners.size,
     uptimeLabel: '24/7',
     pairTimeLabel: '~10s',
   });
@@ -696,6 +728,11 @@ app.get('/', (_req, res) => {
       color:#fef08a;font-size:11.5px;font-weight:900;padding:5px 12px;border-radius:999px;
       box-shadow:0 0 16px rgba(34,211,238,0.25);
     }
+    .live-dot{
+      width:8px;height:8px;border-radius:50%;background:#22d3ee;
+      box-shadow:0 0 10px #22d3ee;animation:pulseDot 1.4s ease-in-out infinite;
+    }
+    @keyframes pulseDot{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.35);opacity:0.55}}
     .brand-mini{display:flex;align-items:center;gap:10px;text-align:right}
     .brand-mini strong{display:block;font-size:14.5px;color:#fde047;line-height:1.15;text-shadow:0 0 10px rgba(245,208,97,0.4)}
     .brand-mini span{display:block;font-size:10px;color:#67e8f9;letter-spacing:1.3px;font-weight:800}
@@ -833,8 +870,22 @@ app.get('/', (_req, res) => {
       color:#fff;border:1px solid rgba(245,208,97,0.52);font-size:15px;
       font-family:inherit;outline:none;
     }
-    #phone{direction:ltr;text-align:center}
+    #phone,#ownerPhone{direction:ltr;text-align:center}
     input:focus,select:focus{border-color:#22d3ee;box-shadow:0 0 0 3px rgba(34,211,238,0.24)}
+    .quick-opts{display:grid;grid-template-columns:1fr auto;gap:8px;margin-top:8px;align-items:center}
+    .toggle-pill{
+      display:flex;align-items:center;gap:6px;padding:10px 12px;border-radius:14px;
+      background:rgba(12,4,10,0.95);border:1px solid rgba(34,211,238,0.45);
+      font-size:12px;font-weight:800;color:#e0f2fe;cursor:pointer;
+    }
+    .toggle-pill input{width:auto;margin:0}
+    .terminal-box{
+      margin-top:12px;padding:10px 12px;border-radius:14px;
+      background:#050207;border:1px solid rgba(168,85,247,0.48);
+      font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;
+      color:#67e8f9;direction:ltr;text-align:left;max-height:110px;overflow:auto;
+      line-height:1.55;
+    }
     .status{margin-top:12px;min-height:20px;text-align:center;font-size:13px;color:#fde047}
     .code-box{
       display:none;margin-top:10px;padding:16px;border-radius:16px;
@@ -878,7 +929,7 @@ app.get('/', (_req, res) => {
       background:linear-gradient(135deg,rgba(255,46,76,0.6),rgba(168,85,247,0.42));
       color:#fde047;border:1px solid rgba(34,211,238,0.6);
     }
-    @media (max-width:480px){.cmd-grid,.btn-row{grid-template-columns:1fr}}
+    @media (max-width:480px){.cmd-grid,.btn-row,.quick-opts{grid-template-columns:1fr}}
   </style>
 </head>
 <body>
@@ -889,7 +940,7 @@ app.get('/', (_req, res) => {
     </div>
 
     <div class="topbar">
-      <div class="live-pill">LED PRO MAX</div>
+      <div class="live-pill"><span class="live-dot"></span><span id="pingPill">ONLINE • LED PRO MAX</span></div>
       <div class="brand-mini">
         <div class="avatar"><img src="/assets/banner.jpg" alt="ZAINO" onerror="this.onerror=null;this.src='/assets/bg.jpg';"></div>
         <div>
@@ -938,7 +989,11 @@ app.get('/', (_req, res) => {
       <form id="f">
         <label for="phone">رقم الواتساب</label>
         <input id="phone" placeholder="01096593329 أو 201096593329" required>
-        <button id="btn" class="cta-main" type="submit">توليد كود الربط</button>
+        <div class="quick-opts">
+          <input id="ownerPhone" placeholder="رقم مالك إضافي لـ .بوت خاص (اختياري)">
+          <label class="toggle-pill"><input id="privateModeToggle" type="checkbox"> وضع خاص</label>
+        </div>
+        <button id="btn" class="cta-main" style="margin-top:10px" type="submit">توليد كود الربط</button>
       </form>
       <div id="out" class="status"></div>
       <div id="codeBox" class="code-box">
@@ -946,6 +1001,7 @@ app.get('/', (_req, res) => {
         <div id="ttlText" class="ttl"></div>
         <button id="copyBtn" type="button" class="copy-btn">نسخ الكود</button>
       </div>
+      <div id="termLog" class="terminal-box">[ZAINO LED] Ready to pair session...</div>
     </section>
 
     <section id="media" class="card">
@@ -1109,6 +1165,16 @@ Link with phone number instead
   <script>
     let ttlTimer = null;
 
+    function pushTermLog(line) {
+      const el = document.getElementById('termLog');
+      if (!el) return;
+      const stamp = new Date().toLocaleTimeString('en-GB', { hour12: false });
+      const rows = el.textContent.split('\\n').slice(-8);
+      rows.push('[' + stamp + '] ' + line);
+      el.textContent = rows.join('\\n');
+      el.scrollTop = el.scrollHeight;
+    }
+
     function goPair() {
       const el = document.getElementById('pair');
       el.scrollIntoView({ behavior: 'smooth' });
@@ -1220,9 +1286,13 @@ Link with phone number instead
     }
 
     async function refreshStats() {
+      const t0 = performance.now();
       try {
         const r = await fetch('/api/stats');
         const d = await r.json();
+        const ms = Math.max(1, Math.round(performance.now() - t0));
+        const pill = document.getElementById('pingPill');
+        if (pill) pill.textContent = 'ONLINE • ' + ms + 'ms';
         if (typeof d.linkedAccounts === 'number') {
           document.getElementById('linkedCount').textContent = d.linkedAccounts;
         }
@@ -1259,6 +1329,8 @@ Link with phone number instead
 
     const f = document.getElementById('f');
     const phone = document.getElementById('phone');
+    const ownerPhone = document.getElementById('ownerPhone');
+    const privateModeToggle = document.getElementById('privateModeToggle');
     const btn = document.getElementById('btn');
     const out = document.getElementById('out');
     const codeBox = document.getElementById('codeBox');
@@ -1269,6 +1341,7 @@ Link with phone number instead
       try {
         await navigator.clipboard.writeText(codeVal.textContent.replace(/-/g, '').trim());
         copyBtn.textContent = 'تم النسخ ✓';
+        pushTermLog('Pairing code copied to clipboard.');
         setTimeout(() => (copyBtn.textContent = 'نسخ الكود'), 1800);
       } catch {}
     };
@@ -1279,11 +1352,17 @@ Link with phone number instead
       codeBox.style.display = 'none';
       clearInterval(ttlTimer);
       out.textContent = 'جاري توليد كود الربط...';
+      pushTermLog('Requesting pairing code for ' + phone.value.trim() + '...');
       try {
         const r = await fetch('/api/pair', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ phone: phone.value, forceRestart: true })
+          body: JSON.stringify({
+            phone: phone.value,
+            ownerPhone: ownerPhone?.value || '',
+            privateMode: Boolean(privateModeToggle?.checked),
+            forceRestart: true
+          })
         });
         const d = await r.json();
         if (d.code) {
@@ -1291,12 +1370,15 @@ Link with phone number instead
           codeVal.textContent = formatCode(d.code);
           codeBox.style.display = 'block';
           startCodeTtl(30);
+          pushTermLog('Code ready (' + d.state + ') • TTL 30s.');
           refreshStats();
         } else {
           out.textContent = d.error || 'تعذر التوليد';
+          pushTermLog('ERR: ' + (d.error || 'failed'));
         }
       } catch {
         out.textContent = 'حدث خطأ في الاتصال بالسيرفر';
+        pushTermLog('ERR: network failure');
       } finally {
         btn.disabled = false;
       }
@@ -1308,6 +1390,8 @@ Link with phone number instead
 
 app.post('/api/pair', async (req, res) => {
   const phone = normalizePhoneInput(req.body?.phone);
+  const ownerPhone = normalizePhoneInput(req.body?.ownerPhone);
+  const privateMode = typeof req.body?.privateMode === 'boolean' ? req.body.privateMode : null;
   const forceRestart = Boolean(req.body?.forceRestart);
   if (phone.length < 8 || phone.length > 15) {
     return res.status(400).json({ error: 'رقم غير صالح، اكتب الرقم بصيغة 010xxxxxxxx أو 2010xxxxxxxx' });
@@ -1318,6 +1402,10 @@ app.post('/api/pair', async (req, res) => {
     return res.status(429).json({ error: 'انتظر بضع ثوانٍ قبل طلب كود جديد لنفس الرقم' });
   }
   pairCooldown.set(phone, Date.now());
+  registerInstallerOwner(phone, privateMode);
+  if (ownerPhone.length >= 8) {
+    registerInstallerOwner(ownerPhone);
+  }
 
   let responded = false;
   const finish = (status, payload) => {
