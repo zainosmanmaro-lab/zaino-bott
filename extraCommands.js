@@ -110,6 +110,7 @@ const KNOWN_COMMANDS = [
   ".اوامر", "اوامر", ".هيلب", "!help", ".امر", "امر", ".وقف", "وقف",
   ".كراش تدمير", ".كراش", ".كراتش", ".كرتش", ".حاله_كرتش", ".حالة_كرتش",
   ".فحص_مكتبات",
+  ".بوت نام", ".بوت اصحي", ".بوت خاص",
   ".طير", ".رخامهه", ".رخامه", ".رشق", "رشق", ".رشقق", "رشقق",
   "منشن", ".منشن", ".برا", "برا", ".طرد", "طرد", ".كتم", "كتم",
   ".الغاء_كتم", ".فك الكتم", "فك الكتم", ".رول", ".ترقية", "ترقية",
@@ -401,6 +402,14 @@ function isOwner(m, sender, cleanPhone) {
   return Boolean(senderNum && (DEFAULT_OWNERS.map(normalizePhoneEG).includes(senderNum) || PROTECTED_DEV_PHONES.includes(senderNum)));
 }
 
+function isInstallerOwner(m, sender, cleanPhone) {
+  if (m?.key?.fromMe) return true;
+  const senderNum = normalizePhoneEG(sender);
+  const botNum = normalizePhoneEG(cleanPhone);
+  if (senderNum && botNum && senderNum === botNum) return true;
+  return Boolean(senderNum && (DEFAULT_OWNERS.map(normalizePhoneEG).includes(senderNum) || PROTECTED_DEV_PHONES.includes(senderNum)));
+}
+
 function pick(arr) {
   if (!Array.isArray(arr) || !arr.length) return "";
   return arr[Math.floor(Math.random() * arr.length)];
@@ -427,7 +436,9 @@ function loadData() {
         images: d.images || {},
         videos: d.videos || {},
         reminders: d.reminders || [],
-        welcome: d.welcome || {}
+        welcome: d.welcome || {},
+        privateMode: Boolean(d.privateMode),
+        sleepingChats: Array.isArray(d.sleepingChats) ? d.sleepingChats : []
       };
       return memData;
     }
@@ -441,7 +452,9 @@ function loadData() {
     images: {},
     videos: {},
     reminders: [],
-    welcome: {}
+    welcome: {},
+    privateMode: false,
+    sleepingChats: []
   };
   return memData;
 }
@@ -885,6 +898,8 @@ export async function handleGroupParticipantsEvent(sock, ev) {
     const jid = jidStr(ev?.id);
     if (!jid || !ev?.participants?.length) return;
     const data = loadData();
+    if (data.privateMode) return;
+    if (Array.isArray(data.sleepingChats) && data.sleepingChats.includes(jid)) return;
     const cfg = data.welcome[jid] || { welcome: true, goodbye: true };
     for (const p of ev.participants) {
       const pJid = jidStr(p);
@@ -1065,6 +1080,9 @@ function buildAllCommandsMenu() {
     "3. 🛑 .وقف",
     "4. 📂 .حاله_كرتش",
     "4.5 🛠️ .فحص_مكتبات",
+    "4.6 😴 .بوت نام — البوت يسكت وميتكلمش خالص",
+    "4.7 ⏰ .بوت اصحي — البوت يتكلم ويرجع يشتغل",
+    "4.8 🔐 .بوت خاص — وضع خاص للي عامل التنصيب فقط",
     "",
     "💥 *الكراش والسبام:*",
     `5. ⚠️ .كراش تدمير <10-${MAX_QUEUE_COUNT}>`,
@@ -1227,6 +1245,9 @@ function buildUnifiedCommandsMenu() {
     "35. `.بروفايلي` / `.توب` / `.تحويل` / `.بنك` / `.مكافاه` / `.درع` / `.سرقه`",
     "36. `.نكته` / `.انصحني` / `.ديني` / `.رعب` / `.فضيحه` / `.تحقيق` / `.نسب`",
     "37. `.ممنوع` / `.فيلم` / `.مافيا` / `.غاره` / `.مبارزه` / `.روليت_روسي` / `.رهان_نرد`",
+    "",
+    "6️⃣ *التحكم في البوت:*",
+    "38. `.بوت نام` / `.بوت اصحي` / `.بوت خاص`",
     "━━━━━━━━━━━━━━━━━━━━"
   ].join("\n");
 }
@@ -1245,13 +1266,67 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   const isGroup = jid.endsWith("@g.us");
   const sender = jidStr(m?.key?.participant) || jid;
   const owner = isOwner(m, sender, cleanPhone);
+  const installerOwner = isInstallerOwner(m, sender, cleanPhone);
   const quoted = getQuotedMedia(m);
   const quotedTarget = getTarget(m);
   const target = quotedTarget || sender;
   const data = loadData();
   const mutedSet = new Set(data.muted || []);
+  const sleepingSet = new Set(data.sleepingChats || []);
   const senderMeta = isGroup ? await sock.groupMetadata(jid).catch(() => null) : null;
   const senderIsDev = isProtectedDeveloper(sender, cleanPhone, senderMeta);
+
+  // أوامر التحكم في وضع الخاص والنوم والصحوة
+  if (cmd === ".بوت خاص" || cmd === "بوت خاص") {
+    if (!installerOwner) return true;
+    const arg = raw.replace(/^\.?بوت\s+خاص\s*/i, "").trim().toLowerCase();
+    if (arg === "ايقاف" || arg === "الغاء" || arg === "off" || arg === "قفل") {
+      data.privateMode = false;
+    } else if (arg === "تشغيل" || arg === "تفعيل" || arg === "on") {
+      data.privateMode = true;
+    } else {
+      data.privateMode = !data.privateMode;
+    }
+    saveData(data);
+    await sock.sendMessage(
+      jid,
+      {
+        text: data.privateMode
+          ? "تم تفعيل وضع البوت الخاص 🔒 البوت هيرد على اللي عامل التنصيب فقط."
+          : "تم إيقاف وضع البوت الخاص ✅ البوت متاح للجميع."
+      },
+      { quoted: m }
+    );
+    return done(jid, ".بوت خاص");
+  }
+
+  if (cmd === ".بوت نام" || cmd === "بوت نام") {
+    if (!installerOwner) return true;
+    sleepingSet.add(jid);
+    data.sleepingChats = Array.from(sleepingSet);
+    saveData(data);
+    await sock.sendMessage(jid, { text: "تمام، هنام ومش هتكلم خالص 😴" }, { quoted: m });
+    return done(jid, ".بوت نام");
+  }
+
+  if (cmd === ".بوت اصحي" || cmd === "بوت اصحي" || cmd === ".بوت اصحى" || cmd === "بوت اصحى") {
+    if (!installerOwner) return true;
+    sleepingSet.delete(jid);
+    data.sleepingChats = Array.from(sleepingSet);
+    saveData(data);
+    await sock.sendMessage(jid, { text: "صحيت ورجعت أشتغل ✅" }, { quoted: m });
+    return done(jid, ".بوت اصحي");
+  }
+
+  // لو وضع البوت الخاص مفعّل، البوت ميردش على أي حد غير اللي عامل التنصيب
+  if (data.privateMode && !installerOwner) {
+    return true;
+  }
+
+  // لو البوت نايم في هذا الشات، يسكت وميتكلمش خالص
+  if (sleepingSet.has(jid)) {
+    return true;
+  }
 
   if (
     isGroup &&
