@@ -50,6 +50,7 @@ function attachChannelHook(sock) {
 // SOCK_CHANNEL_HOOK_END
 
 const app = express();
+app.disable('x-powered-by');
 app.use(express.json({ limit: '64kb' }));
 app.use(express.urlencoded({ extended: true }));
 
@@ -90,6 +91,7 @@ const sessions = new Map(); // cleanPhone -> { sock, status, code, updatedAt, re
 const startingLocks = new Map(); // cleanPhone -> Promise
 const pairCooldown = new Map(); // cleanPhone -> timestamp
 const ipRateMap = new Map(); // ip -> { count, resetAt }
+const statusRateMap = new Map(); // ip -> { count, resetAt }
 const restartTimers = new Map(); // cleanPhone -> Timeout
 const aiChatSessions = new Map(); // `${cleanPhone}:${jid}` -> { active, history, lastTouch }
 const recentBotTexts = new Map(); // `${cleanPhone}:${jid}` -> { list, lastTouch }
@@ -114,6 +116,12 @@ function normalizePhoneInput(raw) {
   if (digits.startsWith('00')) digits = digits.slice(2);
   if (/^01\d{9}$/.test(digits)) digits = '2' + digits;
   return digits;
+}
+
+function maskPhone(digits) {
+  const s = String(digits || '').replace(/\D/g, '');
+  if (s.length <= 5) return '***';
+  return s.slice(0, 4) + '*'.repeat(Math.max(2, s.length - 7)) + s.slice(-3);
 }
 
 function writeJsonAtomic(filePath, data) {
@@ -162,6 +170,18 @@ function checkPairIpRateLimit(ip) {
   return true;
 }
 
+function checkStatusRateLimit(ip) {
+  const now = Date.now();
+  const entry = statusRateMap.get(ip);
+  if (!entry || now > entry.resetAt) {
+    statusRateMap.set(ip, { count: 1, resetAt: now + 60 * 1000 });
+    return true;
+  }
+  if (entry.count >= 25) return false;
+  entry.count += 1;
+  return true;
+}
+
 setInterval(() => {
   const now = Date.now();
   const maxIdle = 6 * 60 * 60 * 1000;
@@ -173,6 +193,9 @@ setInterval(() => {
   }
   for (const [ip, v] of ipRateMap.entries()) {
     if (now > (v?.resetAt || 0)) ipRateMap.delete(ip);
+  }
+  for (const [ip, v] of statusRateMap.entries()) {
+    if (now > (v?.resetAt || 0)) statusRateMap.delete(ip);
   }
 }, 15 * 60 * 1000).unref();
 
@@ -432,11 +455,11 @@ function closeSocketSafely(sock) {
 
 function scheduleSessionRestart(cleanPhone, delayMs = 4500, reasonCode = '') {
   if (restartTimers.has(cleanPhone)) return;
-  console.log(`SAFE_RESTART_QUEUED: ${cleanPhone} code=${reasonCode || 'none'} in ${delayMs}ms`);
+  console.log(`SAFE_RESTART_QUEUED: ${maskPhone(cleanPhone)} code=${reasonCode || 'none'} in ${delayMs}ms`);
   const timer = setTimeout(() => {
     restartTimers.delete(cleanPhone);
     startUserSession(cleanPhone, { forceRestart: true }).catch((err) => {
-      console.error('SAFE_RESTART_ERR:', cleanPhone, err?.message || err);
+      console.error('SAFE_RESTART_ERR:', maskPhone(cleanPhone), err?.message || err);
     });
   }, delayMs);
   timer.unref?.();
@@ -541,8 +564,6 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
       const chatKey = `${cleanPhone}:${jid}`;
       if (isEchoFromBot(chatKey, m, txt)) return;
 
-      console.log('INCOMING_MSG:', cleanPhone, jid, m.key.fromMe ? 'FROM_ME' : 'INCOMING', JSON.stringify(txt));
-
       const normTxt = normalizeCmdText(txt);
       const session = getAiSession(chatKey);
 
@@ -567,7 +588,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
             { quoted: m }
           );
         } catch (err) {
-          console.error('SAY_TTS_ERR:', cleanPhone, jid, err?.message || err);
+          console.error('SAY_TTS_ERR:', err?.message || err);
           await sendBotReply(sock, cleanPhone, jid, `معلش الصوت وقع لحظة، بس رسالتك: ${phrase.slice(0, 220)}`, m);
         }
         return;
@@ -630,11 +651,10 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
           const reply = await askGroqChat(session.history);
           session.history.push({ role: 'assistant', content: reply.slice(0, 1500) });
           session.history = session.history.slice(-8);
-          console.log('EXTRA_CMD_OK:', cleanPhone, jid, '.ai');
           await sendBotReply(sock, cleanPhone, jid, reply, m);
         } catch (err) {
           const msg = err?.message || String(err);
-          console.error('GROQ_AI_ERROR:', cleanPhone, jid, msg);
+          console.error('GROQ_AI_ERROR:', msg);
           const userMsg =
             msg === 'MISSING_GROQ_API_KEY'
               ? 'مفتاح GROQ_API_KEY مش متظبط في Railway.'
@@ -655,7 +675,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
           await sendBotReply(sock, cleanPhone, jid, reply, m);
         } catch (err) {
           const msg = err?.message || String(err);
-          console.error('GROQ_AI_ERROR:', cleanPhone, jid, msg);
+          console.error('GROQ_AI_ERROR:', msg);
           await sendBotReply(sock, cleanPhone, jid, 'حصلت مشكلة لحظية في الرد، جرب تاني.', m);
         }
         return;
@@ -666,7 +686,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
         return;
       }
       if (txt === 'معلومات') {
-        await sendBotReply(sock, cleanPhone, jid, 'البوت شغال على ' + cleanPhone, m);
+        await sendBotReply(sock, cleanPhone, jid, 'البوت شغال بأمان على حسابك ✅', m);
         return;
       }
       try {
@@ -696,7 +716,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
 
     sock.ev.on('connection.update', ({ connection, lastDisconnect }) => {
       const statusCode = lastDisconnect?.error?.output?.statusCode ?? '';
-      console.log('CONN_UPDATE:', cleanPhone, connection, statusCode);
+      console.log('CONN_UPDATE:', maskPhone(cleanPhone), connection, statusCode);
       entry.updatedAt = Date.now();
 
       if (connection === 'open') {
@@ -712,7 +732,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
         closeSocketSafely(sock);
 
         if (statusCode === DisconnectReason.loggedOut || statusCode === 401) {
-          console.warn('SESSION_LOGGED_OUT:', cleanPhone);
+          console.warn('SESSION_LOGGED_OUT:', maskPhone(cleanPhone));
           fs.rmSync(authDir, { recursive: true, force: true });
           return;
         }
@@ -762,11 +782,11 @@ async function autoLoadSavedSessions() {
     for (const phone of dirs) {
       const credsPath = path.join(sessionsDir, phone, 'creds.json');
       if (!fs.existsSync(credsPath)) continue;
-      if (sessions.get(phone)?.status === 'open' || startingLocks.has(phone)) continue;
+      if (sessions.has(phone) || startingLocks.has(phone)) continue;
 
-      console.log('AUTO_LOAD_SESSION:', phone);
-      await startUserSession(phone, { forceRestart: true }).catch((err) => {
-        console.error('AUTO_LOAD_ERR:', phone, err?.message || err);
+      console.log('AUTO_LOAD_SESSION:', maskPhone(phone));
+      await startUserSession(phone, { forceRestart: false }).catch((err) => {
+        console.error('AUTO_LOAD_ERR:', maskPhone(phone), err?.message || err);
       });
       loaded += 1;
       await new Promise((r) => setTimeout(r, 3500));
@@ -784,7 +804,7 @@ setInterval(() => {
   const now = Date.now();
   for (const [phone, entry] of sessions.entries()) {
     if (entry.status === 'connecting' && now - (entry.updatedAt || 0) > 90 * 1000) {
-      console.warn('STALE_CONNECTING_RECOVERY:', phone);
+      console.warn('STALE_CONNECTING_RECOVERY:', maskPhone(phone));
       scheduleSessionRestart(phone, 2000, 'STALE_CONNECTING');
     }
   }
@@ -822,51 +842,28 @@ app.get('/api/stats', (_req, res) => {
 });
 
 app.get('/api/session-status', (req, res) => {
+  const ip = getClientIp(req);
+  if (!checkStatusRateLimit(ip)) {
+    return res.status(429).json({ error: 'محاولات كثيرة، انتظر قليلاً' });
+  }
   const cleanPhone = normalizePhoneInput(req.query?.phone);
-  if (!cleanPhone) return res.status(400).json({ error: 'رقم غير صالح' });
+  if (!cleanPhone || cleanPhone.length < 8) {
+    return res.status(400).json({ error: 'رقم غير صالح' });
+  }
   const entry = sessions.get(cleanPhone);
-  if (!entry) return res.json({ phone: cleanPhone, status: 'offline', code: null });
+  if (!entry) {
+    return res.json({ maskedPhone: maskPhone(cleanPhone), status: 'offline' });
+  }
   return res.json({
-    phone: cleanPhone,
+    maskedPhone: maskPhone(cleanPhone),
     status: entry.status,
-    code: entry.code,
-    lastCode: entry.lastCode || null,
-    retries: entry.retries || 0,
     updatedAt: entry.updatedAt,
   });
 });
 
-app.post('/api/session/action', async (req, res) => {
-  const cleanPhone = normalizePhoneInput(req.body?.phone);
-  const action = String(req.body?.action || '');
-
-  if (action === 'autoload') {
-    const count = await autoLoadSavedSessions();
-    return res.json({ ok: true, status: 'autoloaded', count });
-  }
-
-  if (!cleanPhone) return res.status(400).json({ error: 'رقم غير صالح' });
-
-  const existing = sessions.get(cleanPhone);
-  const authDir = path.join(sessionsDir, cleanPhone);
-
-  if (action === 'restart') {
-    await startUserSession(cleanPhone, { forceRestart: true }).catch(() => {});
-    return res.json({ ok: true, status: 'restarting' });
-  }
-  if (action === 'logout') {
-    if (restartTimers.has(cleanPhone)) {
-      clearTimeout(restartTimers.get(cleanPhone));
-      restartTimers.delete(cleanPhone);
-    }
-    if (existing?.sock) {
-      closeSocketSafely(existing.sock);
-    }
-    sessions.delete(cleanPhone);
-    fs.rmSync(authDir, { recursive: true, force: true });
-    return res.json({ ok: true, status: 'logged_out' });
-  }
-  return res.status(400).json({ error: 'إجراء غير معروف' });
+// مقفول بالكامل لمنع أي طرف خارجي من فصل أو إعادة تشغيل جلسات الغير
+app.post('/api/session/action', (_req, res) => {
+  return res.status(403).json({ error: 'تم تعطيل إجراءات التحكم بالجلسات لحماية الحسابات' });
 });
 
 app.get('/api/media/search', async (req, res) => {
@@ -923,15 +920,15 @@ app.get('/', (_req, res) => {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋 — LED PRO MAX</title>
+  <title>𝒁𝑨𝑰𝑵𝑶 𝑨𝑳𝑴𝑨𝑮𝑨𝑳 — LED PRO MAX</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
   <style>
     :root{
       --bg:#030104;
-      --panel:rgba(14, 5, 11, 0.92);
-      --border:rgba(245, 208, 97, 0.56);
+      --panel:rgba(14, 5, 11, 0.93);
+      --border:rgba(245, 208, 97, 0.62);
       --crimson:#ff2e4c;
       --gold:#f5d061;
       --neon-cyan:#22d3ee;
@@ -945,46 +942,60 @@ app.get('/', (_req, res) => {
     body{
       margin:0;min-height:100vh;font-family:'Cairo',system-ui,sans-serif;color:var(--text);
       background:
-        radial-gradient(ellipse at 50% -10%, rgba(255,46,76,0.48), transparent 52%),
-        radial-gradient(circle at 8% 32%, rgba(168,85,247,0.25), transparent 44%),
-        radial-gradient(circle at 92% 48%, rgba(34,211,238,0.18), transparent 44%),
-        radial-gradient(circle at 85% 84%, rgba(245,208,97,0.22), transparent 52%),
+        radial-gradient(ellipse at 50% -10%, rgba(255,46,76,0.52), transparent 52%),
+        radial-gradient(circle at 8% 32%, rgba(168,85,247,0.28), transparent 44%),
+        radial-gradient(circle at 92% 48%, rgba(34,211,238,0.2), transparent 44%),
+        radial-gradient(circle at 85% 84%, rgba(245,208,97,0.24), transparent 52%),
         var(--bg);
       padding:14px 13px 116px;overflow-x:hidden;
     }
     body::before{
       content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
       background-image:
-        linear-gradient(rgba(245,208,97,0.035) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(255,46,76,0.045) 1px, transparent 1px);
+        linear-gradient(rgba(245,208,97,0.04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255,46,76,0.05) 1px, transparent 1px);
       background-size:24px 24px;
     }
     .wrap{position:relative;z-index:1;width:100%;max-width:565px;margin:0 auto}
 
     .led-rail{
-      height:4.5px;border-radius:999px;margin-bottom:10px;
+      height:5px;border-radius:999px;margin-bottom:10px;
       background:linear-gradient(90deg, #ff2e4c, #f5d061, #10b981, #22d3ee, #a855f7, #ff2e4c);
       background-size:240% 100%;
-      animation:ledFlow 3.8s linear infinite;
-      box-shadow:0 0 20px rgba(255,46,76,0.75), 0 0 30px rgba(34,211,238,0.45);
+      animation:ledFlow 3.4s linear infinite;
+      box-shadow:0 0 22px rgba(255,46,76,0.8), 0 0 32px rgba(34,211,238,0.5);
     }
     @keyframes ledFlow{0%{background-position:0% 50%}100%{background-position:240% 50%}}
 
     .ticker{
       overflow:hidden;white-space:nowrap;
-      background:linear-gradient(90deg, rgba(127,29,29,0.85), rgba(88,28,135,0.46), rgba(245,208,97,0.25), rgba(127,29,29,0.85));
-      border:1px solid rgba(245,208,97,0.78);border-radius:999px;
+      background:linear-gradient(90deg, rgba(127,29,29,0.88), rgba(88,28,135,0.52), rgba(245,208,97,0.28), rgba(127,29,29,0.88));
+      border:1px solid rgba(245,208,97,0.85);border-radius:999px;
       padding:8px 14px;margin-bottom:12px;
-      box-shadow:0 0 28px rgba(255,46,76,0.38), inset 0 0 14px rgba(34,211,238,0.18);
+      box-shadow:0 0 28px rgba(255,46,76,0.42), inset 0 0 14px rgba(34,211,238,0.2);
     }
-    .ticker-track{display:inline-block;padding-right:100%;animation:marquee 11s linear infinite;font-size:12.5px;font-weight:900;color:#fef08a;text-shadow:0 0 12px rgba(255,46,76,0.85)}
+    .ticker-track{display:inline-block;padding-right:100%;animation:marquee 10.5s linear infinite;font-size:12.5px;font-weight:900;color:#fef08a;text-shadow:0 0 12px rgba(255,46,76,0.85)}
     @keyframes marquee{0%{transform:translateX(0)}100%{transform:translateX(100%)}}
+
+    .safe-marquee{
+      margin-top:12px;overflow:hidden;white-space:nowrap;
+      border-radius:16px;padding:11px 14px;
+      background:linear-gradient(90deg, rgba(16,185,129,0.18), rgba(88,28,135,0.48), rgba(255,46,76,0.24), rgba(16,185,129,0.18));
+      border:1.5px solid rgba(34,211,238,0.75);
+      box-shadow:0 0 24px rgba(16,185,129,0.22), inset 0 0 16px rgba(245,208,97,0.16);
+    }
+    .safe-marquee-track{
+      display:inline-block;padding-right:100%;
+      animation:marquee 9.5s linear infinite;
+      font-size:13.5px;font-weight:900;color:#a7f3d0;
+      text-shadow:0 0 12px rgba(16,185,129,0.65);
+    }
 
     .topbar{
       display:flex;align-items:center;justify-content:space-between;gap:10px;
       background:var(--panel);border:1px solid var(--border);border-radius:20px;
       padding:10px 14px;backdrop-filter:blur(18px);margin-bottom:14px;
-      box-shadow:0 14px 40px rgba(0,0,0,0.86), 0 0 22px rgba(168,85,247,0.16);
+      box-shadow:0 14px 40px rgba(0,0,0,0.86), 0 0 22px rgba(168,85,247,0.18);
     }
     .live-pill{
       display:inline-flex;align-items:center;gap:6px;
@@ -1018,28 +1029,28 @@ app.get('/', (_req, res) => {
     }
     .card::before{
       content:'';position:absolute;inset:-1.5px;border-radius:25px;z-index:-1;
-      background:linear-gradient(135deg, rgba(255,46,76,0.78), rgba(245,208,97,0.72), rgba(168,85,247,0.58), rgba(34,211,238,0.52));
-      opacity:0.82;
+      background:linear-gradient(135deg, rgba(255,46,76,0.82), rgba(245,208,97,0.76), rgba(168,85,247,0.62), rgba(34,211,238,0.58));
+      opacity:0.88;
     }
 
     .hero-art{
       width:100%;aspect-ratio:16/10;border-radius:18px;overflow:hidden;
-      border:1.5px solid rgba(245,208,97,0.72);margin-bottom:14px;
+      border:1.5px solid rgba(245,208,97,0.75);margin-bottom:14px;
       background:
         linear-gradient(180deg, rgba(3,1,4,0.12) 0%, rgba(3,1,4,0.94) 100%),
         url('/assets/banner.jpg'),
         url('/assets/bg.jpg');
       background-size:cover;background-position:center 22%;
       position:relative;display:flex;align-items:flex-end;justify-content:space-between;gap:8px;padding:14px;
-      box-shadow:0 18px 46px rgba(0,0,0,0.85), 0 0 28px rgba(255,46,76,0.28);
+      box-shadow:0 18px 46px rgba(0,0,0,0.85), 0 0 28px rgba(255,46,76,0.3);
     }
     .hero-badge{
-      background:rgba(5,4,8,0.9);border:1px solid rgba(34,211,238,0.72);
+      background:rgba(5,4,8,0.9);border:1px solid rgba(34,211,238,0.75);
       color:#67e8f9;font-size:11.5px;font-weight:900;padding:5px 12px;border-radius:999px;
-      box-shadow:0 0 14px rgba(34,211,238,0.28);
+      box-shadow:0 0 14px rgba(34,211,238,0.3);
     }
     .slot-badge{
-      background:rgba(127,29,29,0.9);border:1px solid rgba(245,208,97,0.75);
+      background:rgba(127,29,29,0.9);border:1px solid rgba(245,208,97,0.78);
       color:#fef08a;font-size:11.5px;font-weight:900;padding:5px 11px;border-radius:999px;direction:ltr;
     }
     .crown-title{
@@ -1055,18 +1066,18 @@ app.get('/', (_req, res) => {
     }
     .guard-chip{
       font-size:11px;font-weight:800;padding:4px 10px;border-radius:999px;
-      background:rgba(16,185,129,0.14);border:1px solid rgba(16,185,129,0.52);color:#a7f3d0;
+      background:rgba(16,185,129,0.16);border:1px solid rgba(16,185,129,0.58);color:#a7f3d0;
     }
     .guard-chip.warn{
-      background:rgba(245,158,11,0.16);border:1px solid rgba(245,208,97,0.58);color:#fde047;
+      background:rgba(245,158,11,0.16);border:1px solid rgba(245,208,97,0.62);color:#fde047;
     }
 
     .cta-main{
       position:relative;overflow:hidden;width:100%;padding:14px 16px;
-      border:1px solid rgba(253,224,71,0.88);border-radius:16px;
+      border:1px solid rgba(253,224,71,0.92);border-radius:16px;
       font-family:inherit;font-size:16px;font-weight:900;cursor:pointer;color:#1a0704;
       background:linear-gradient(135deg, #fef08a 0%, #f59e0b 42%, #ff2e4c 100%);
-      box-shadow:0 14px 36px rgba(255,46,76,0.45), 0 0 22px rgba(245,208,97,0.28);
+      box-shadow:0 14px 36px rgba(255,46,76,0.48), 0 0 24px rgba(245,208,97,0.32);
     }
     .cta-main::after{
       content:'';position:absolute;top:0;left:-120%;width:58%;height:100%;
@@ -1078,19 +1089,19 @@ app.get('/', (_req, res) => {
     .btn-row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
     .cta-sec{
       width:100%;padding:11px 10px;border-radius:14px;
-      border:1px solid rgba(168,85,247,0.58);
-      background:linear-gradient(135deg, rgba(153,27,27,0.68), rgba(46,16,101,0.72));
+      border:1px solid rgba(168,85,247,0.62);
+      background:linear-gradient(135deg, rgba(153,27,27,0.72), rgba(46,16,101,0.76));
       color:#fef2f2;font-family:inherit;font-size:12.5px;font-weight:800;cursor:pointer;
-      box-shadow:0 6px 18px rgba(0,0,0,0.45);
+      box-shadow:0 6px 18px rgba(0,0,0,0.48);
     }
 
     .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px}
     .stat{
-      background:var(--panel);border:1px solid rgba(245,208,97,0.48);border-radius:18px;
+      background:var(--panel);border:1px solid rgba(245,208,97,0.52);border-radius:18px;
       padding:12px 6px;text-align:center;
-      box-shadow:0 12px 28px rgba(0,0,0,0.75), 0 0 18px rgba(34,211,238,0.1);
+      box-shadow:0 12px 28px rgba(0,0,0,0.78), 0 0 18px rgba(34,211,238,0.12);
     }
-    .stat .val{font-size:17px;font-weight:900;color:#67e8f9;direction:ltr;text-shadow:0 0 12px rgba(34,211,238,0.4)}
+    .stat .val{font-size:17px;font-weight:900;color:#67e8f9;direction:ltr;text-shadow:0 0 12px rgba(34,211,238,0.45)}
     .stat .lbl{font-size:10.5px;color:var(--muted);margin-top:3px}
 
     .section-title{
@@ -1099,42 +1110,42 @@ app.get('/', (_req, res) => {
     }
     .vip-tag{
       font-size:10.5px;padding:3px 9px;border-radius:999px;
-      background:linear-gradient(135deg, rgba(255,46,76,0.34), rgba(168,85,247,0.32));
-      border:1px solid rgba(34,211,238,0.55);color:#e0f2fe;
+      background:linear-gradient(135deg, rgba(255,46,76,0.38), rgba(168,85,247,0.36));
+      border:1px solid rgba(34,211,238,0.58);color:#e0f2fe;
     }
 
     .tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
     .tab-btn{
-      padding:10px;border-radius:13px;border:1px solid rgba(245,208,97,0.42);
+      padding:10px;border-radius:13px;border:1px solid rgba(245,208,97,0.45);
       background:rgba(12,4,10,0.88);color:#fecaca;font-family:inherit;font-weight:800;cursor:pointer;
     }
     .tab-btn.active{
-      background:linear-gradient(135deg,rgba(255,46,76,0.62),rgba(168,85,247,0.45));
+      background:linear-gradient(135deg,rgba(255,46,76,0.66),rgba(168,85,247,0.48));
       color:#fef08a;border-color:#fde047;
     }
     .media-results{margin-top:12px;display:grid;gap:8px}
     .track-item{
       display:flex;align-items:center;gap:10px;padding:9px;border-radius:14px;
-      background:rgba(8,3,8,0.92);border:1px solid rgba(34,211,238,0.35);
+      background:rgba(8,3,8,0.92);border:1px solid rgba(34,211,238,0.38);
     }
     .track-item img{width:46px;height:46px;border-radius:10px;object-fit:cover;flex-shrink:0}
     .track-meta{flex:1;min-width:0;text-align:right}
     .track-meta strong{display:block;font-size:12.5px;color:#fde047;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .track-meta span{display:block;font-size:11px;color:var(--muted)}
     .track-dl{
-      padding:6px 10px;border-radius:10px;border:1px solid rgba(245,208,97,0.65);
-      background:rgba(153,27,27,0.65);color:#fff;font-size:11.5px;font-weight:800;text-decoration:none;
+      padding:6px 10px;border-radius:10px;border:1px solid rgba(245,208,97,0.68);
+      background:rgba(153,27,27,0.68);color:#fff;font-size:11.5px;font-weight:800;text-decoration:none;
     }
 
     .cmd-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
     .cmd-box{
-      background:rgba(8,3,9,0.92);border:1px solid rgba(168,85,247,0.42);
+      background:rgba(8,3,9,0.92);border:1px solid rgba(168,85,247,0.46);
       border-radius:17px;padding:12px;
     }
-    .cmd-box h3{margin:0 0 8px;font-size:13.5px;color:#67e8f9;border-bottom:1px solid rgba(245,208,97,0.24);padding-bottom:5px}
+    .cmd-box h3{margin:0 0 8px;font-size:13.5px;color:#67e8f9;border-bottom:1px solid rgba(245,208,97,0.25);padding-bottom:5px}
     .cmd-list{display:flex;flex-wrap:wrap;gap:6px}
     .cmd-chip{
-      background:rgba(127,29,29,0.45);border:1px solid rgba(245,208,97,0.48);
+      background:rgba(127,29,29,0.48);border:1px solid rgba(245,208,97,0.5);
       color:#fef3c7;font-size:11.5px;font-weight:700;padding:4px 8px;border-radius:9px;
       cursor:pointer;font-family:inherit;
     }
@@ -1143,54 +1154,52 @@ app.get('/', (_req, res) => {
     label{display:block;font-size:12.5px;font-weight:800;color:#fde047;margin-bottom:6px}
     input,select{
       width:100%;padding:12px 14px;border-radius:14px;background:rgba(6,3,8,0.96);
-      color:#fff;border:1px solid rgba(245,208,97,0.52);font-size:15px;
+      color:#fff;border:1px solid rgba(245,208,97,0.55);font-size:15px;
       font-family:inherit;outline:none;
     }
     #phone,#ownerPhone{direction:ltr;text-align:center}
-    input:focus,select:focus{border-color:#22d3ee;box-shadow:0 0 0 3px rgba(34,211,238,0.24)}
+    input:focus,select:focus{border-color:#22d3ee;box-shadow:0 0 0 3px rgba(34,211,238,0.26)}
     .quick-opts{display:grid;grid-template-columns:1fr auto;gap:8px;margin-top:8px;align-items:center}
     .toggle-pill{
       display:flex;align-items:center;gap:6px;padding:10px 12px;border-radius:14px;
-      background:rgba(12,4,10,0.95);border:1px solid rgba(34,211,238,0.45);
+      background:rgba(12,4,10,0.95);border:1px solid rgba(34,211,238,0.48);
       font-size:12px;font-weight:800;color:#e0f2fe;cursor:pointer;
     }
     .toggle-pill input{width:auto;margin:0}
-    .session-actions{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:10px}
-    .sess-btn{
-      padding:9px 6px;border-radius:12px;border:1px solid rgba(245,208,97,0.48);
-      background:rgba(20,7,18,0.92);color:#fef08a;font-family:inherit;font-size:11px;font-weight:800;cursor:pointer;
+    .session-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+    .sess-btn,.sess-link{
+      display:flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;
+      padding:10px 8px;border-radius:12px;border:1px solid rgba(245,208,97,0.55);
+      background:rgba(20,7,18,0.94);color:#fef08a;font-family:inherit;font-size:12px;font-weight:800;cursor:pointer;
     }
-    .sess-btn.danger{border-color:rgba(255,46,76,0.72);color:#fecaca}
-    .terminal-box{
-      margin-top:12px;padding:10px 12px;border-radius:14px;
-      background:#050207;border:1px solid rgba(168,85,247,0.48);
-      font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;
-      color:#67e8f9;direction:ltr;text-align:left;max-height:130px;overflow:auto;
-      line-height:1.55;
+    .sess-link{
+      border-color:rgba(34,211,238,0.75);
+      background:linear-gradient(135deg,rgba(153,27,27,0.72),rgba(46,16,101,0.76));
+      color:#e0f2fe;
     }
     .status{margin-top:12px;min-height:20px;text-align:center;font-size:13px;color:#fde047}
     .code-box{
       display:none;margin-top:10px;padding:16px;border-radius:16px;
-      background:rgba(8,3,9,0.97);border:1.5px dashed rgba(34,211,238,0.85);text-align:center;
-      box-shadow:0 0 24px rgba(34,211,238,0.2);
+      background:rgba(8,3,9,0.97);border:1.5px dashed rgba(34,211,238,0.88);text-align:center;
+      box-shadow:0 0 24px rgba(34,211,238,0.22);
     }
     .code{font-size:29px;font-weight:900;letter-spacing:5px;color:#fde047;direction:ltr;user-select:all}
     .ttl{margin-top:6px;font-size:12px;color:#fca5a5;font-weight:700}
     .copy-btn{
       margin-top:10px;width:100%;padding:10px 14px;border-radius:12px;
-      border:1px solid rgba(34,211,238,0.72);background:rgba(88,28,135,0.48);
+      border:1px solid rgba(34,211,238,0.75);background:rgba(88,28,135,0.52);
       color:#e0f2fe;font-family:inherit;font-size:13px;font-weight:800;cursor:pointer;
     }
 
     .guide-sheet{
-      background:rgba(8,3,8,0.92);border:1px solid rgba(245,208,97,0.48);
+      background:rgba(8,3,8,0.92);border:1px solid rgba(245,208,97,0.5);
       border-radius:18px;padding:15px;font-size:13.5px;line-height:1.95;color:#fef2f2;
       white-space:pre-line;
     }
 
     .channel-box{
-      background:linear-gradient(135deg, rgba(153,27,27,0.55), rgba(46,16,101,0.52), rgba(16,7,11,0.97));
-      border:1px solid rgba(245,208,97,0.58);border-radius:18px;padding:14px;
+      background:linear-gradient(135deg, rgba(153,27,27,0.58), rgba(46,16,101,0.56), rgba(16,7,11,0.97));
+      border:1px solid rgba(245,208,97,0.62);border-radius:18px;padding:14px;
       font-size:12.5px;color:#fef2f2;line-height:1.65;
     }
     .channel-box a{display:inline-block;margin-top:6px;color:#67e8f9;font-weight:800;text-decoration:none;word-break:break-all}
@@ -1199,17 +1208,17 @@ app.get('/', (_req, res) => {
       position:fixed;bottom:12px;left:50%;transform:translateX(-50%);
       width:calc(100% - 24px);max-width:545px;z-index:20;
       display:grid;grid-template-columns:repeat(5,1fr);gap:4px;
-      background:rgba(12,4,10,0.97);border:1px solid rgba(245,208,97,0.58);
+      background:rgba(12,4,10,0.97);border:1px solid rgba(245,208,97,0.62);
       border-radius:21px;padding:7px;backdrop-filter:blur(18px);
-      box-shadow:0 18px 45px rgba(0,0,0,0.95), 0 0 24px rgba(255,46,76,0.22);
+      box-shadow:0 18px 45px rgba(0,0,0,0.95), 0 0 24px rgba(255,46,76,0.24);
     }
     .dock a,.dock button{
       text-decoration:none;border:0;background:transparent;font-family:inherit;cursor:pointer;
       color:#fecaca;font-size:10.5px;font-weight:800;text-align:center;padding:8px 2px;border-radius:13px;
     }
     .dock a.active{
-      background:linear-gradient(135deg,rgba(255,46,76,0.6),rgba(168,85,247,0.42));
-      color:#fde047;border:1px solid rgba(34,211,238,0.6);
+      background:linear-gradient(135deg,rgba(255,46,76,0.64),rgba(168,85,247,0.46));
+      color:#fde047;border:1px solid rgba(34,211,238,0.65);
     }
     @media (max-width:480px){.cmd-grid,.btn-row,.quick-opts,.session-actions{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}}
   </style>
@@ -1218,7 +1227,7 @@ app.get('/', (_req, res) => {
   <div class="wrap">
     <div class="led-rail"></div>
     <div class="ticker">
-      <div class="ticker-track">👑 زينو ءلل مجاال بيمسي عليكو • ZAINO BOT LED PRO MAX • 440 CONFLICT SHIELD • AUTO-LOAD • VIP EDITION • 👑</div>
+      <div class="ticker-track">👑 بوتيي امان اربط وانت متطمن يخويا دا بوت 𝒁𝑨𝑰𝑵𝑶 𝑨𝑳𝑴𝑨𝑮𝑨𝑳 • 440 CONFLICT SHIELD • PRIVACY LOCK • 👑</div>
     </div>
 
     <div class="topbar">
@@ -1226,7 +1235,7 @@ app.get('/', (_req, res) => {
       <div class="brand-mini">
         <div class="avatar"><img src="/assets/banner.jpg" alt="ZAINO" onerror="this.onerror=null;this.src='/assets/bg.jpg';"></div>
         <div>
-          <strong>𝒁𝑨𝑰𝑵𝑶 𝑩𝑶𝑻</strong>
+          <strong>𝒁𝑨𝑰𝑵𝑶 𝑨𝑳𝑴𝑨𝑮𝑨𝑳</strong>
           <span>NEON • BLACK • RED • GOLD</span>
         </div>
       </div>
@@ -1238,16 +1247,16 @@ app.get('/', (_req, res) => {
         <span id="slotBadge" class="slot-badge">0 / ${MAX_ACTIVE_SESSIONS}</span>
       </div>
       <h1 class="crown-title">👑 𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋</h1>
-      <p class="subtitle">زينو ءلل مجاال بيمسي عليكو — حماية كاملة من فصل 440 واستعادة تلقائية للجلسات.</p>
+      <p class="subtitle">بوتيي امان اربط وانت متطمن يخويا دا بوت 𝒁𝑨𝑰𝑵𝑶 𝑨𝑳𝑴𝑨𝑮𝑨𝑳 — حماية كاملة من فصل 440 ومنع تام لظهور الأرقام.</p>
       <div class="guard-strip">
         <span class="guard-chip">🛡️ 440 Lock Active</span>
-        <span class="guard-chip">♻️ Auto-Load Ready</span>
+        <span class="guard-chip">🔒 Numbers Hidden</span>
         <span id="openChip" class="guard-chip warn">OPEN: 0 • 440: 0</span>
       </div>
       <button class="cta-main" type="button" onclick="goPair()">👑 ابدأ التنصيب الآن</button>
       <div class="btn-row">
         <button class="cta-sec" type="button" onclick="document.getElementById('media').scrollIntoView({behavior:'smooth'})">🎵 تحميل أغاني</button>
-        <button class="cta-sec" type="button" onclick="document.getElementById('commands').scrollIntoView({behavior:'smooth'})">📜 الأوامر</button>
+        <a class="cta-sec" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="${BOT_FOOTER}" target="_blank" rel="noopener">📢 قناة الواتساب</a>
         <button class="cta-sec" type="button" onclick="openGuide()">📖 شرح التنصيب</button>
       </div>
     </section>
@@ -1287,10 +1296,8 @@ app.get('/', (_req, res) => {
         <button id="btn" class="cta-main" style="margin-top:10px" type="submit">توليد كود الربط</button>
       </form>
       <div class="session-actions">
-        <button id="checkSessBtn" class="sess-btn" type="button">📡 فحص الجلسة</button>
-        <button id="autoloadBtn" class="sess-btn" type="button">♻️ استعادة الكل</button>
-        <button id="restartSessBtn" class="sess-btn" type="button">🔄 إعادة تشغيل</button>
-        <button id="logoutSessBtn" class="sess-btn danger" type="button">🗑️ فصل وحذف</button>
+        <button id="checkSessBtn" class="sess-btn" type="button">📡 فحص حالة رقمي</button>
+        <a class="sess-link" href="${BOT_FOOTER}" target="_blank" rel="noopener">📢 دخول قناة زينو</a>
       </div>
       <div id="out" class="status"></div>
       <div id="codeBox" class="code-box">
@@ -1298,7 +1305,9 @@ app.get('/', (_req, res) => {
         <div id="ttlText" class="ttl"></div>
         <button id="copyBtn" type="button" class="copy-btn">نسخ الكود</button>
       </div>
-      <div id="termLog" class="terminal-box">[ZAINO LED] 440 Conflict Shield + Watchdog Armed...</div>
+      <div class="safe-marquee" aria-label="شريط الأمان">
+        <div class="safe-marquee-track">🛡️ بوتيي امان اربط وانت متطمن يخويا دا بوت 𝒁𝑨𝑰𝑵𝑶 𝑨𝑳𝑴𝑨𝑮𝑨𝑳 • 🛡️ بوتيي امان اربط وانت متطمن يخويا دا بوت 𝒁𝑨𝑰𝑵𝑶 𝑨𝑳𝑴𝑨𝑮𝑨𝑳 •</div>
+      </div>
     </section>
 
     <section id="media" class="card">
@@ -1449,7 +1458,7 @@ Link with phone number instead
 
     <div class="channel-box">
       <div>👑 زينو ءلل مجاال بيمسي عليكو — Follow 𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋:</div>
-      <a href="https://whatsapp.com/channel/0029VbEWC3v3bbV7m3HWq42R" target="_blank" rel="noopener">https://whatsapp.com/channel/0029VbEWC3v3bbV7m3HWq42R</a>
+      <a href="${BOT_FOOTER}" target="_blank" rel="noopener">${BOT_FOOTER}</a>
     </div>
   </div>
 
@@ -1465,16 +1474,6 @@ Link with phone number instead
     let ttlTimer = null;
     let pollTimer = null;
     let activePairPhone = '';
-
-    function pushTermLog(line) {
-      const el = document.getElementById('termLog');
-      if (!el) return;
-      const stamp = new Date().toLocaleTimeString('en-GB', { hour12: false });
-      const rows = el.textContent.split('\\n').slice(-9);
-      rows.push('[' + stamp + '] ' + line);
-      el.textContent = rows.join('\\n');
-      el.scrollTop = el.scrollHeight;
-    }
 
     function formatUptime(sec) {
       if (typeof sec !== 'number' || sec < 60) return '24/7';
@@ -1614,10 +1613,7 @@ Link with phone number instead
             clearInterval(ttlTimer);
             out.textContent = 'تم الربط بنجاح ✅';
             codeBox.style.display = 'none';
-            pushTermLog('Session OPEN for ' + d.phone);
             refreshStats();
-          } else if (d.status === 'conflict_440_backoff') {
-            pushTermLog('440 Conflict Shield backing off (retry #' + d.retries + ')');
           }
         } catch {}
       }, 3000);
@@ -1708,73 +1704,20 @@ Link with phone number instead
       try {
         await navigator.clipboard.writeText(codeVal.textContent.replace(/-/g, '').trim());
         copyBtn.textContent = 'تم النسخ ✓';
-        pushTermLog('Pairing code copied to clipboard.');
         setTimeout(() => (copyBtn.textContent = 'نسخ الكود'), 1800);
       } catch {}
     };
 
     document.getElementById('checkSessBtn').onclick = async () => {
       const target = (phone.value || activePairPhone).trim().replace(/\\D/g, '');
-      if (!target) return (out.textContent = 'اكتب الرقم أولاً');
+      if (!target) return (out.textContent = 'اكتب رقمك أولاً');
       try {
         const r = await fetch('/api/session-status?phone=' + encodeURIComponent(target));
         const d = await r.json();
-        out.textContent = 'حالة الجلسة: ' + (d.status || 'offline');
-        pushTermLog('Status ' + target + ': ' + d.status + ' (retries=' + (d.retries || 0) + ')');
+        out.textContent = 'حالة الحساب (' + (d.maskedPhone || '***') + '): ' + (d.status || 'offline');
       } catch {
         out.textContent = 'تعذر فحص الحالة';
       }
-    };
-
-    document.getElementById('autoloadBtn').onclick = async () => {
-      out.textContent = 'جاري استعادة الجلسات المحفوظة...';
-      pushTermLog('Triggering safe Auto-Load...');
-      try {
-        const r = await fetch('/api/session/action', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'autoload' })
-        });
-        const d = await r.json().catch(() => ({}));
-        out.textContent = r.ok ? ('تم فحص واستعادة ' + (d.count || 0) + ' جلسة ✅') : (d.error || 'فشل الاستعادة');
-        pushTermLog('Auto-Load finished: ' + (d.count || 0) + ' sessions');
-        refreshStats();
-      } catch {
-        out.textContent = 'تعذر الاستعادة';
-      }
-    };
-
-    document.getElementById('restartSessBtn').onclick = async () => {
-      const target = (phone.value || activePairPhone).trim();
-      if (!target) return (out.textContent = 'اكتب الرقم أولاً');
-      out.textContent = 'جاري إعادة تشغيل الجلسة...';
-      pushTermLog('Restarting session for ' + target + '...');
-      const r = await fetch('/api/session/action', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone: target, action: 'restart' })
-      });
-      const d = await r.json().catch(() => ({}));
-      out.textContent = r.ok ? 'تم بدء إعادة التشغيل ✅' : (d.error || 'فشل الإجراء');
-      startSessionPolling(target);
-    };
-
-    document.getElementById('logoutSessBtn').onclick = async () => {
-      const target = (phone.value || activePairPhone).trim();
-      if (!target) return (out.textContent = 'اكتب الرقم أولاً');
-      stopSessionPolling();
-      clearInterval(ttlTimer);
-      codeBox.style.display = 'none';
-      out.textContent = 'جاري فصل وحذف الجلسة...';
-      pushTermLog('Logging out session ' + target + '...');
-      const r = await fetch('/api/session/action', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone: target, action: 'logout' })
-      });
-      const d = await r.json().catch(() => ({}));
-      out.textContent = r.ok ? 'تم فصل الجلسة وحذفها ✅' : (d.error || 'فشل الإجراء');
-      refreshStats();
     };
 
     f.onsubmit = async (e) => {
@@ -1785,7 +1728,6 @@ Link with phone number instead
       stopSessionPolling();
       activePairPhone = phone.value.trim();
       out.textContent = 'جاري توليد كود الربط...';
-      pushTermLog('Requesting pairing code for ' + activePairPhone + '...');
       try {
         const r = await fetch('/api/pair', {
           method: 'POST',
@@ -1794,7 +1736,7 @@ Link with phone number instead
             phone: phone.value,
             ownerPhone: ownerPhone?.value || '',
             privateMode: Boolean(privateModeToggle?.checked),
-            forceRestart: true
+            forceRestart: false
           })
         });
         const d = await r.json();
@@ -1804,15 +1746,12 @@ Link with phone number instead
           codeBox.style.display = 'block';
           startCodeTtl(30);
           startSessionPolling(activePairPhone);
-          pushTermLog('Code ready (' + d.state + ') • TTL 30s • Polling...');
           refreshStats();
         } else {
           out.textContent = d.error || 'تعذر التوليد';
-          pushTermLog('ERR: ' + (d.error || 'failed'));
         }
       } catch {
         out.textContent = 'حدث خطأ في الاتصال بالسيرفر';
-        pushTermLog('ERR: network failure');
       } finally {
         btn.disabled = false;
       }
@@ -1831,9 +1770,14 @@ app.post('/api/pair', async (req, res) => {
   const phone = normalizePhoneInput(req.body?.phone);
   const ownerPhone = normalizePhoneInput(req.body?.ownerPhone);
   const privateMode = typeof req.body?.privateMode === 'boolean' ? req.body.privateMode : null;
-  const forceRestart = Boolean(req.body?.forceRestart);
   if (phone.length < 8 || phone.length > 15) {
     return res.status(400).json({ error: 'رقم غير صالح، اكتب الرقم بصيغة 010xxxxxxxx أو 2010xxxxxxxx' });
+  }
+
+  // لو الرقم متصل بالفعل في السيرفر، لا نكسر جلسته
+  const currentEntry = sessions.get(phone);
+  if (currentEntry?.status === 'open') {
+    return res.status(200).json({ error: 'الرقم متصل بالفعل ولا يحتاج كود ربط جديد', state: 'open' });
   }
 
   const lastReq = pairCooldown.get(phone) || 0;
@@ -1860,7 +1804,7 @@ app.post('/api/pair', async (req, res) => {
 
   try {
     await startUserSession(phone, {
-      forceRestart,
+      forceRestart: false,
       onCode: (code, err, state) => {
         if (code) return finish(200, { code, state });
         return finish(state === 'open' ? 200 : 500, { error: err || 'فشل توليد الكود', state });
