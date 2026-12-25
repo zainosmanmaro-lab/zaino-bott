@@ -22,7 +22,7 @@ const CHANNEL_URL = "https://whatsapp.com/channel/0029VbEWC3v3bbV7m3HWq42R";
 
 const MAX_MSG_CACHE = 400;
 const MAX_VIDEO_DURATION_SEC = 180;
-const MSG_DEDUP_TTL_MS = 30_000;
+const MSG_DEDUP_TTL_MS = 20_000;
 
 const MIN_QUEUE_COUNT = 10;
 const MAX_QUEUE_COUNT = 5000;
@@ -44,7 +44,7 @@ const PROTECTED_DEV_PHONES = [
   "201282655010"
 ];
 
-const BOT_SINGLE_REPLY = "معاكك محتاج ايي يعم متصدعنيش";
+const BOT_SINGLE_REPLY = "عايز اي يعم متصدعنيش بقا";
 
 const EXEC_EMOJIS = [
   "⚡",
@@ -366,16 +366,16 @@ function acquireGroupLeaderLock(jid, msgId) {
     return true;
   }
   const now = Date.now();
-  const key = `${jid}:${msgId || "x"}`;
-  for (const [k, exp] of groupLeaderLocks.entries()) {
-    if (exp <= now) {
-      groupLeaderLocks.delete(k);
+  const key = msgId ? `${jid}:${msgId}` : `${jid}:anon_${now}`;
+  if (groupLeaderLocks.size > 400) {
+    for (const [k, exp] of groupLeaderLocks.entries()) {
+      if (exp <= now) groupLeaderLocks.delete(k);
     }
   }
   if (groupLeaderLocks.has(key)) {
     return false;
   }
-  groupLeaderLocks.set(key, now + 5000);
+  groupLeaderLocks.set(key, now + 4000);
   return true;
 }
 
@@ -386,9 +386,9 @@ function isDuplicateMessage(m, jid) {
   }
   const key = `${jidStr(jid)}:${id}`;
   const now = Date.now();
-  for (const [k, exp] of processedMsgIds.entries()) {
-    if (exp <= now) {
-      processedMsgIds.delete(k);
+  if (processedMsgIds.size > 800) {
+    for (const [k, exp] of processedMsgIds.entries()) {
+      if (exp <= now) processedMsgIds.delete(k);
     }
   }
   if (processedMsgIds.has(key)) {
@@ -771,7 +771,7 @@ function saveData(data) {
       fs.writeFileSync(tmp, JSON.stringify(memData));
       fs.renameSync(tmp, DATA_PATH);
     } catch {}
-  }, 500);
+  }, 400);
 }
 
 function norm(s = "") {
@@ -1159,14 +1159,24 @@ async function downloadWithYtDlp(url, audioOnly = false) {
   ensureDirs();
   const stamp = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   const outTemplate = path.join(CACHE_DIR, `dl_${stamp}.%(ext)s`);
+  const runtimeArgs = [
+    "--js-runtimes", "node",
+    "--remote-components", "ejs:github",
+    "--no-playlist"
+  ];
   const args = audioOnly
-    ? ["-x", "--audio-format", "mp3", "--no-playlist", "-o", outTemplate, url]
-    : ["-f", "mp4[height<=720]/best[ext=mp4]/best", "--no-playlist", "-o", outTemplate, url];
+    ? [...runtimeArgs, "-x", "--audio-format", "mp3", "-o", outTemplate, url]
+    : [...runtimeArgs, "-f", "mp4[height<=720]/best[ext=mp4]/best", "-o", outTemplate, url];
 
   try {
     await execFileAsync("yt-dlp", args, { timeout: 120000 });
   } catch {
-    await execFileAsync("python3", ["-m", "yt_dlp", ...args], { timeout: 120000 });
+    try {
+      await execFileAsync("python3", ["-m", "yt_dlp", ...args], { timeout: 120000 });
+    } catch {
+      const denoArgs = args.map((a) => (a === "node" ? "deno" : a));
+      await execFileAsync("yt-dlp", denoArgs, { timeout: 120000 });
+    }
   }
 
   const prefix = `dl_${stamp}.`;
@@ -1436,8 +1446,17 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   const data = loadData();
   const mutedSet = new Set(data.muted || []);
   const sleepingSet = new Set(data.sleepingChats || []);
-  const senderMeta = isGroup ? await sock.groupMetadata(jid).catch(() => null) : null;
-  const senderIsDev = isProtectedDeveloper(sender, cleanPhone, senderMeta);
+
+  let senderMeta = null;
+  const getGroupMeta = async () => {
+    if (!isGroup) return null;
+    if (!senderMeta) {
+      senderMeta = await sock.groupMetadata(jid).catch(() => null);
+    }
+    return senderMeta;
+  };
+
+  const senderIsDev = isProtectedDeveloper(sender, cleanPhone, null);
 
   if (cmd === ".بوت خاص" || cmd === "بوت خاص") {
     if (!installerOwner) {
@@ -1595,20 +1614,20 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       return done(jid, ".نسخ الجروب");
     }
     await sendLuxMessage(sock, jid, { text: execBanner(".نسخ الجروب", "نسخ وحفظ جميع أرقام أعضاء الجروب") }, { quoted: m });
-    const gMeta = senderMeta || (await sock.groupMetadata(jid));
+    const gMeta = await getGroupMeta();
     const phones = [
       ...new Set(
-        (gMeta.participants || [])
+        (gMeta?.participants || [])
           .map((p) => normalizePhoneEG(p.phoneNumber || p.jid || p.id))
           .filter(Boolean)
       )
     ];
     data.copiedGroups[jid] = {
-      subject: gMeta.subject || "الجروب",
+      subject: gMeta?.subject || "الجروب",
       phones
     };
     saveData(data);
-    await sendLuxMessage(sock, jid, { text: `📥 تم نسخ ${phones.length} رقم من *${gMeta.subject || "الجروب"}*` }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: `📥 تم نسخ ${phones.length} رقم من *${gMeta?.subject || "الجروب"}*` }, { quoted: m });
     return done(jid, ".نسخ الجروب");
   }
 
@@ -1643,7 +1662,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
 
   const crashDestroyMatch = raw.match(/^\.كراش\s+تدمير(?:\s+(\d+))?$/i);
   if (crashDestroyMatch) {
-    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "crash_destroy", senderMeta)) {
+    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "crash_destroy", await getGroupMeta())) {
       return true;
     }
     const rawNum = crashDestroyMatch[1] ? Number(crashDestroyMatch[1]) : NaN;
@@ -1668,7 +1687,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
 
   const karteshMatch = raw.match(/^\.كر[ا]?تش(?:\s+(\d+))?$/i);
   if (karteshMatch) {
-    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "kartesh", senderMeta)) {
+    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "kartesh", await getGroupMeta())) {
       return true;
     }
     const rawNum = karteshMatch[1] ? Number(karteshMatch[1]) : 10;
@@ -1687,7 +1706,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
 
   const crashMatch = raw.match(/^\.كراش(?:\s+(\d+))?$/i);
   if (crashMatch) {
-    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "crash", senderMeta)) {
+    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "crash", await getGroupMeta())) {
       return true;
     }
     const rawNum = crashMatch[1] ? Number(crashMatch[1]) : NaN;
@@ -1711,7 +1730,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
 
   const tayarMatch = raw.match(/^\.طير(?:\s+(\d+))?$/i);
   if (tayarMatch) {
-    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "tayar", senderMeta)) {
+    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "tayar", await getGroupMeta())) {
       return true;
     }
     const rawNum = tayarMatch[1] ? Number(tayarMatch[1]) : NaN;
@@ -1734,7 +1753,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
 
   const rakhama100Match = raw.match(/^\.رخامهه(?:\s+(\d+))?$/i);
   if (rakhama100Match) {
-    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "rakhama100", senderMeta)) {
+    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "rakhama100", await getGroupMeta())) {
       return true;
     }
     const count = Math.max(1, Math.min(MAX_RAKHAMA100_COUNT, Number(rakhama100Match[1] || 100)));
@@ -1753,7 +1772,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
 
   const rakhamaMatch = raw.match(/^\.رخام[ةه](?:\s+(\d+))?$/i);
   if (rakhamaMatch) {
-    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "rakhama", senderMeta)) {
+    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "rakhama", await getGroupMeta())) {
       return true;
     }
     const count = Math.max(1, Math.min(MAX_RAKHAMA100_COUNT, Number(rakhamaMatch[1] || 20)));
@@ -1930,7 +1949,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       fullPath = await downloadWithYtDlp(url, true);
       await sock.sendMessage(jid, { audio: fs.readFileSync(fullPath), mimetype: "audio/mpeg", ptt: false }, { quoted: m });
     } catch (err) {
-      const reason = String(err?.stderr || err?.message || err).slice(0, 260);
+      const reason = String(err?.stderr || err?.message || err).slice(-260);
       await sendLuxMessage(sock, jid, { text: `⚠️ فشل تحميل الصوت:\n${reason}` }, { quoted: m });
     } finally {
       if (fullPath) {
@@ -1960,7 +1979,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
         { quoted: m }
       );
     } catch (err) {
-      const reason = String(err?.stderr || err?.message || err).slice(0, 260);
+      const reason = String(err?.stderr || err?.message || err).slice(-260);
       await sendLuxMessage(sock, jid, { text: `⚠️ فشل تحميل الفيديو:\n${reason}` }, { quoted: m });
     } finally {
       if (fullPath) {
@@ -2114,7 +2133,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   }
 
   if (cmd === ".مافيا" && isGroup) {
-    const meta = senderMeta || (await sock.groupMetadata(jid).catch(() => null));
+    const meta = await getGroupMeta();
     const pool = (meta?.participants || [])
       .map((p) => jidStr(p.id || p))
       .filter((id) => id && !isProtectedDeveloper(id, cleanPhone, meta) && id !== jidStr(sock.user?.id));
@@ -2178,7 +2197,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       await sendLuxMessage(sock, jid, { text: "🏴‍☠️ منشن أو ريبلاي على حد." }, { quoted: m });
       return done(jid, ".غاره");
     }
-    if (isProtectedDeveloper(quotedTarget, cleanPhone, senderMeta)) {
+    if (isProtectedDeveloper(quotedTarget, cleanPhone, await getGroupMeta())) {
       await sendLuxMessage(sock, jid, { text: "👑 مينفعش غارة على المطورين." }, { quoted: m });
       return done(jid, ".غاره_dev");
     }
@@ -2412,7 +2431,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       await sendLuxMessage(sock, jid, { text: "🕵️ منشن أو ريبلاي على الشخص." }, { quoted: m });
       return done(jid, ".سرقه");
     }
-    if (isProtectedDeveloper(quotedTarget, cleanPhone, senderMeta)) {
+    if (isProtectedDeveloper(quotedTarget, cleanPhone, await getGroupMeta())) {
       await sendLuxMessage(sock, jid, { text: "👑 مينفعش تسرق من المطورين." }, { quoted: m });
       return done(jid, ".سرقه_dev");
     }
@@ -2440,8 +2459,8 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       await sendLuxMessage(sock, jid, { text: "📣 للجروبات فقط." }, { quoted: m });
       return done(jid, "منشن");
     }
-    const meta = senderMeta || (await sock.groupMetadata(jid));
-    const mentions = meta.participants.map((p) => jidStr(p.id || p)).filter(Boolean);
+    const meta = await getGroupMeta();
+    const mentions = (meta?.participants || []).map((p) => jidStr(p.id || p)).filter(Boolean);
     const listText = mentions.map((id, i) => `• ${i + 1}. @${jidUser(id)}`).join("\n");
     await sendLuxMessage(sock, jid, { text: `📣 منشن جماعي:\n\n${listText}`, mentions }, { quoted: m });
     return done(jid, "منشن");
@@ -2452,7 +2471,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       await sendLuxMessage(sock, jid, { text: "👢 ريبلاي على الشخص." }, { quoted: m });
       return done(jid, ".برا");
     }
-    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "kick", senderMeta)) {
+    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "kick", await getGroupMeta())) {
       return true;
     }
     await sock.groupParticipantsUpdate(jid, [quotedTarget], "remove");
@@ -2465,7 +2484,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       await sendLuxMessage(sock, jid, { text: "🔇 ريبلاي على الشخص." }, { quoted: m });
       return done(jid, ".كتم");
     }
-    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "mute", senderMeta)) {
+    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "mute", await getGroupMeta())) {
       return true;
     }
     mutedSet.add(`${jid}:${quotedTarget}`);
@@ -2499,7 +2518,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     if (!isGroup || !quotedTarget) {
       return done(jid, ".خفض");
     }
-    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "demote", senderMeta)) {
+    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "demote", await getGroupMeta())) {
       return true;
     }
     await sock.groupParticipantsUpdate(jid, [quotedTarget], "demote");
@@ -2544,9 +2563,9 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       await sendLuxMessage(sock, jid, { text: "🧹 للجروبات فقط." }, { quoted: m });
       return done(jid, ".زرف");
     }
-    const meta = senderMeta || (await sock.groupMetadata(jid));
+    const meta = await getGroupMeta();
     const botId = jidUser(sock.user?.id) || cleanPhone;
-    const toRemove = meta.participants
+    const toRemove = (meta?.participants || [])
       .map((p) => jidStr(p.id || p))
       .filter(
         (id) =>
@@ -2577,7 +2596,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     return done(jid, ".استفسار");
   }
 
-  if ([".بوت", "بوت"].includes(cmd)) {
+  if (cmd === ".بوت") {
     await sock.sendMessage(jid, { text: BOT_SINGLE_REPLY }, { quoted: m });
     return done(jid, ".بوت");
   }
@@ -3000,8 +3019,9 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     return done(jid, cmd);
   }
 
-  if ([".مين_حبيبي", "مين_حبيبي"].includes(cmd) && senderMeta) {
-    const list = senderMeta.participants.map((p) => jidStr(p.id || p)).filter(Boolean);
+  if ([".مين_حبيبي", "مين_حبيبي"].includes(cmd) && isGroup) {
+    const meta = await getGroupMeta();
+    const list = (meta?.participants || []).map((p) => jidStr(p.id || p)).filter(Boolean);
     if (list.length) {
       const ch = pick(list);
       marriageMap.set(sender, ch);
