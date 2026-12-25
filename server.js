@@ -105,6 +105,7 @@ fs.mkdirSync(sessionsDir, { recursive: true });
 
 const MAX_ACTIVE_SESSIONS = Number(process.env.MAX_SESSIONS || 25);
 const SERVER_BOOT_AT = Date.now();
+let autoLoadRunning = false;
 
 let cachedGroqModels = { list: [], expiresAt: 0 };
 
@@ -182,6 +183,16 @@ function countSavedSessions() {
   } catch {
     return sessions.size;
   }
+}
+
+function summarizeSessionStates() {
+  let openCount = 0;
+  let backoffCount = 0;
+  for (const entry of sessions.values()) {
+    if (entry.status === 'open') openCount += 1;
+    else if (entry.status === 'conflict_440_backoff' || entry.status === 'reconnecting') backoffCount += 1;
+  }
+  return { openCount, backoffCount };
 }
 
 function unwrapMsgContent(msg) {
@@ -736,10 +747,56 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
   return promise;
 }
 
+async function autoLoadSavedSessions() {
+  if (autoLoadRunning) return 0;
+  autoLoadRunning = true;
+  let loaded = 0;
+  try {
+    const dirs = fs
+      .readdirSync(sessionsDir, { withFileTypes: true })
+      .filter((d) => d.isDirectory())
+      .map((d) => normalizePhoneInput(d.name))
+      .filter((p) => p.length >= 8)
+      .slice(0, MAX_ACTIVE_SESSIONS);
+
+    for (const phone of dirs) {
+      const credsPath = path.join(sessionsDir, phone, 'creds.json');
+      if (!fs.existsSync(credsPath)) continue;
+      if (sessions.get(phone)?.status === 'open' || startingLocks.has(phone)) continue;
+
+      console.log('AUTO_LOAD_SESSION:', phone);
+      await startUserSession(phone, { forceRestart: true }).catch((err) => {
+        console.error('AUTO_LOAD_ERR:', phone, err?.message || err);
+      });
+      loaded += 1;
+      await new Promise((r) => setTimeout(r, 3500));
+    }
+  } catch (e) {
+    console.error('AUTO_LOAD_SCAN_ERR:', e?.message || e);
+  } finally {
+    autoLoadRunning = false;
+  }
+  return loaded;
+}
+
+// مراقبة صحة الجلسات كل 45 ثانية لإعادة تنشيط أي جلسة عالقة في connecting
+setInterval(() => {
+  const now = Date.now();
+  for (const [phone, entry] of sessions.entries()) {
+    if (entry.status === 'connecting' && now - (entry.updatedAt || 0) > 90 * 1000) {
+      console.warn('STALE_CONNECTING_RECOVERY:', phone);
+      scheduleSessionRestart(phone, 2000, 'STALE_CONNECTING');
+    }
+  }
+}, 45 * 1000).unref();
+
 app.get('/health', (_req, res) => {
+  const state = summarizeSessionStates();
   res.json({
     ok: true,
     activeSessions: sessions.size,
+    openSessions: state.openCount,
+    backoffSessions: state.backoffCount,
     maxSessions: MAX_ACTIVE_SESSIONS,
     uptimeSec: Math.floor((Date.now() - SERVER_BOOT_AT) / 1000),
   });
@@ -750,9 +807,12 @@ app.get('/api/ping', (_req, res) => {
 });
 
 app.get('/api/stats', (_req, res) => {
+  const state = summarizeSessionStates();
   res.json({
     linkedAccounts: countSavedSessions(),
     activeSessions: sessions.size,
+    openSessions: state.openCount,
+    backoffSessions: state.backoffCount,
     maxSessions: MAX_ACTIVE_SESSIONS,
     ownersCount: runtimeOwners.size,
     uptimeSec: Math.floor((Date.now() - SERVER_BOOT_AT) / 1000),
@@ -779,6 +839,12 @@ app.get('/api/session-status', (req, res) => {
 app.post('/api/session/action', async (req, res) => {
   const cleanPhone = normalizePhoneInput(req.body?.phone);
   const action = String(req.body?.action || '');
+
+  if (action === 'autoload') {
+    const count = await autoLoadSavedSessions();
+    return res.json({ ok: true, status: 'autoloaded', count });
+  }
+
   if (!cleanPhone) return res.status(400).json({ error: 'رقم غير صالح' });
 
   const existing = sessions.get(cleanPhone);
@@ -991,6 +1057,9 @@ app.get('/', (_req, res) => {
       font-size:11px;font-weight:800;padding:4px 10px;border-radius:999px;
       background:rgba(16,185,129,0.14);border:1px solid rgba(16,185,129,0.52);color:#a7f3d0;
     }
+    .guard-chip.warn{
+      background:rgba(245,158,11,0.16);border:1px solid rgba(245,208,97,0.58);color:#fde047;
+    }
 
     .cta-main{
       position:relative;overflow:hidden;width:100%;padding:14px 16px;
@@ -1086,17 +1155,17 @@ app.get('/', (_req, res) => {
       font-size:12px;font-weight:800;color:#e0f2fe;cursor:pointer;
     }
     .toggle-pill input{width:auto;margin:0}
-    .session-actions{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+    .session-actions{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:10px}
     .sess-btn{
-      padding:9px 8px;border-radius:12px;border:1px solid rgba(245,208,97,0.48);
-      background:rgba(20,7,18,0.92);color:#fef08a;font-family:inherit;font-size:11.5px;font-weight:800;cursor:pointer;
+      padding:9px 6px;border-radius:12px;border:1px solid rgba(245,208,97,0.48);
+      background:rgba(20,7,18,0.92);color:#fef08a;font-family:inherit;font-size:11px;font-weight:800;cursor:pointer;
     }
     .sess-btn.danger{border-color:rgba(255,46,76,0.72);color:#fecaca}
     .terminal-box{
       margin-top:12px;padding:10px 12px;border-radius:14px;
       background:#050207;border:1px solid rgba(168,85,247,0.48);
       font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;
-      color:#67e8f9;direction:ltr;text-align:left;max-height:125px;overflow:auto;
+      color:#67e8f9;direction:ltr;text-align:left;max-height:130px;overflow:auto;
       line-height:1.55;
     }
     .status{margin-top:12px;min-height:20px;text-align:center;font-size:13px;color:#fde047}
@@ -1149,7 +1218,7 @@ app.get('/', (_req, res) => {
   <div class="wrap">
     <div class="led-rail"></div>
     <div class="ticker">
-      <div class="ticker-track">👑 زينو ءلل مجاال بيمسي عليكو • ZAINO BOT LED PRO MAX • 440 CONFLICT SHIELD • VIP EDITION • 👑</div>
+      <div class="ticker-track">👑 زينو ءلل مجاال بيمسي عليكو • ZAINO BOT LED PRO MAX • 440 CONFLICT SHIELD • AUTO-LOAD • VIP EDITION • 👑</div>
     </div>
 
     <div class="topbar">
@@ -1169,11 +1238,11 @@ app.get('/', (_req, res) => {
         <span id="slotBadge" class="slot-badge">0 / ${MAX_ACTIVE_SESSIONS}</span>
       </div>
       <h1 class="crown-title">👑 𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋</h1>
-      <p class="subtitle">زينو ءلل مجاال بيمسي عليكو — حماية كاملة من فصل 440 وانهيار السيرفر.</p>
+      <p class="subtitle">زينو ءلل مجاال بيمسي عليكو — حماية كاملة من فصل 440 واستعادة تلقائية للجلسات.</p>
       <div class="guard-strip">
         <span class="guard-chip">🛡️ 440 Lock Active</span>
-        <span class="guard-chip">⚡ Auto Backoff</span>
-        <span class="guard-chip">🧠 Groq + Gemini</span>
+        <span class="guard-chip">♻️ Auto-Load Ready</span>
+        <span id="openChip" class="guard-chip warn">OPEN: 0 • 440: 0</span>
       </div>
       <button class="cta-main" type="button" onclick="goPair()">👑 ابدأ التنصيب الآن</button>
       <div class="btn-row">
@@ -1218,9 +1287,10 @@ app.get('/', (_req, res) => {
         <button id="btn" class="cta-main" style="margin-top:10px" type="submit">توليد كود الربط</button>
       </form>
       <div class="session-actions">
-        <button id="checkSessBtn" class="sess-btn" type="button">📡 فحص حالة الجلسة</button>
-        <button id="restartSessBtn" class="sess-btn" type="button">🔄 إعادة تشغيل الجلسة</button>
-        <button id="logoutSessBtn" class="sess-btn danger" type="button">🗑️ فصل وحذف الجلسة</button>
+        <button id="checkSessBtn" class="sess-btn" type="button">📡 فحص الجلسة</button>
+        <button id="autoloadBtn" class="sess-btn" type="button">♻️ استعادة الكل</button>
+        <button id="restartSessBtn" class="sess-btn" type="button">🔄 إعادة تشغيل</button>
+        <button id="logoutSessBtn" class="sess-btn danger" type="button">🗑️ فصل وحذف</button>
       </div>
       <div id="out" class="status"></div>
       <div id="codeBox" class="code-box">
@@ -1228,7 +1298,7 @@ app.get('/', (_req, res) => {
         <div id="ttlText" class="ttl"></div>
         <button id="copyBtn" type="button" class="copy-btn">نسخ الكود</button>
       </div>
-      <div id="termLog" class="terminal-box">[ZAINO LED] 440 Conflict Shield Armed...</div>
+      <div id="termLog" class="terminal-box">[ZAINO LED] 440 Conflict Shield + Watchdog Armed...</div>
     </section>
 
     <section id="media" class="card">
@@ -1567,10 +1637,12 @@ Link with phone number instead
         const pingStat = document.getElementById('pingStat');
         const uptimeStat = document.getElementById('uptimeStat');
         const ownersCount = document.getElementById('ownersCount');
+        const openChip = document.getElementById('openChip');
         if (pill) pill.textContent = 'ONLINE • ' + ms + 'ms';
         if (pingStat) pingStat.textContent = ms + 'ms';
         if (uptimeStat) uptimeStat.textContent = formatUptime(d.uptimeSec);
         if (ownersCount && typeof d.ownersCount === 'number') ownersCount.textContent = d.ownersCount;
+        if (openChip) openChip.textContent = 'OPEN: ' + (d.openSessions || 0) + ' • 440: ' + (d.backoffSessions || 0);
         if (typeof d.linkedAccounts === 'number') {
           document.getElementById('linkedCount').textContent = d.linkedAccounts;
         }
@@ -1651,6 +1723,24 @@ Link with phone number instead
         pushTermLog('Status ' + target + ': ' + d.status + ' (retries=' + (d.retries || 0) + ')');
       } catch {
         out.textContent = 'تعذر فحص الحالة';
+      }
+    };
+
+    document.getElementById('autoloadBtn').onclick = async () => {
+      out.textContent = 'جاري استعادة الجلسات المحفوظة...';
+      pushTermLog('Triggering safe Auto-Load...');
+      try {
+        const r = await fetch('/api/session/action', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'autoload' })
+        });
+        const d = await r.json().catch(() => ({}));
+        out.textContent = r.ok ? ('تم فحص واستعادة ' + (d.count || 0) + ' جلسة ✅') : (d.error || 'فشل الاستعادة');
+        pushTermLog('Auto-Load finished: ' + (d.count || 0) + ' sessions');
+        refreshStats();
+      } catch {
+        out.textContent = 'تعذر الاستعادة';
       }
     };
 
@@ -1782,4 +1872,23 @@ app.post('/api/pair', async (req, res) => {
 });
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log('Server running on', PORT));
+const server = app.listen(PORT, () => {
+  console.log('Server running on', PORT);
+  setTimeout(() => {
+    autoLoadSavedSessions().catch(() => {});
+  }, 2500);
+});
+
+function gracefulShutdown(signal) {
+  console.log('SHUTDOWN_SIGNAL:', signal);
+  for (const timer of restartTimers.values()) clearTimeout(timer);
+  restartTimers.clear();
+  for (const entry of sessions.values()) {
+    closeSocketSafely(entry?.sock);
+  }
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 4000).unref?.();
+}
+
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));
