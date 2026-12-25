@@ -1129,7 +1129,7 @@ async function runFfmpegTemp(args, inputBuf, inputExt, outputExt) {
   const outPath = path.join(CACHE_DIR, `out_${stamp}.${outputExt}`);
   await fs.promises.writeFile(inPath, inputBuf);
   try {
-    await execFileAsync("ffmpeg", ["-y", "-i", inPath, ...args, outPath], { timeout: 45000 });
+    await execFileAsync("ffmpeg", ["-y", "-i", inPath, ...args, outPath], { timeout: 90000 });
     return await fs.promises.readFile(outPath);
   } finally {
     fs.promises.unlink(inPath).catch(() => {});
@@ -1598,7 +1598,8 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     const lines = await Promise.all([
       check("ffmpeg", ["-version"]),
       check("yt-dlp", ["--version"]),
-      check("python3", ["--version"])
+      check("python3", ["--version"]),
+      check("ffprobe", ["-version"])
     ]);
     await sendLuxMessage(sock, jid, { text: lines.join("\n") }, { quoted: m });
     return done(jid, ".فحص_مكتبات");
@@ -1905,7 +1906,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       await sendLuxMessage(sock, jid, { text: execBanner(".ايديت", "تحسين ألوان وتباين الفيديو") }, { quoted: m });
       const buf = await downloadMediaBuffer(quoted.video, "video");
       const edited = await runFfmpegTemp(
-        ["-vf", "eq=contrast=1.22:saturation=1.35:brightness=0.04,unsharp=5:5:1.0", "-c:a", "copy"],
+        ["-vf", "eq=contrast=1.22:saturation=1.35:brightness=0.04,unsharp=5:5:1.0", "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-c:a", "copy"],
         buf,
         "mp4",
         "mp4"
@@ -1919,24 +1920,34 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
 
   if (cmd === ".شيل" || cmd.startsWith(".شيل ") || cmd === "شيل" || cmd.startsWith("شيل ")) {
     if (!quoted.video) {
-      await sendLuxMessage(sock, jid, { text: "🧽 اعمل ريبلاي على فيديو واكتب .شيل (أو .شيل auto / tr / tl / br / bl / ml / mr)" }, { quoted: m });
+      await sendLuxMessage(
+        sock,
+        jid,
+        {
+          text: [
+            "🧽 *استخدام أمر .شيل المطوّر:*",
+            "• اعمل ريبلاي على فيديو واكتب:",
+            "  .شيل أو .شيل auto (مسح ذكي شامل)",
+            "  .شيل tl / tr / bl / br / ml / mr",
+            "  .شيل crop (قص الحواف العلوية والسفلية للعلامات العنيدة)"
+          ].join("\n")
+        },
+        { quoted: m }
+      );
       return done(jid, ".شيل");
     }
     try {
       const posArg = raw.replace(/^\.?شيل\s*/i, "").trim().toLowerCase() || "auto";
       const presets = {
-        tl: [{ x: 0.02, y: 0.03, w: 0.28, h: 0.12 }],
-        tr: [{ x: 0.70, y: 0.03, w: 0.28, h: 0.12 }],
-        bl: [{ x: 0.02, y: 0.84, w: 0.30, h: 0.13 }],
-        br: [{ x: 0.68, y: 0.84, w: 0.32, h: 0.13 }],
-        ml: [{ x: 0.01, y: 0.36, w: 0.30, h: 0.14 }],
-        mr: [{ x: 0.69, y: 0.36, w: 0.30, h: 0.14 }]
+        tl: [{ x: 0.015, y: 0.015, w: 0.34, h: 0.14 }],
+        tr: [{ x: 0.645, y: 0.015, w: 0.34, h: 0.14 }],
+        bl: [{ x: 0.015, y: 0.82, w: 0.36, h: 0.16 }],
+        br: [{ x: 0.625, y: 0.82, w: 0.36, h: 0.16 }],
+        ml: [{ x: 0.01, y: 0.33, w: 0.35, h: 0.18 }],
+        mr: [{ x: 0.64, y: 0.33, w: 0.35, h: 0.18 }]
       };
-      const boxes = posArg === "auto"
-        ? [...presets.ml, ...presets.br, ...presets.tr]
-        : (presets[posArg] || presets.br);
 
-      await sendLuxMessage(sock, jid, { text: execBanner(".شيل", `إزالة العلامة المائية (${posArg})`) }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: execBanner(".شيل", `إزالة قوية للعلامة المائية (${posArg})`) }, { quoted: m });
       const buf = await downloadMediaBuffer(quoted.video, "video");
 
       let vidW = Number(quoted.video.width) || 576;
@@ -1961,27 +1972,66 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
         }
       } catch {}
 
-      const vfFilters = boxes
-        .map((b) => {
-          const x = Math.max(1, Math.min(vidW - 2, Math.round(vidW * b.x)));
-          const y = Math.max(1, Math.min(vidH - 2, Math.round(vidH * b.y)));
-          const w = Math.max(1, Math.min(vidW - x - 1, Math.round(vidW * b.w)));
-          const h = Math.max(1, Math.min(vidH - y - 1, Math.round(vidH * b.h)));
-          return `delogo=x=${x}:y=${y}:w=${w}:h=${h}:show=0`;
-        })
-        .join(",");
+      const evenW = Math.max(2, Math.floor(vidW / 2) * 2);
+      const evenH = Math.max(2, Math.floor(vidH / 2) * 2);
 
-      const cleaned = await runFfmpegTemp(
-        [
-          "-vf", vfFilters,
-          "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-          "-c:a", "copy"
-        ],
-        buf,
-        "mp4",
-        "mp4"
-      );
-      await sock.sendMessage(jid, { video: cleaned, caption: decorateLuxuryText("🧽 تم") }, { quoted: m });
+      const buildChain = (boxes) =>
+        boxes
+          .map((b) => {
+            const x = Math.max(1, Math.min(evenW - 4, Math.round(evenW * b.x)));
+            const y = Math.max(1, Math.min(evenH - 4, Math.round(evenH * b.y)));
+            const w = Math.max(2, Math.min(evenW - x - 2, Math.round(evenW * b.w)));
+            const h = Math.max(2, Math.min(evenH - y - 2, Math.round(evenH * b.h)));
+            return `delogo=x=${x}:y=${y}:w=${w}:h=${h}:show=0`;
+          })
+          .join(",");
+
+      let cleaned;
+      if (posArg === "crop") {
+        const cropH = Math.max(2, Math.floor((evenH * 0.86) / 2) * 2);
+        const cropY = Math.max(0, Math.floor(((evenH - cropH) / 2) / 2) * 2);
+        cleaned = await runFfmpegTemp(
+          [
+            "-vf", `scale=${evenW}:${evenH},crop=${evenW}:${cropH}:0:${cropY},scale=${evenW}:${evenH}`,
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+            "-c:a", "copy"
+          ],
+          buf,
+          "mp4",
+          "mp4"
+        );
+      } else {
+        const boxes = posArg === "auto"
+          ? [...presets.tl, ...presets.tr, ...presets.bl, ...presets.br, ...presets.ml, ...presets.mr]
+          : (presets[posArg] || presets.br);
+
+        try {
+          cleaned = await runFfmpegTemp(
+            [
+              "-vf", `scale=${evenW}:${evenH},${buildChain(boxes)}`,
+              "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+              "-c:a", "copy"
+            ],
+            buf,
+            "mp4",
+            "mp4"
+          );
+        } catch {
+          const fb = posArg === "auto" ? [...presets.tr, ...presets.bl, ...presets.br] : presets.br;
+          cleaned = await runFfmpegTemp(
+            [
+              "-vf", `scale=${evenW}:${evenH},${buildChain(fb)}`,
+              "-c:v", "libx264", "-preset", "ultrafast", "-crf", "24", "-pix_fmt", "yuv420p",
+              "-c:a", "copy"
+            ],
+            buf,
+            "mp4",
+            "mp4"
+          );
+        }
+      }
+
+      await sock.sendMessage(jid, { video: cleaned, caption: decorateLuxuryText(`🧽 تم تنظيف الفيديو (${posArg})`) }, { quoted: m });
     } catch (err) {
       const rawErr = String(err?.stderr || err?.message || "ffmpeg");
       const shortErr = rawErr.split("\n").filter(Boolean).slice(-2).join(" | ").slice(-260);
@@ -2627,9 +2677,9 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
           !isSelfUser(m, id, cleanPhone) &&
           !isProtectedDeveloper(id, cleanPhone, meta)
       );
-    for (let i = 0; i < toRemove.length; i += 10) {
+    for (let i = 0; i < toRemove.length; i += 6) {
       await Promise.allSettled(
-        toRemove.slice(i, i + 10).map((id) => sock.groupParticipantsUpdate(jid, [id], "remove"))
+        toRemove.slice(i, i + 6).map((id) => sock.groupParticipantsUpdate(jid, [id], "remove"))
       );
     }
     await sendLuxMessage(sock, jid, { text: "🧹 تم التنظيف (أنت والبوت والمطورون محميون)." }, { quoted: m });
