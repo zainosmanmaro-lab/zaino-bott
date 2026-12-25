@@ -6,7 +6,12 @@ import pino from 'pino';
 import { createRequire } from 'module';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
-import { handleExtraCommands, markMessageDeleted, handleGroupParticipantsEvent } from './extraCommands.js';
+import {
+  handleExtraCommands,
+  recordIncomingMessage,
+  markMessageDeleted,
+  handleGroupParticipantsEvent,
+} from './extraCommands.js';
 
 const execFileAsync = promisify(execFile);
 const require = createRequire(import.meta.url);
@@ -87,14 +92,14 @@ app.get('/assets/banner.jpg', (_req, res) => {
   fs.createReadStream(found.file).pipe(res);
 });
 
-const sessions = new Map(); // cleanPhone -> { sock, status, code, updatedAt, retries, lastCode }
-const startingLocks = new Map(); // cleanPhone -> Promise
-const pairCooldown = new Map(); // cleanPhone -> timestamp
-const ipRateMap = new Map(); // ip -> { count, resetAt }
-const statusRateMap = new Map(); // ip -> { count, resetAt }
-const restartTimers = new Map(); // cleanPhone -> Timeout
-const aiChatSessions = new Map(); // `${cleanPhone}:${jid}` -> { active, history, lastTouch }
-const recentBotTexts = new Map(); // `${cleanPhone}:${jid}` -> { list, lastTouch }
+const sessions = new Map();
+const startingLocks = new Map();
+const pairCooldown = new Map();
+const ipRateMap = new Map();
+const statusRateMap = new Map();
+const restartTimers = new Map();
+const aiChatSessions = new Map();
+const recentBotTexts = new Map();
 const runtimeOwners = new Set(
   String(process.env.BOT_OWNERS || '')
     .split(',')
@@ -407,10 +412,7 @@ async function askGroqChat(history) {
           body: JSON.stringify({
             model,
             messages: [
-              {
-                role: 'system',
-                content: ZAINO_SYSTEM_PROMPT,
-              },
+              { role: 'system', content: ZAINO_SYSTEM_PROMPT },
               ...history,
             ],
             max_tokens: 500,
@@ -448,6 +450,8 @@ function closeSocketSafely(sock) {
   if (!sock) return;
   try { sock.ev?.removeAllListeners?.('connection.update'); } catch {}
   try { sock.ev?.removeAllListeners?.('messages.upsert'); } catch {}
+  try { sock.ev?.removeAllListeners?.('messages.update'); } catch {}
+  try { sock.ev?.removeAllListeners?.('messages.delete'); } catch {}
   try { sock.ev?.removeAllListeners?.('creds.update'); } catch {}
   try { sock.ws?.close?.(); } catch {}
   try { sock.end?.(undefined); } catch {}
@@ -546,6 +550,18 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
       } catch {}
     });
 
+    sock.ev.on('messages.update', async (updates) => {
+      try {
+        for (const u of updates || []) {
+          const stub = u?.update?.messageStubType;
+          const revoked = stub === 1 || u?.update?.message === null;
+          if (revoked && u?.key?.remoteJid && u?.key?.id) {
+            await markMessageDeleted(u.key.remoteJid, u.key.id);
+          }
+        }
+      } catch {}
+    });
+
     sock.ev.on('group-participants.update', async (ev) => {
       try { await handleGroupParticipantsEvent(sock, ev); } catch {}
     });
@@ -554,148 +570,162 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
 
     // SERVER_DIRECT_PING
     sock.ev.on('messages.upsert', async ({ messages, type }) => {
-      if (type !== 'notify') return;
-      const m = messages?.[0];
-      if (!m?.key) return;
-      const jid = m.key.remoteJid || '';
-      const txt = getTextFromMessage(m);
-      if (!txt) return;
+      if (type !== 'notify' && type !== 'append') return;
 
-      const chatKey = `${cleanPhone}:${jid}`;
-      if (isEchoFromBot(chatKey, m, txt)) return;
+      for (const m of messages || []) {
+        if (!m?.key) continue;
+        const jid = m.key.remoteJid || '';
 
-      const normTxt = normalizeCmdText(txt);
-      const session = getAiSession(chatKey);
-
-      const sayMatch = normTxt.match(/^\.قول(?:\s+([\s\S]+))?$/i);
-      if (sayMatch) {
-        const phrase = (sayMatch[1] || '').trim();
-        if (!phrase) {
-          await sendBotReply(sock, cleanPhone, jid, 'اكتب الكلام بعد الأمر، مثال: .قول انت عبيط ولا اي', m);
-          return;
+        // 1) تسجيل كل رسالة واردة (صور / فيديو / View Once / نصوص) قبل أي فلترة!
+        if (m.message && typeof recordIncomingMessage === 'function') {
+          try {
+            await recordIncomingMessage(sock, m);
+          } catch (err) {
+            console.error('RECORD_MEDIA_ERR:', jid, m.key.id, err?.message || err);
+          }
         }
 
-        try {
-          const audioBuf = await fetchTtsAudioBuffer(phrase);
-          if (!audioBuf?.length) throw new Error('EMPTY_TTS');
-          await sock.sendMessage(
+        if (type !== 'notify') continue;
+
+        const txt = getTextFromMessage(m);
+        if (!txt) continue;
+
+        const chatKey = `${cleanPhone}:${jid}`;
+        if (isEchoFromBot(chatKey, m, txt)) continue;
+
+        const normTxt = normalizeCmdText(txt);
+        const session = getAiSession(chatKey);
+
+        const sayMatch = normTxt.match(/^\.قول(?:\s+([\s\S]+))?$/i);
+        if (sayMatch) {
+          const phrase = (sayMatch[1] || '').trim();
+          if (!phrase) {
+            await sendBotReply(sock, cleanPhone, jid, 'اكتب الكلام بعد الأمر، مثال: .قول انت عبيط ولا اي', m);
+            continue;
+          }
+
+          try {
+            const audioBuf = await fetchTtsAudioBuffer(phrase);
+            if (!audioBuf?.length) throw new Error('EMPTY_TTS');
+            await sock.sendMessage(
+              jid,
+              {
+                audio: audioBuf,
+                mimetype: 'audio/mpeg',
+                ptt: true,
+              },
+              { quoted: m }
+            );
+          } catch (err) {
+            console.error('SAY_TTS_ERR:', err?.message || err);
+            await sendBotReply(sock, cleanPhone, jid, `معلش الصوت وقع لحظة، بس رسالتك: ${phrase.slice(0, 220)}`, m);
+          }
+          continue;
+        }
+
+        if (normTxt === '.شات افتح') {
+          session.active = true;
+          await sendBotReply(
+            sock,
+            cleanPhone,
             jid,
-            {
-              audio: audioBuf,
-              mimetype: 'audio/mpeg',
-              ptt: true,
-            },
-            { quoted: m }
+            'تمام، الشات اتفتح! اتكلم معايا براحتك من غير ما تكتب .ai، ولما تخلص اكتب: .شات اقفل',
+            m
           );
-        } catch (err) {
-          console.error('SAY_TTS_ERR:', err?.message || err);
-          await sendBotReply(sock, cleanPhone, jid, `معلش الصوت وقع لحظة، بس رسالتك: ${phrase.slice(0, 220)}`, m);
+          continue;
         }
-        return;
-      }
 
-      if (normTxt === '.شات افتح') {
-        session.active = true;
-        await sendBotReply(
-          sock,
-          cleanPhone,
-          jid,
-          'تمام، الشات اتفتح! اتكلم معايا براحتك من غير ما تكتب .ai، ولما تخلص اكتب: .شات اقفل',
-          m
-        );
-        return;
-      }
+        if (normTxt === '.شات اقفل') {
+          session.active = false;
+          session.history = [];
+          await sendBotReply(sock, cleanPhone, jid, 'تمام، قفلت الشات. اكتب .ai أو .شات افتح وقت ما تحب.', m);
+          continue;
+        }
 
-      if (normTxt === '.شات اقفل') {
-        session.active = false;
-        session.history = [];
-        await sendBotReply(sock, cleanPhone, jid, 'تمام، قفلت الشات. اكتب .ai أو .شات افتح وقت ما تحب.', m);
-        return;
-      }
+        if (normTxt === '.اوامريي') {
+          await sendBotReply(
+            sock,
+            cleanPhone,
+            jid,
+            'قائمة أوامريي:\n' +
+              '- .قول <أي جملة> (فويس)\n' +
+              '- .ai <سؤال أو بدون>\n' +
+              '- .شات افتح\n' +
+              '- .شات اقفل\n' +
+              '- .اوامر / اوامر\n' +
+              '- .بوت / ping\n' +
+              '- معلومات',
+            m
+          );
+          continue;
+        }
 
-      if (normTxt === '.اوامريي') {
-        await sendBotReply(
-          sock,
-          cleanPhone,
-          jid,
-          'قائمة أوامريي:\n' +
-            '- .قول <أي جملة> (فويس)\n' +
-            '- .ai <سؤال أو بدون>\n' +
-            '- .شات افتح\n' +
-            '- .شات اقفل\n' +
-            '- .اوامر / اوامر\n' +
-            '- .بوت / ping\n' +
-            '- معلومات',
-          m
-        );
-        return;
-      }
+        const aiMatch = normTxt.match(/^\.ai(?:\s+([\s\S]+))?$/i);
+        if (aiMatch) {
+          const prompt = (aiMatch[1] || '').trim();
+          session.active = true;
 
-      const aiMatch = normTxt.match(/^\.ai(?:\s+([\s\S]+))?$/i);
-      if (aiMatch) {
-        const prompt = (aiMatch[1] || '').trim();
-        session.active = true;
+          if (!prompt) {
+            const greeting = 'إزيك يسطا، قول عايز إيه بدل ما نضيع وقت؟ إحنا في شات مفتوح (ولما تفصل اكتب .شات اقفل).';
+            session.history.push({ role: 'assistant', content: greeting });
+            session.history = session.history.slice(-8);
+            await sendBotReply(sock, cleanPhone, jid, greeting, m);
+            continue;
+          }
 
-        if (!prompt) {
-          const greeting = 'إزيك يسطا، قول عايز إيه بدل ما نضيع وقت؟ إحنا في شات مفتوح (ولما تفصل اكتب .شات اقفل).';
-          session.history.push({ role: 'assistant', content: greeting });
+          session.history.push({ role: 'user', content: prompt.slice(0, 1500) });
           session.history = session.history.slice(-8);
-          await sendBotReply(sock, cleanPhone, jid, greeting, m);
-          return;
+
+          try {
+            const reply = await askGroqChat(session.history);
+            session.history.push({ role: 'assistant', content: reply.slice(0, 1500) });
+            session.history = session.history.slice(-8);
+            await sendBotReply(sock, cleanPhone, jid, reply, m);
+          } catch (err) {
+            const msg = err?.message || String(err);
+            console.error('GROQ_AI_ERROR:', msg);
+            const userMsg =
+              msg === 'MISSING_GROQ_API_KEY'
+                ? 'مفتاح GROQ_API_KEY مش متظبط في Railway.'
+                : 'حصلت مشكلة لحظية في الرد، جرب تاني.';
+            await sendBotReply(sock, cleanPhone, jid, userMsg, m);
+          }
+          continue;
         }
 
-        session.history.push({ role: 'user', content: prompt.slice(0, 1500) });
-        session.history = session.history.slice(-8);
+        if (session.active && !normTxt.startsWith('.') && !normTxt.startsWith('!')) {
+          session.history.push({ role: 'user', content: normTxt.slice(0, 1500) });
+          session.history = session.history.slice(-8);
 
+          try {
+            const reply = await askGroqChat(session.history);
+            session.history.push({ role: 'assistant', content: reply.slice(0, 1500) });
+            session.history = session.history.slice(-8);
+            await sendBotReply(sock, cleanPhone, jid, reply, m);
+          } catch (err) {
+            const msg = err?.message || String(err);
+            console.error('GROQ_AI_ERROR:', msg);
+            await sendBotReply(sock, cleanPhone, jid, 'حصلت مشكلة لحظية في الرد، جرب تاني.', m);
+          }
+          continue;
+        }
+
+        if (txt === 'اوامر' || txt === '.اوامر') {
+          await sendBotReply(sock, cleanPhone, jid, 'الأوامر التجريبية شغالة:\n- .قول <نص>\n- ping\n- اوامر\n- معلومات', m);
+          continue;
+        }
+        if (txt === 'معلومات') {
+          await sendBotReply(sock, cleanPhone, jid, 'البوت شغال بأمان على حسابك ✅', m);
+          continue;
+        }
         try {
-          const reply = await askGroqChat(session.history);
-          session.history.push({ role: 'assistant', content: reply.slice(0, 1500) });
-          session.history = session.history.slice(-8);
-          await sendBotReply(sock, cleanPhone, jid, reply, m);
-        } catch (err) {
-          const msg = err?.message || String(err);
-          console.error('GROQ_AI_ERROR:', msg);
-          const userMsg =
-            msg === 'MISSING_GROQ_API_KEY'
-              ? 'مفتاح GROQ_API_KEY مش متظبط في Railway.'
-              : 'حصلت مشكلة لحظية في الرد، جرب تاني.';
-          await sendBotReply(sock, cleanPhone, jid, userMsg, m);
+          if (await handleExtraCommands({ sock, m, jid, txt, cleanPhone })) continue;
+        } catch (e) {
+          console.error('EXTRA_CMD_ERR:', e?.message || e);
         }
-        return;
-      }
-
-      if (session.active && !normTxt.startsWith('.') && !normTxt.startsWith('!')) {
-        session.history.push({ role: 'user', content: normTxt.slice(0, 1500) });
-        session.history = session.history.slice(-8);
-
-        try {
-          const reply = await askGroqChat(session.history);
-          session.history.push({ role: 'assistant', content: reply.slice(0, 1500) });
-          session.history = session.history.slice(-8);
-          await sendBotReply(sock, cleanPhone, jid, reply, m);
-        } catch (err) {
-          const msg = err?.message || String(err);
-          console.error('GROQ_AI_ERROR:', msg);
-          await sendBotReply(sock, cleanPhone, jid, 'حصلت مشكلة لحظية في الرد، جرب تاني.', m);
+        if (['ping', '!ping', '.بوت'].includes(txt)) {
+          await sendBotReply(sock, cleanPhone, jid, 'DIRECT_OK ✅ ' + txt, m);
         }
-        return;
-      }
-
-      if (txt === 'اوامر' || txt === '.اوامر') {
-        await sendBotReply(sock, cleanPhone, jid, 'الأوامر التجريبية شغالة:\n- .قول <نص>\n- ping\n- اوامر\n- معلومات', m);
-        return;
-      }
-      if (txt === 'معلومات') {
-        await sendBotReply(sock, cleanPhone, jid, 'البوت شغال بأمان على حسابك ✅', m);
-        return;
-      }
-      try {
-        if (await handleExtraCommands({ sock, m, jid, txt, cleanPhone })) return;
-      } catch (e) {
-        console.error('EXTRA_CMD_ERR:', e?.message || e);
-      }
-      if (['ping', '!ping', '.بوت'].includes(txt)) {
-        await sendBotReply(sock, cleanPhone, jid, 'DIRECT_OK ✅ ' + txt, m);
       }
     });
 
@@ -799,7 +829,6 @@ async function autoLoadSavedSessions() {
   return loaded;
 }
 
-// مراقبة صحة الجلسات كل 45 ثانية لإعادة تنشيط أي جلسة عالقة في connecting
 setInterval(() => {
   const now = Date.now();
   for (const [phone, entry] of sessions.entries()) {
@@ -861,7 +890,6 @@ app.get('/api/session-status', (req, res) => {
   });
 });
 
-// مقفول بالكامل لمنع أي طرف خارجي من فصل أو إعادة تشغيل جلسات الغير
 app.post('/api/session/action', (_req, res) => {
   return res.status(403).json({ error: 'تم تعطيل إجراءات التحكم بالجلسات لحماية الحسابات' });
 });
@@ -926,56 +954,63 @@ app.get('/', (_req, res) => {
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
   <style>
     :root{
-      --bg:#040107;
-      --panel:rgba(16, 6, 16, 0.88);
-      --glass:rgba(255, 255, 255, 0.04);
-      --border:rgba(245, 208, 97, 0.65);
+      --bg:#040108;
+      --panel:rgba(15, 6, 19, 0.84);
+      --glass:rgba(255, 255, 255, 0.06);
+      --border:rgba(255, 209, 102, 0.58);
       --crimson:#ff2a54;
       --gold:#ffd166;
       --cyan:#22d3ee;
       --violet:#a855f7;
       --emerald:#10b981;
-      --text:#fff8f0;
-      --muted:#e5cdd6;
+      --text:#fff9f2;
+      --muted:#e8d3dc;
     }
     *{box-sizing:border-box}
     html{scroll-behavior:smooth}
     body{
       margin:0;min-height:100vh;font-family:'Cairo',system-ui,sans-serif;color:var(--text);
       background:
-        radial-gradient(ellipse 90% 55% at 50% -12%, rgba(255,42,84,0.44), transparent 60%),
-        radial-gradient(circle at 10% 28%, rgba(168,85,247,0.26), transparent 46%),
-        radial-gradient(circle at 92% 42%, rgba(34,211,238,0.18), transparent 45%),
-        radial-gradient(circle at 80% 88%, rgba(255,209,102,0.18), transparent 55%),
+        radial-gradient(ellipse 95% 58% at 50% -14%, rgba(255,42,84,0.48), transparent 62%),
+        radial-gradient(circle at 8% 24%, rgba(168,85,247,0.32), transparent 48%),
+        radial-gradient(circle at 92% 38%, rgba(34,211,238,0.22), transparent 46%),
+        radial-gradient(circle at 78% 92%, rgba(255,209,102,0.2), transparent 56%),
         var(--bg);
-      padding:16px 14px 118px;overflow-x:hidden;
+      padding:16px 14px 124px;overflow-x:hidden;
     }
+    .ambient-orb{
+      position:fixed;border-radius:50%;filter:blur(72px);pointer-events:none;z-index:0;opacity:0.42;
+      animation:floatOrb 12s ease-in-out infinite alternate;
+    }
+    .orb-1{width:280px;height:280px;background:#ff2a54;top:-80px;right:-80px}
+    .orb-2{width:260px;height:260px;background:#22d3ee;bottom:10%;left:-90px;animation-delay:2.5s}
+    @keyframes floatOrb{0%{transform:translate(0,0) scale(1)}100%{transform:translate(26px,32px) scale(1.12)}}
     body::before{
       content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
       background-image:
-        radial-gradient(rgba(255,209,102,0.12) 1px, transparent 1px),
+        radial-gradient(rgba(255,209,102,0.14) 1px, transparent 1px),
         linear-gradient(rgba(255,255,255,0.025) 1px, transparent 1px),
         linear-gradient(90deg, rgba(255,255,255,0.025) 1px, transparent 1px);
-      background-size:36px 36px, 28px 28px, 28px 28px;
-      mask-image:radial-gradient(ellipse at center, #000 35%, transparent 95%);
+      background-size:34px 34px, 28px 28px, 28px 28px;
+      mask-image:radial-gradient(ellipse at center, #000 38%, transparent 94%);
     }
-    .wrap{position:relative;z-index:1;width:100%;max-width:572px;margin:0 auto}
+    .wrap{position:relative;z-index:1;width:100%;max-width:576px;margin:0 auto}
 
     .led-rail{
-      height:5px;border-radius:999px;margin-bottom:11px;
+      height:5px;border-radius:999px;margin-bottom:12px;
       background:linear-gradient(90deg, #ff2a54, #ffd166, #10b981, #22d3ee, #a855f7, #ff2a54);
-      background-size:260% 100%;
-      animation:ledFlow 4.2s linear infinite;
-      box-shadow:0 0 22px rgba(255,42,84,0.7), 0 0 32px rgba(34,211,238,0.42);
+      background-size:280% 100%;
+      animation:ledFlow 3.8s linear infinite;
+      box-shadow:0 0 24px rgba(255,42,84,0.8), 0 0 36px rgba(34,211,238,0.5);
     }
-    @keyframes ledFlow{0%{background-position:0% 50%}100%{background-position:260% 50%}}
+    @keyframes ledFlow{0%{background-position:0% 50%}100%{background-position:280% 50%}}
 
     .ticker{
       overflow:hidden;white-space:nowrap;
-      background:linear-gradient(90deg, rgba(127,29,29,0.75), rgba(88,28,135,0.52), rgba(16,185,129,0.22), rgba(127,29,29,0.75));
-      border:1px solid rgba(255,209,102,0.78);border-radius:999px;
+      background:linear-gradient(90deg, rgba(127,29,29,0.78), rgba(88,28,135,0.56), rgba(16,185,129,0.24), rgba(127,29,29,0.78));
+      border:1px solid rgba(255,209,102,0.8);border-radius:999px;
       padding:8px 16px;margin-bottom:13px;
-      box-shadow:0 10px 28px rgba(0,0,0,0.6), 0 0 22px rgba(255,42,84,0.28);
+      box-shadow:0 12px 30px rgba(0,0,0,0.65), 0 0 24px rgba(255,42,84,0.32);
     }
     .ticker-track{display:inline-block;padding-right:100%;animation:marquee 12s linear infinite;font-size:12.5px;font-weight:900;color:#ffe699;letter-spacing:0.3px}
     @keyframes marquee{0%{transform:translateX(0)}100%{transform:translateX(100%)}}
@@ -983,9 +1018,9 @@ app.get('/', (_req, res) => {
     .safe-marquee{
       margin-top:14px;overflow:hidden;white-space:nowrap;
       border-radius:16px;padding:11px 14px;
-      background:linear-gradient(90deg, rgba(16,185,129,0.16), rgba(88,28,135,0.45), rgba(34,211,238,0.18), rgba(16,185,129,0.16));
-      border:1.5px solid rgba(34,211,238,0.72);
-      box-shadow:0 0 24px rgba(16,185,129,0.2), inset 0 1px 0 rgba(255,255,255,0.12);
+      background:linear-gradient(90deg, rgba(16,185,129,0.18), rgba(88,28,135,0.48), rgba(34,211,238,0.2), rgba(16,185,129,0.18));
+      border:1.5px solid rgba(34,211,238,0.78);
+      box-shadow:0 0 26px rgba(16,185,129,0.24), inset 0 1px 0 rgba(255,255,255,0.14);
     }
     .safe-marquee-track{
       display:inline-block;padding-right:100%;
@@ -995,117 +1030,119 @@ app.get('/', (_req, res) => {
 
     .topbar{
       display:flex;align-items:center;justify-content:space-between;gap:10px;
-      background:var(--panel);border:1px solid rgba(255,209,102,0.52);border-radius:22px;
-      padding:10px 15px;backdrop-filter:blur(22px);margin-bottom:15px;
-      box-shadow:0 16px 42px rgba(0,0,0,0.82), inset 0 1px 0 var(--glass);
+      background:var(--panel);border:1px solid rgba(255,209,102,0.56);border-radius:24px;
+      padding:11px 16px;backdrop-filter:blur(24px);margin-bottom:16px;
+      box-shadow:0 18px 46px rgba(0,0,0,0.85), inset 0 1px 0 var(--glass);
     }
     .live-pill{
       display:inline-flex;align-items:center;gap:7px;
-      background:linear-gradient(135deg, rgba(16,185,129,0.22), rgba(88,28,135,0.45));
-      border:1px solid rgba(16,185,129,0.68);
+      background:linear-gradient(135deg, rgba(16,185,129,0.26), rgba(88,28,135,0.48));
+      border:1px solid rgba(16,185,129,0.76);
       color:#a7f3d0;font-size:11.5px;font-weight:900;padding:6px 13px;border-radius:999px;
+      box-shadow:0 0 16px rgba(16,185,129,0.25);
     }
     .live-dot{
       width:8px;height:8px;border-radius:50%;background:#10b981;
-      box-shadow:0 0 12px #10b981;animation:pulseDot 1.6s ease-in-out infinite;
+      box-shadow:0 0 14px #10b981;animation:pulseDot 1.5s ease-in-out infinite;
     }
-    @keyframes pulseDot{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.32);opacity:0.55}}
+    @keyframes pulseDot{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.38);opacity:0.55}}
     .brand-mini{display:flex;align-items:center;gap:10px;text-align:right}
-    .brand-mini strong{display:block;font-size:14.5px;color:#ffe699;line-height:1.15}
-    .brand-mini span{display:block;font-size:10px;color:#67e8f9;letter-spacing:1.3px;font-weight:800}
+    .brand-mini strong{display:block;font-size:15px;color:#ffe699;line-height:1.15}
+    .brand-mini span{display:block;font-size:10px;color:#67e8f9;letter-spacing:1.4px;font-weight:800}
     .avatar{
-      width:50px;height:50px;border-radius:50%;overflow:hidden;
+      width:52px;height:52px;border-radius:50%;overflow:hidden;
       border:2px solid var(--gold);
-      box-shadow:0 0 18px rgba(255,209,102,0.45), 0 0 26px rgba(255,42,84,0.3);
+      box-shadow:0 0 20px rgba(255,209,102,0.52), 0 0 28px rgba(255,42,84,0.35);
       background:linear-gradient(135deg,#7f1d1d,#14080c);
       display:grid;place-items:center;color:#ffe699;font-weight:900;flex-shrink:0;
     }
     .avatar img{width:100%;height:100%;object-fit:cover;object-position:center 20%;display:block}
 
     .card{
-      position:relative;background:var(--panel);border-radius:26px;
-      padding:20px 18px;backdrop-filter:blur(22px);margin-bottom:16px;
-      box-shadow:0 24px 68px rgba(0,0,0,0.88), inset 0 1px 0 var(--glass);
+      position:relative;background:var(--panel);border-radius:28px;
+      padding:20px 18px;backdrop-filter:blur(24px);margin-bottom:17px;
+      box-shadow:0 26px 72px rgba(0,0,0,0.9), inset 0 1px 0 var(--glass);
       transition:transform 0.25s ease, box-shadow 0.25s ease;
     }
     .card::before{
-      content:'';position:absolute;inset:-1.2px;border-radius:27px;z-index:-1;
-      background:linear-gradient(135deg, rgba(255,42,84,0.75), rgba(255,209,102,0.68), rgba(168,85,247,0.52), rgba(34,211,238,0.52));
-      opacity:0.85;
+      content:'';position:absolute;inset:-1.4px;border-radius:29px;z-index:-1;
+      background:linear-gradient(135deg, rgba(255,42,84,0.82), rgba(255,209,102,0.74), rgba(168,85,247,0.6), rgba(34,211,238,0.62));
+      opacity:0.9;
     }
 
     .hero-art{
-      width:100%;aspect-ratio:16/10;border-radius:20px;overflow:hidden;
-      border:1.5px solid rgba(255,209,102,0.72);margin-bottom:15px;
+      width:100%;aspect-ratio:16/10;border-radius:21px;overflow:hidden;
+      border:1.5px solid rgba(255,209,102,0.76);margin-bottom:16px;
       background:
-        linear-gradient(180deg, rgba(4,1,7,0.12) 0%, rgba(4,1,7,0.92) 100%),
+        linear-gradient(180deg, rgba(4,1,8,0.08) 0%, rgba(4,1,8,0.92) 100%),
         url('/assets/banner.jpg'),
         url('/assets/bg.jpg');
       background-size:cover;background-position:center 22%;
       position:relative;display:flex;align-items:flex-end;justify-content:space-between;gap:8px;padding:14px;
-      box-shadow:0 18px 44px rgba(0,0,0,0.82), 0 0 26px rgba(255,42,84,0.22);
+      box-shadow:0 20px 48px rgba(0,0,0,0.84), 0 0 30px rgba(255,42,84,0.28);
     }
     .hero-badge{
-      background:rgba(7,4,12,0.88);border:1px solid rgba(34,211,238,0.72);
+      background:rgba(7,4,14,0.9);border:1px solid rgba(34,211,238,0.8);
       color:#67e8f9;font-size:11.5px;font-weight:900;padding:5px 12px;border-radius:999px;
-      backdrop-filter:blur(8px);
+      backdrop-filter:blur(10px);
     }
     .slot-badge{
-      background:rgba(127,29,29,0.88);border:1px solid rgba(255,209,102,0.75);
+      background:rgba(127,29,29,0.9);border:1px solid rgba(255,209,102,0.8);
       color:#ffe699;font-size:11.5px;font-weight:900;padding:5px 12px;border-radius:999px;direction:ltr;
-      backdrop-filter:blur(8px);
+      backdrop-filter:blur(10px);
     }
     .crown-title{
       display:flex;align-items:center;justify-content:center;gap:8px;margin:0;
-      font-size:23px;font-weight:900;white-space:pre-wrap;
-      background:linear-gradient(180deg, #fffbe0 0%, #ffd166 48%, #ff2a54 100%);
+      font-size:24px;font-weight:900;white-space:pre-wrap;
+      background:linear-gradient(180deg, #fffbe6 0%, #ffd166 48%, #ff2a54 100%);
       -webkit-background-clip:text;-webkit-text-fill-color:transparent;
+      filter:drop-shadow(0 4px 18px rgba(255,42,84,0.35));
     }
-    .subtitle{margin:7px 0 14px;text-align:center;font-size:13px;color:var(--muted);line-height:1.6}
+    .subtitle{margin:8px 0 14px;text-align:center;font-size:13px;color:var(--muted);line-height:1.65}
 
-    .guard-strip{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-bottom:13px}
+    .guard-strip{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-bottom:14px}
     .guard-chip{
       font-size:11px;font-weight:800;padding:4px 11px;border-radius:999px;
-      background:rgba(16,185,129,0.14);border:1px solid rgba(16,185,129,0.55);color:#a7f3d0;
+      background:rgba(16,185,129,0.16);border:1px solid rgba(16,185,129,0.62);color:#a7f3d0;
     }
     .guard-chip.warn{
-      background:rgba(255,209,102,0.14);border:1px solid rgba(255,209,102,0.6);color:#ffe699;
+      background:rgba(255,209,102,0.16);border:1px solid rgba(255,209,102,0.66);color:#ffe699;
     }
 
     .cta-main{
       position:relative;overflow:hidden;width:100%;padding:14px 16px;
-      border:1px solid rgba(255,230,153,0.92);border-radius:16px;
+      border:1px solid rgba(255,230,153,0.95);border-radius:17px;
       font-family:inherit;font-size:16px;font-weight:900;cursor:pointer;color:#1b0608;
       background:linear-gradient(135deg, #ffe699 0%, #f59e0b 45%, #ff2a54 100%);
-      box-shadow:0 14px 34px rgba(255,42,84,0.42), 0 0 22px rgba(255,209,102,0.25);
+      box-shadow:0 16px 38px rgba(255,42,84,0.46), 0 0 26px rgba(255,209,102,0.28);
       transition:transform 0.16s ease, filter 0.16s ease;
     }
-    .cta-main:hover{filter:brightness(1.06)}
+    .cta-main:hover{filter:brightness(1.08);transform:translateY(-1px)}
     .cta-main:active{transform:scale(0.985)}
     .cta-main::after{
       content:'';position:absolute;top:0;left:-120%;width:55%;height:100%;
-      background:linear-gradient(90deg,transparent,rgba(255,255,255,0.45),transparent);
-      animation:shimmer 3s infinite;
+      background:linear-gradient(90deg,transparent,rgba(255,255,255,0.48),transparent);
+      animation:shimmer 2.8s infinite;
     }
     @keyframes shimmer{0%{left:-120%}60%,100%{left:165%}}
 
-    .btn-row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+    .btn-row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:11px}
     .cta-sec{
-      width:100%;padding:11px 10px;border-radius:14px;
-      border:1px solid rgba(168,85,247,0.58);
-      background:linear-gradient(135deg, rgba(153,27,27,0.62), rgba(46,16,101,0.72));
+      width:100%;padding:11px 10px;border-radius:15px;
+      border:1px solid rgba(168,85,247,0.62);
+      background:linear-gradient(135deg, rgba(153,27,27,0.66), rgba(46,16,101,0.78));
       color:#fff4f6;font-family:inherit;font-size:12.5px;font-weight:800;cursor:pointer;
       transition:transform 0.15s ease, border-color 0.15s ease;
     }
     .cta-sec:hover{border-color:#22d3ee;transform:translateY(-1px)}
 
-    .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:15px}
+    .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin-bottom:16px}
     .stat{
-      background:var(--panel);border:1px solid rgba(255,209,102,0.45);border-radius:19px;
-      padding:13px 6px;text-align:center;backdrop-filter:blur(18px);
-      box-shadow:0 12px 28px rgba(0,0,0,0.75), inset 0 1px 0 var(--glass);
+      background:var(--panel);border:1px solid rgba(255,209,102,0.48);border-radius:20px;
+      padding:14px 6px;text-align:center;backdrop-filter:blur(20px);
+      box-shadow:0 14px 32px rgba(0,0,0,0.78), inset 0 1px 0 var(--glass);
     }
-    .stat .val{font-size:17.5px;font-weight:900;color:#67e8f9;direction:ltr}
+    .stat .val{font-size:18px;font-weight:900;color:#67e8f9;direction:ltr}
     .stat .lbl{font-size:10.5px;color:var(--muted);margin-top:3px}
 
     .section-title{
@@ -1114,42 +1151,42 @@ app.get('/', (_req, res) => {
     }
     .vip-tag{
       font-size:10.5px;padding:3px 10px;border-radius:999px;
-      background:linear-gradient(135deg, rgba(255,42,84,0.32), rgba(168,85,247,0.34));
-      border:1px solid rgba(34,211,238,0.58);color:#e0f2fe;
+      background:linear-gradient(135deg, rgba(255,42,84,0.34), rgba(168,85,247,0.38));
+      border:1px solid rgba(34,211,238,0.62);color:#e0f2fe;
     }
 
     .tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
     .tab-btn{
-      padding:10px;border-radius:13px;border:1px solid rgba(255,209,102,0.42);
-      background:rgba(12,4,14,0.88);color:#fecdd3;font-family:inherit;font-weight:800;cursor:pointer;
+      padding:10px;border-radius:14px;border:1px solid rgba(255,209,102,0.44);
+      background:rgba(12,4,15,0.9);color:#fecdd3;font-family:inherit;font-weight:800;cursor:pointer;
     }
     .tab-btn.active{
-      background:linear-gradient(135deg,rgba(255,42,84,0.62),rgba(168,85,247,0.48));
+      background:linear-gradient(135deg,rgba(255,42,84,0.66),rgba(168,85,247,0.52));
       color:#ffe699;border-color:#ffd166;
     }
     .media-results{margin-top:12px;display:grid;gap:8px}
     .track-item{
-      display:flex;align-items:center;gap:10px;padding:10px;border-radius:15px;
-      background:rgba(9,3,12,0.9);border:1px solid rgba(34,211,238,0.36);
+      display:flex;align-items:center;gap:10px;padding:10px;border-radius:16px;
+      background:rgba(9,3,13,0.92);border:1px solid rgba(34,211,238,0.4);
     }
     .track-item img{width:46px;height:46px;border-radius:10px;object-fit:cover;flex-shrink:0}
     .track-meta{flex:1;min-width:0;text-align:right}
     .track-meta strong{display:block;font-size:12.5px;color:#ffe699;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .track-meta span{display:block;font-size:11px;color:var(--muted)}
     .track-dl{
-      padding:6px 10px;border-radius:10px;border:1px solid rgba(255,209,102,0.65);
-      background:rgba(153,27,27,0.68);color:#fff;font-size:11.5px;font-weight:800;text-decoration:none;
+      padding:6px 10px;border-radius:10px;border:1px solid rgba(255,209,102,0.7);
+      background:rgba(153,27,27,0.72);color:#fff;font-size:11.5px;font-weight:800;text-decoration:none;
     }
 
     .cmd-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
     .cmd-box{
-      background:rgba(9,3,12,0.9);border:1px solid rgba(168,85,247,0.44);
-      border-radius:18px;padding:12px;
+      background:rgba(9,3,13,0.92);border:1px solid rgba(168,85,247,0.48);
+      border-radius:19px;padding:12px;
     }
-    .cmd-box h3{margin:0 0 8px;font-size:13.5px;color:#67e8f9;border-bottom:1px solid rgba(255,209,102,0.22);padding-bottom:6px}
+    .cmd-box h3{margin:0 0 8px;font-size:13.5px;color:#67e8f9;border-bottom:1px solid rgba(255,209,102,0.24);padding-bottom:6px}
     .cmd-list{display:flex;flex-wrap:wrap;gap:6px}
     .cmd-chip{
-      background:rgba(127,29,29,0.44);border:1px solid rgba(255,209,102,0.45);
+      background:rgba(127,29,29,0.48);border:1px solid rgba(255,209,102,0.48);
       color:#fef3c7;font-size:11.5px;font-weight:700;padding:4px 9px;border-radius:9px;
       cursor:pointer;font-family:inherit;transition:transform 0.12s ease, border-color 0.12s ease;
     }
@@ -1158,77 +1195,79 @@ app.get('/', (_req, res) => {
 
     label{display:block;font-size:12.5px;font-weight:800;color:#ffe699;margin-bottom:6px}
     input,select{
-      width:100%;padding:12px 14px;border-radius:14px;background:rgba(7,3,11,0.95);
-      color:#fff;border:1px solid rgba(255,209,102,0.5);font-size:15px;
+      width:100%;padding:12px 14px;border-radius:15px;background:rgba(7,3,12,0.96);
+      color:#fff;border:1px solid rgba(255,209,102,0.52);font-size:15px;
       font-family:inherit;outline:none;transition:border-color 0.15s ease, box-shadow 0.15s ease;
     }
     #phone{direction:ltr;text-align:center}
-    input:focus,select:focus{border-color:#22d3ee;box-shadow:0 0 0 3px rgba(34,211,238,0.22)}
+    input:focus,select:focus{border-color:#22d3ee;box-shadow:0 0 0 3px rgba(34,211,238,0.24)}
     .quick-opts{margin-top:9px}
     .toggle-pill{
       display:flex;align-items:center;justify-content:center;gap:8px;padding:11px 14px;border-radius:14px;
-      background:rgba(13,5,16,0.92);border:1px solid rgba(34,211,238,0.45);
+      background:rgba(13,5,17,0.94);border:1px solid rgba(34,211,238,0.48);
       font-size:12.5px;font-weight:800;color:#e0f2fe;cursor:pointer;
     }
     .toggle-pill input{width:auto;margin:0;accent-color:#22d3ee}
     .session-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
     .sess-btn,.sess-link{
       display:flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;
-      padding:11px 8px;border-radius:13px;border:1px solid rgba(255,209,102,0.52);
-      background:rgba(20,7,22,0.92);color:#ffe699;font-family:inherit;font-size:12px;font-weight:800;cursor:pointer;
+      padding:11px 8px;border-radius:14px;border:1px solid rgba(255,209,102,0.56);
+      background:rgba(20,7,23,0.94);color:#ffe699;font-family:inherit;font-size:12px;font-weight:800;cursor:pointer;
     }
     .sess-link{
-      border-color:rgba(34,211,238,0.72);
-      background:linear-gradient(135deg,rgba(153,27,27,0.68),rgba(46,16,101,0.75));
+      border-color:rgba(34,211,238,0.76);
+      background:linear-gradient(135deg,rgba(153,27,27,0.7),rgba(46,16,101,0.78));
       color:#e0f2fe;
     }
     .status{margin-top:12px;min-height:20px;text-align:center;font-size:13px;color:#ffe699}
     .code-box{
-      display:none;margin-top:10px;padding:16px;border-radius:17px;
-      background:rgba(9,3,12,0.96);border:1.5px dashed rgba(34,211,238,0.85);text-align:center;
-      box-shadow:0 0 24px rgba(34,211,238,0.2);
+      display:none;margin-top:10px;padding:16px;border-radius:18px;
+      background:rgba(9,3,13,0.97);border:1.5px dashed rgba(34,211,238,0.88);text-align:center;
+      box-shadow:0 0 28px rgba(34,211,238,0.24);
     }
-    .code{font-size:30px;font-weight:900;letter-spacing:5px;color:#ffe699;direction:ltr;user-select:all}
+    .code{font-size:31px;font-weight:900;letter-spacing:5px;color:#ffe699;direction:ltr;user-select:all}
     .ttl{margin-top:6px;font-size:12px;color:#fda4af;font-weight:700}
     .copy-btn{
       margin-top:10px;width:100%;padding:10px 14px;border-radius:12px;
-      border:1px solid rgba(34,211,238,0.72);background:rgba(88,28,135,0.5);
+      border:1px solid rgba(34,211,238,0.76);background:rgba(88,28,135,0.54);
       color:#e0f2fe;font-family:inherit;font-size:13px;font-weight:800;cursor:pointer;
     }
 
     .guide-sheet{
-      background:rgba(9,3,12,0.9);border:1px solid rgba(255,209,102,0.46);
-      border-radius:18px;padding:15px;font-size:13.5px;line-height:1.95;color:#fff4f6;
+      background:rgba(9,3,13,0.92);border:1px solid rgba(255,209,102,0.48);
+      border-radius:19px;padding:15px;font-size:13.5px;line-height:1.95;color:#fff4f6;
       white-space:pre-line;
     }
 
     .channel-box{
-      background:linear-gradient(135deg, rgba(153,27,27,0.55), rgba(46,16,101,0.56), rgba(14,5,16,0.96));
-      border:1px solid rgba(255,209,102,0.58);border-radius:19px;padding:15px;
+      background:linear-gradient(135deg, rgba(153,27,27,0.58), rgba(46,16,101,0.6), rgba(14,5,17,0.97));
+      border:1px solid rgba(255,209,102,0.62);border-radius:20px;padding:15px;
       font-size:12.5px;color:#fff4f6;line-height:1.65;
     }
     .channel-box a{display:inline-block;margin-top:6px;color:#67e8f9;font-weight:800;text-decoration:none;word-break:break-all}
 
     .dock{
       position:fixed;bottom:12px;left:50%;transform:translateX(-50%);
-      width:calc(100% - 24px);max-width:552px;z-index:20;
+      width:calc(100% - 24px);max-width:556px;z-index:20;
       display:grid;grid-template-columns:repeat(5,1fr);gap:4px;
-      background:rgba(13,5,16,0.95);border:1px solid rgba(255,209,102,0.58);
-      border-radius:22px;padding:7px;backdrop-filter:blur(20px);
-      box-shadow:0 18px 45px rgba(0,0,0,0.92), 0 0 24px rgba(255,42,84,0.2);
+      background:rgba(13,5,17,0.95);border:1px solid rgba(255,209,102,0.62);
+      border-radius:24px;padding:7px;backdrop-filter:blur(22px);
+      box-shadow:0 18px 48px rgba(0,0,0,0.94), 0 0 28px rgba(255,42,84,0.24);
     }
     .dock a,.dock button{
       text-decoration:none;border:0;background:transparent;font-family:inherit;cursor:pointer;
-      color:#fecdd3;font-size:10.5px;font-weight:800;text-align:center;padding:8px 2px;border-radius:14px;
+      color:#fecdd3;font-size:10.5px;font-weight:800;text-align:center;padding:8px 2px;border-radius:15px;
     }
     .dock a.active{
-      background:linear-gradient(135deg,rgba(255,42,84,0.62),rgba(168,85,247,0.48));
-      color:#ffe699;border:1px solid rgba(34,211,238,0.62);
+      background:linear-gradient(135deg,rgba(255,42,84,0.66),rgba(168,85,247,0.52));
+      color:#ffe699;border:1px solid rgba(34,211,238,0.66);
     }
     @media (max-width:480px){.cmd-grid,.btn-row,.session-actions{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}}
   </style>
 </head>
 <body>
+  <div class="ambient-orb orb-1"></div>
+  <div class="ambient-orb orb-2"></div>
   <div class="wrap">
     <div class="led-rail"></div>
     <div class="ticker">
@@ -1372,6 +1411,7 @@ app.get('/', (_req, res) => {
             <button class="cmd-chip" type="button" data-cmd=".استرجاع_رسائل">.استرجاع_رسائل</button>
             <button class="cmd-chip" type="button" data-cmd=".استرجاع_صوره">.استرجاع_صوره</button>
             <button class="cmd-chip" type="button" data-cmd=".استرجاع فيديو">.استرجاع فيديو</button>
+            <button class="cmd-chip" type="button" data-cmd=".فك">.فك</button>
             <button class="cmd-chip" type="button" data-cmd="منشن">منشن</button>
             <button class="cmd-chip" type="button" data-cmd=".زرف">.زرف</button>
           </div>
@@ -1775,7 +1815,6 @@ app.post('/api/pair', async (req, res) => {
     return res.status(400).json({ error: 'رقم غير صالح، اكتب الرقم بصيغة 010xxxxxxxx أو 2010xxxxxxxx' });
   }
 
-  // لو الرقم متصل بالفعل في السيرفر، لا نكسر جلسته
   const currentEntry = sessions.get(phone);
   if (currentEntry?.status === 'open') {
     return res.status(200).json({ error: 'الرقم متصل بالفعل ولا يحتاج كود ربط جديد', state: 'open' });
