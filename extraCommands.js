@@ -48,57 +48,92 @@ const PROTECTED_DEV_PHONES = [
 const BOT_SINGLE_REPLY = "عايز اي يعم متصدعنيش بقا";
 
 const EXEC_EMOJIS = [
-  "⚡",
-  "⏳",
-  "🔋",
+  "⏳️",
+  "⌛️",
   "👑",
-  "✨"
+  "⚡"
 ];
 
-const LUX_EMOJIS = ["👑", "✨", "🔋", "⏳", "👁"];
+const LUX_EMOJIS = [
+  "👑",
+  "⏳️",
+  "⚡",
+  "⌛️"
+];
 
-const LUX_HEADER = "👑 𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻 ✨";
+const LUX_HEADER = "        𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻";
 const LUX_FOOTER = [
   "━━━━━━━━━━━━━━━━━━━━",
-  "📡 قناة زينو الرسمية:",
   `🔗 ${CHANNEL_URL}`
 ].join("\n");
 
+function centerLuxLine(line = "", width = 34) {
+  const s = String(line || "").trim();
+  if (!s) {
+    return "";
+  }
+  if (/^[═━─]+$/.test(s)) {
+    return s;
+  }
+  const pad = Math.max(0, Math.floor((width - s.length) / 2));
+  return `${" ".repeat(Math.min(pad, 10))}${s}`;
+}
+
 function decorateLuxuryText(raw = "") {
   const text = String(raw || "").trim();
-  if (!text) return text;
-  if (text.includes("𝒁𝑨𝑰𝑵𝑶") && text.includes(CHANNEL_URL)) return text;
+  if (!text) {
+    return text;
+  }
+  if (text.includes("الملـــك حضــر") && text.includes(CHANNEL_URL)) {
+    return text;
+  }
 
-  const lines = text.split("\n").map((line, i) => {
-    const trimmed = line.trim();
-    if (!trimmed) return "";
-    if (/^[═━─]+$/.test(trimmed)) return trimmed;
-    const em = LUX_EMOJIS[i % LUX_EMOJIS.length];
-    if (/^(🔸|•|-|\*|\d+\.)\s*/.test(trimmed)) {
-      return `• ${em} ${trimmed}`;
+  const lines = text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line, idx, arr) => !(line === "" && arr[idx - 1] === ""));
+
+  const formatted = lines.map((line, i) => {
+    if (/^[═━─]+$/.test(line)) {
+      return line;
     }
-    return `${em} ${trimmed}`;
+    const em = LUX_EMOJIS[i % LUX_EMOJIS.length];
+    if (/^\d+-\s*/.test(line)) {
+      return centerLuxLine(line);
+    }
+    if (/^(•|-|\*)\s*/.test(line)) {
+      return centerLuxLine(`${em} ${line.replace(/^(•|-|\*)\s*/, "")}`);
+    }
+    return centerLuxLine(line);
   });
 
   return [
-    LUX_HEADER,
+    centerLuxLine(LUX_HEADER),
     "━━━━━━━━━━━━━━━━━━━━",
-    lines.join("\n"),
+    centerLuxLine("جار تنفيذ امرك بواسطه زينـــو ⏳️"),
+    centerLuxLine("امرك خلاص هيتنفذ ⌛️"),
+    centerLuxLine("الملـــك حضــر  👑"),
+    "━━━━━━━━━━━━━━━━━━━━",
+    formatted.join("\n"),
     LUX_FOOTER
   ].join("\n");
 }
 
 async function sendLuxMessage(sock, jid, content, options = undefined) {
   if (content && typeof content === "object" && typeof content.text === "string") {
-    content = { ...content, text: decorateLuxuryText(content.text) };
+    content = {
+      ...content,
+      text: decorateLuxuryText(content.text)
+    };
   }
   return sock.sendMessage(jid, content, options);
 }
 
 const CRASH_INJECT_HEADER = [
-  "⚡ حقن موجة الكراش",
-  "🛡️ تم الحقن",
-  "🔋 𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻"
+  "        𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻",
+  "جار تنفيذ امرك بواسطه زينـــو ⏳️",
+  "امرك خلاص هيتنفذ ⌛️",
+  "الملـــك حضــر  👑"
 ].join("\n");
 
 const TAYAR_BODY = [
@@ -148,6 +183,178 @@ const RAW_CRASH_UNIT =
 const RAW_KARTESH_UNIT =
   "৯৯৯৯৯৯৯৯৯♚" +
   ("㜸ཽ".repeat(256) + "㜺ཽ".repeat(256)).repeat(6);
+
+const MENU_SECTIONS = [
+  {
+    title: "النظام والتحكم",
+    commands: [
+      ".اوامر",
+      ".امر",
+      ".وقف",
+      ".بوت نام",
+      ".بوت اصحي",
+      ".بوت خاص",
+      ".فحص_مكتبات",
+      ".نسخه",
+      ".حاله_السيرفر",
+      ".المطور",
+      ".جلسات",
+      "ping",
+      "معلومات",
+      ".وقت",
+      ".تاريخ"
+    ]
+  },
+  {
+    title: "الكراش والهجوم",
+    commands: [
+      ".كراش تدمير",
+      ".كراش",
+      ".كراتش",
+      ".كرتش",
+      ".حاله_كرتش",
+      ".طير",
+      ".رخامهه",
+      ".رخامه",
+      ".رشق",
+      ".رشقق"
+    ]
+  },
+  {
+    title: "إدارة الجروب",
+    commands: [
+      "منشن",
+      ".برا",
+      ".طرد",
+      ".كتم",
+      ".الغاء_كتم",
+      ".رول",
+      ".خفض",
+      ".قفل_الجروب",
+      ".فتح_الجروب",
+      ".ترحيب",
+      ".وداع",
+      ".زرف",
+      ".نسخ الجروب",
+      ".لصق الجروب",
+      ".معلومات_الجروب",
+      ".قوانين"
+    ]
+  },
+  {
+    title: "الوسائط والاسترجاع",
+    commands: [
+      ".فك",
+      ".عرض",
+      ".عرضض",
+      ".استرجاع_رسائل",
+      ".استرجاع_صوره",
+      ".استرجاع فيديو",
+      ".سحب_صوره",
+      ".ستيكر",
+      ".ستيكر صوتي",
+      ".ازاله خلفيه",
+      ".ايديت",
+      ".شيل",
+      ".mp3",
+      ".رابط"
+    ]
+  },
+  {
+    title: "الذكاء والبحث والتذكير",
+    commands: [
+      ".ai",
+      ".بحث",
+      ".سكربت",
+      ".ترجمه",
+      ".عكس",
+      ".اختار",
+      ".زكرني",
+      ".تذكيرات",
+      ".ملخص"
+    ]
+  },
+  {
+    title: "الاقتصاد والتحديات",
+    commands: [
+      ".بروفايلي",
+      ".نظام",
+      ".مكافاه",
+      ".بنك",
+      ".تحويل",
+      ".توب",
+      ".درع",
+      ".سرقه",
+      ".غاره",
+      ".مبارزه",
+      ".قبول",
+      ".رفض",
+      ".ضرب",
+      ".مراوغه",
+      ".روليت_روسي",
+      ".رهان_نرد",
+      ".تصويت",
+      ".مافيا",
+      ".ممنوع",
+      ".فيلم",
+      ".مين_قالها",
+      "xo",
+      ".نرد",
+      ".عمله"
+    ]
+  },
+  {
+    title: "الترفيه والردود",
+    commands: [
+      ".نكته",
+      ".انصحني",
+      ".ديني",
+      ".رعب",
+      ".لو_خيروك",
+      ".لعبه_اسئله",
+      ".فضيحه",
+      ".تحقيق",
+      ".تنبؤ",
+      ".خمن_عمري",
+      ".حظك",
+      ".حب",
+      ".تعاف",
+      ".لوح",
+      ".صوت",
+      ".اظهار_رقم",
+      ".نسبه_غباء",
+      ".نسبه_ذكاء",
+      ".نسبه_هبد",
+      ".فزوره",
+      ".لغز",
+      ".دعاء",
+      ".اذكار",
+      ".حقيقه",
+      ".صراحه",
+      ".تحدي",
+      ".مقارنه",
+      ".مزاج",
+      ".طاقه",
+      ".بطاريه",
+      ".شحن",
+      ".سؤال_عشوائي",
+      ".مين_حبيبي",
+      ".مراتي",
+      ".طلقي",
+      ".نور_عيوني",
+      ".زين_بيحب_رينو",
+      ".بحبك_اوي_يرنودتي",
+      ".بحبك",
+      ".مش_بحبك",
+      ".زهقان",
+      ".مجال",
+      ".زينو",
+      ".عمك",
+      ".استفسار",
+      ".بوت"
+    ]
+  }
+];
 
 const COMMAND_EMOJI_MAP = {
   ".اوامر": "📜",
@@ -379,16 +586,15 @@ const SCANDALS = [
 function execBanner(cmdName, desc) {
   const em = pick(EXEC_EMOJIS);
   return [
-    "⏳ جار تنفيذ الأمر يرجى الانتظار",
-    em,
-    "══════════════════════════",
-    "𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     MORNING  ONE",
-    "POWER BY ZAINO   🔋",
-    "══════════════════════════",
-    `• الأمر: *${cmdName}*`,
-    `• الشرح: ${desc}`,
-    "══════════════════════════",
-    `🔗 ${CHANNEL_URL}`
+    centerLuxLine(LUX_HEADER),
+    "━━━━━━━━━━━━━━━━━━━━",
+    centerLuxLine("جار تنفيذ امرك بواسطه زينـــو ⏳️"),
+    centerLuxLine("امرك خلاص هيتنفذ ⌛️"),
+    centerLuxLine("الملـــك حضــر  👑"),
+    "━━━━━━━━━━━━━━━━━━━━",
+    centerLuxLine(`${em} الأمر: *${cmdName}*`),
+    centerLuxLine(`الشرح: ${desc}`),
+    LUX_FOOTER
   ].join("\n");
 }
 
@@ -400,7 +606,9 @@ function acquireGroupLeaderLock(jid, msgId) {
   const key = msgId ? `${jid}:${msgId}` : `${jid}:anon_${now}`;
   if (groupLeaderLocks.size > 400) {
     for (const [k, exp] of groupLeaderLocks.entries()) {
-      if (exp <= now) groupLeaderLocks.delete(k);
+      if (exp <= now) {
+        groupLeaderLocks.delete(k);
+      }
     }
   }
   if (groupLeaderLocks.has(key)) {
@@ -419,7 +627,9 @@ function isDuplicateMessage(m, jid) {
   const now = Date.now();
   if (processedMsgIds.size > 800) {
     for (const [k, exp] of processedMsgIds.entries()) {
-      if (exp <= now) processedMsgIds.delete(k);
+      if (exp <= now) {
+        processedMsgIds.delete(k);
+      }
     }
   }
   if (processedMsgIds.has(key)) {
@@ -430,7 +640,9 @@ function isDuplicateMessage(m, jid) {
 }
 
 function cacheMediaBuffer(filePath, buf, msgId = "") {
-  if (!buf?.length) return;
+  if (!buf?.length) {
+    return;
+  }
   if (filePath) {
     if (mediaBufferCache.size > 240) {
       const oldest = mediaBufferCache.keys().next().value;
@@ -508,7 +720,9 @@ function findDiskMediaByExt(exts = [".mp4", ".jpg", ".jpeg"]) {
 }
 
 function deepFindMedia(obj, kind = "image", depth = 0) {
-  if (!obj || typeof obj !== "object" || depth > 8) return null;
+  if (!obj || typeof obj !== "object" || depth > 8) {
+    return null;
+  }
   if (kind === "image" && obj.imageMessage && typeof obj.imageMessage === "object") {
     return obj.imageMessage;
   }
@@ -527,20 +741,26 @@ function deepFindMedia(obj, kind = "image", depth = 0) {
   for (const k of wrapperKeys) {
     if (obj[k] && typeof obj[k] === "object") {
       const hit = deepFindMedia(obj[k], kind, depth + 1);
-      if (hit) return hit;
+      if (hit) {
+        return hit;
+      }
     }
   }
   for (const val of Object.values(obj)) {
     if (val && typeof val === "object") {
       const hit = deepFindMedia(val, kind, depth + 1);
-      if (hit) return hit;
+      if (hit) {
+        return hit;
+      }
     }
   }
   return null;
 }
 
 function collectContextInfos(msgObj, out = [], depth = 0) {
-  if (!msgObj || typeof msgObj !== "object" || depth > 8) return out;
+  if (!msgObj || typeof msgObj !== "object" || depth > 8) {
+    return out;
+  }
   if (msgObj.contextInfo && typeof msgObj.contextInfo === "object") {
     out.push(msgObj.contextInfo);
   }
@@ -577,7 +797,15 @@ function extractViewOnceImageTargets(m) {
   }
 
   const directImg = unwrapped?.imageMessage || deepFindMedia(rawMsg, "image");
-  if (directImg && (directImg.viewOnce || rawMsg.viewOnceMessage || rawMsg.viewOnceMessageV2 || rawMsg.viewOnceMessageV2Extension)) {
+  if (
+    directImg &&
+    (
+      directImg.viewOnce ||
+      rawMsg.viewOnceMessage ||
+      rawMsg.viewOnceMessageV2 ||
+      rawMsg.viewOnceMessageV2Extension
+    )
+  ) {
     targets.push({
       imageMessage: directImg,
       stanzaId: m?.key?.id || null,
@@ -616,8 +844,8 @@ async function unlockViewOnceImageUltra(sock, jid, m, data, quoted) {
         }
 
         const cap = t.imageMessage?.caption
-          ? `🔓 تم فك صورة View Once\n📝 ${t.imageMessage.caption}`
-          : "🔓 تم فك صورة View Once";
+          ? `تم فك الصورة\n${t.imageMessage.caption}`
+          : "تم فك الصورة";
 
         await sock.sendMessage(
           jid,
@@ -659,7 +887,7 @@ async function unlockViewOnceImageUltra(sock, jid, m, data, quoted) {
       {
         image: cachedBuf,
         mimetype: "image/jpeg",
-        caption: decorateLuxuryText("🔓 تم استرجاع صورة View Once من الكاش")
+        caption: decorateLuxuryText("تم استرجاع الصورة من الكاش")
       },
       { quoted: m }
     );
@@ -811,7 +1039,7 @@ function getCrashDestroyBody() {
     "",
     core,
     "",
-    "👁 انتهى الاتصال"
+    "انتهى الاتصال"
   ].join("\n");
 }
 
@@ -911,7 +1139,7 @@ async function guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup,
   await sendLuxMessage(
     sock,
     jid,
-    { text: "👑 أرقام وشاتات المطورين خط أحمر" },
+    { text: "أرقام وشاتات المطورين خط أحمر 👑" },
     { quoted: m }
   );
   done(jid, `dev_guard_${actionLabel}`);
@@ -1131,7 +1359,7 @@ function isValidKnownCommand(rawInput = "") {
   );
 }
 
-function findSimilarCommands(rawInput, limit = 4) {
+function findSimilarCommands(rawInput, limit = 3) {
   const clean = normalizeCommandCandidate(rawInput);
   const scored = KNOWN_COMMANDS.map((cmd) => {
     const base = cmd.toLowerCase();
@@ -1152,13 +1380,13 @@ function findSimilarCommands(rawInput, limit = 4) {
 
   return {
     suggestions: unique,
-    best: unique[0] || ".اوامر",
+    best: unique[0] || ".امر",
     bestScore: scored[0]?.score ?? 99
   };
 }
 
 async function sendWrongCommandPrompt(sock, jid, m, sender, rawText) {
-  const { suggestions, best } = findSimilarCommands(rawText, 4);
+  const { suggestions, best } = findSimilarCommands(rawText, 3);
   const argMatch = rawText.trim().match(/(\d+)\s*$/);
   const trailingArg = argMatch ? ` ${argMatch[1]}` : "";
   const fullSuggestion = `${best}${trailingArg}`;
@@ -1170,14 +1398,10 @@ async function sendWrongCommandPrompt(sock, jid, m, sender, rawText) {
   });
 
   const body = [
-    "❌ الأمر ده غلط، والأقرب لطلبك:",
-    `👑 الأمر الصحيح أو الأقرب: *${best}*`,
-    `✨ الأمر الكامل المقترح: \`${fullSuggestion}\``,
-    "",
-    "أوامر شبيهة:",
-    ...suggestions.map((c, i) => `• ${i + 1}. ${COMMAND_EMOJI_MAP[c] || "🔹"} ${c}`),
-    "",
-    "⏳ اضغط على الزرار بالأسفل أو رد بـ *تنفيذ الامر* / *الغاء الامر* خلال 90 ثانية."
+    `❌ أمر غلط — المقصود: *${best}*`,
+    `1- ${suggestions[0] || best}`,
+    ...(suggestions[1] ? [`2- ${suggestions[1]}`] : []),
+    "رد بـ *تنفيذ* أو *الغاء*"
   ].join("\n");
 
   try {
@@ -1185,10 +1409,10 @@ async function sendWrongCommandPrompt(sock, jid, m, sender, rawText) {
       jid,
       {
         text: decorateLuxuryText(body),
-        footer: "👑 𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻 — تأكيد الأمر",
+        footer: "𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻",
         buttons: [
-          { buttonId: `run_cmd:${key}`, buttonText: { displayText: "تنفيذ الامر" }, type: 1 },
-          { buttonId: `cancel_cmd:${key}`, buttonText: { displayText: "الغاء الامر" }, type: 1 }
+          { buttonId: `run_cmd:${key}`, buttonText: { displayText: "تنفيذ" }, type: 1 },
+          { buttonId: `cancel_cmd:${key}`, buttonText: { displayText: "الغاء" }, type: 1 }
         ],
         headerType: 1
       },
@@ -1333,7 +1557,7 @@ function runCountdownAndRocket(sock, jid, count, label, warningTitle, buildPaylo
       const warnMsg = [
         CRASH_INJECT_HEADER,
         `⏳ ${warningTitle}`,
-        `⏳ العد التنازلي: *${CRASH_COUNTDOWN_SEC} ثواني* — اكتب *.وقف* للإلغاء`
+        `العد: *${CRASH_COUNTDOWN_SEC}ث* — اكتب *.وقف*`
       ].join("\n");
 
       await sock.sendMessage(jid, { text: warnMsg }, quotedFirst ? { quoted: quotedFirst } : undefined);
@@ -1627,12 +1851,12 @@ export async function handleGroupParticipantsEvent(sock, ev) {
       }
       if (ev.action === "add" && cfg.welcome) {
         await sendLuxMessage(sock, jid, {
-          text: `👋 أهلاً بك في *${subject}* يا @${jidUser(pJid)}`,
+          text: `أهلاً بك في *${subject}* يا @${jidUser(pJid)}`,
           mentions: [pJid]
         });
       } else if ((ev.action === "remove" || ev.action === "leave") && cfg.goodbye) {
         await sendLuxMessage(sock, jid, {
-          text: `🚪 مع السلامة من *${subject}* يا @${jidUser(pJid)}`,
+          text: `مع السلامة من *${subject}* يا @${jidUser(pJid)}`,
           mentions: [pJid]
         });
       }
@@ -1669,20 +1893,24 @@ function done(jid, cmd) {
 }
 
 function buildCommandsMenu() {
+  let num = 1;
   const lines = [
-    "══════════════════════════",
-    "👑 𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     MORNING  ONE",
-    `📋 *قائمة الأوامر الكاملة (1 - ${KNOWN_COMMANDS.length})*`,
-    "══════════════════════════",
-    "",
-    ...KNOWN_COMMANDS.map((c, i) => {
-      const em = COMMAND_EMOJI_MAP[c] || "🔹";
-      return `• ${i + 1}. ${em} ${c} — ✅ تمام`;
-    }),
-    "",
-    "══════════════════════════",
-    `🔗 ${CHANNEL_URL}`
+    centerLuxLine(LUX_HEADER),
+    "━━━━━━━━━━━━━━━━━━━━",
+    centerLuxLine("قائمة الأوامر"),
+    "━━━━━━━━━━━━━━━━━━━━"
   ];
+
+  for (const sec of MENU_SECTIONS) {
+    lines.push("", centerLuxLine(`• ${sec.title} •`));
+    for (const c of sec.commands) {
+      const em = COMMAND_EMOJI_MAP[c] || "⚡";
+      lines.push(`${num}- ${em} ${c}`);
+      num += 1;
+    }
+  }
+
+  lines.push("", LUX_FOOTER);
   return lines.join("\n");
 }
 
@@ -1698,7 +1926,16 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   attachChatDeleteWatchers(sock);
   const raw = norm(txt);
   const cmd = raw.toLowerCase();
-  const isRecoverCmd = cmd.startsWith(".استرجاع") || cmd === "استرجاع" || cmd === "استرجاع الرسائل" || cmd === ".عرض" || cmd === "عرض" || cmd === ".عرضض" || cmd === "عرضض" || cmd === ".فك" || cmd === "فك";
+  const isRecoverCmd =
+    cmd.startsWith(".استرجاع") ||
+    cmd === "استرجاع" ||
+    cmd === "استرجاع الرسائل" ||
+    cmd === ".عرض" ||
+    cmd === "عرض" ||
+    cmd === ".عرضض" ||
+    cmd === "عرضض" ||
+    cmd === ".فك" ||
+    cmd === "فك";
   if (!isRecoverCmd) {
     recordIncomingMessage(sock, m).catch(() => {});
   }
@@ -1718,7 +1955,9 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
 
   let senderMeta = null;
   const getGroupMeta = async () => {
-    if (!isGroup) return null;
+    if (!isGroup) {
+      return null;
+    }
     if (!senderMeta) {
       senderMeta = await sock.groupMetadata(jid).catch(() => null);
     }
@@ -1745,8 +1984,8 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       jid,
       {
         text: data.privateMode
-          ? "🔒 تم تفعيل وضع البوت الخاص"
-          : "🔓 تم إيقاف وضع البوت الخاص"
+          ? "تم تفعيل وضع البوت الخاص"
+          : "تم إيقاف وضع البوت الخاص"
       },
       { quoted: m }
     );
@@ -1760,7 +1999,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     sleepingSet.add(jid);
     data.sleepingChats = Array.from(sleepingSet);
     saveData(data);
-    await sendLuxMessage(sock, jid, { text: "😴 تمام، هنام." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "تمام، هنام." }, { quoted: m });
     return done(jid, ".بوت نام");
   }
 
@@ -1771,7 +2010,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     sleepingSet.delete(jid);
     data.sleepingChats = Array.from(sleepingSet);
     saveData(data);
-    await sendLuxMessage(sock, jid, { text: "⏰ صحيت." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "صحيت." }, { quoted: m });
     return done(jid, ".بوت اصحي");
   }
 
@@ -1810,7 +2049,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     (pending && ["الغاء", "إلغاء", "الغاء الامر", "إلغاء الأمر"].includes(cmd))
   ) {
     pendingCmds.delete(pendingKey);
-    await sendLuxMessage(sock, jid, { text: "✨ تم الإلغاء." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "تم الإلغاء." }, { quoted: m });
     return done(jid, "cancel_cmd");
   }
 
@@ -1821,7 +2060,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     const saved = pendingCmds.get(pendingKey);
     pendingCmds.delete(pendingKey);
     if (!saved) {
-      await sendLuxMessage(sock, jid, { text: "⏳ انتهت المهلة." }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "انتهت المهلة." }, { quoted: m });
       return done(jid, "run_cmd_expired");
     }
     return await handleExtraCommands({ sock, m, jid: rawJid, txt: saved.text, cleanPhone });
@@ -1829,7 +2068,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
 
   if (cmd === ".فك" || cmd === "فك") {
     if (!installerOwner) {
-      await sendLuxMessage(sock, jid, { text: "👑 للمطورين فقط." }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "للمطورين فقط." }, { quoted: m });
       return done(jid, ".فك");
     }
     const unlocked = await unlockViewOnceImageUltra(sock, jid, m, data, quoted);
@@ -1837,7 +2076,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       await sendLuxMessage(
         sock,
         jid,
-        { text: "🔓 اعمل ريبلاي على صورة View Once (أو تأكد إنها وصلت والـ recordIncomingMessage شغال)." },
+        { text: "اعمل ريبلاي على صورة View Once." },
         { quoted: m }
       );
     }
@@ -1846,18 +2085,18 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
 
   if ([".اوامر", ".امر", "اوامر", "امر", ".هيلب", "!help"].includes(cmd)) {
     const out = buildCommandsMenu();
-    await sendLuxMessage(sock, jid, { text: out }, { quoted: m });
+    await sock.sendMessage(jid, { text: out }, { quoted: m });
     return done(jid, ".امر");
   }
 
   if (cmd === ".فحص_مكتبات") {
-    await sendLuxMessage(sock, jid, { text: execBanner(".فحص_مكتبات", "فحص أدوات السيرفر ffmpeg و yt-dlp و python3") }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: execBanner(".فحص_مكتبات", "فحص أدوات السيرفر") }, { quoted: m });
     const check = async (bin, args) => {
       try {
         const { stdout } = await execFileAsync(bin, args, { timeout: 10000 });
-        return `✅ ${bin}: ${String(stdout).split("\n")[0].trim()}`;
+        return `• ${bin}: ${String(stdout).split("\n")[0].trim()}`;
       } catch (e) {
-        return `⚠️ ${bin}: ${e?.code || e?.message || "missing"}`;
+        return `• ${bin}: ${e?.code || e?.message || "missing"}`;
       }
     };
     const lines = await Promise.all([
@@ -1873,8 +2112,8 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   if (cmd === ".وقف" || cmd === "وقف") {
     const prevJob = stopChatQueue(jid, "manual_stop");
     const msg = prevJob
-      ? `🛑 تم إيقاف (${prevJob.label}) عند ${prevJob.sent}/${prevJob.total}`
-      : "🛑 تم الإيقاف.";
+      ? `تم الإيقاف (${prevJob.label}) عند ${prevJob.sent}/${prevJob.total}`
+      : "تم الإيقاف.";
     await sendLuxMessage(sock, jid, { text: msg }, { quoted: m });
     return done(jid, ".وقف");
   }
@@ -1883,11 +2122,10 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     readKarteshFolderCached(true);
     const stats = getKarteshFolderStats();
     const msg = [
-      "📊 *حالة مجلد الكرتش (تي)*",
-      `• عدد ملفات .txt: ${stats.count}`,
-      `• الحجم الكلي: ${(stats.totalBytes / 1024).toFixed(1)} KB`,
-      ...(stats.details.length ? stats.details : ["• لا توجد ملفات .txt"]),
-      "• تم إعادة تحميل الكاش"
+      "حالة مجلد الكرتش",
+      `• الملفات: ${stats.count}`,
+      `• الحجم: ${(stats.totalBytes / 1024).toFixed(1)} KB`,
+      ...stats.details
     ].join("\n");
     await sendLuxMessage(sock, jid, { text: msg }, { quoted: m });
     return done(jid, ".حاله_كرتش");
@@ -1895,10 +2133,10 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
 
   if (cmd === ".نسخ الجروب" || cmd === ".نسخ") {
     if (!isGroup) {
-      await sendLuxMessage(sock, jid, { text: "👥 للجروبات فقط." }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "للجروبات فقط." }, { quoted: m });
       return done(jid, ".نسخ الجروب");
     }
-    await sendLuxMessage(sock, jid, { text: execBanner(".نسخ الجروب", "نسخ وحفظ جميع أرقام أعضاء الجروب") }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: execBanner(".نسخ الجروب", "نسخ أرقام الجروب") }, { quoted: m });
     const gMeta = await getGroupMeta();
     const phones = [
       ...new Set(
@@ -1912,19 +2150,19 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       phones
     };
     saveData(data);
-    await sendLuxMessage(sock, jid, { text: `📥 تم نسخ ${phones.length} رقم من *${gMeta?.subject || "الجروب"}*` }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: `تم نسخ ${phones.length} رقم.` }, { quoted: m });
     return done(jid, ".نسخ الجروب");
   }
 
   if (cmd === ".لصق الجروب" || cmd === ".لصق" || cmd === "لصق الجروب") {
     const g = data.copiedGroups[jid];
     if (!g?.phones?.length) {
-      await sendLuxMessage(sock, jid, { text: "📤 نفّذ أمر *.نسخ الجروب* الأول." }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "نفّذ .نسخ الجروب الأول." }, { quoted: m });
       return done(jid, ".لصق الجروب");
     }
     const text = [
-      `📤 *أرقام ${g.subject}* (${g.phones.length} رقم):`,
-      ...g.phones.map((x, i) => `• ${i + 1}. +${x}`)
+      `أرقام ${g.subject} (${g.phones.length})`,
+      ...g.phones.map((x, i) => `${i + 1}- +${x}`)
     ].join("\n");
     await sendLuxMessage(sock, jid, { text }, { quoted: m });
     return done(jid, ".لصق الجروب");
@@ -1933,10 +2171,10 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   if (cmd.startsWith(".سكربت")) {
     const q = raw.replace(/^\.سكربت\s*/i, "").trim();
     if (!q) {
-      await sendLuxMessage(sock, jid, { text: "💻 اكتب: .سكربت <فكرة الكود أو الشرح>" }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "اكتب: .سكربت <الفكرة>" }, { quoted: m });
       return done(jid, ".سكربت");
     }
-    await sendLuxMessage(sock, jid, { text: execBanner(".سكربت", "كتابة مقتطف كود وشرح مصري سريع") }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: execBanner(".سكربت", "كتابة كود سريع") }, { quoted: m });
     const res = await askGroq(
       `اكتب مقتطف كود نظيف وشرح سريع بالمصري عن: ${q}`,
       "أنت مبرمج شاطر تكتب كود مختصر ومنظم مع شرح سريع بالعامية المصرية."
@@ -1952,7 +2190,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     }
     const rawNum = crashDestroyMatch[1] ? Number(crashDestroyMatch[1]) : NaN;
     if (!Number.isFinite(rawNum) || rawNum < MIN_QUEUE_COUNT) {
-      await sendLuxMessage(sock, jid, { text: `💥 أقل عدد 10 وأعلى عدد ${MAX_QUEUE_COUNT}، مثال: .كراش تدمير 20` }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: `الحد: ${MIN_QUEUE_COUNT} - ${MAX_QUEUE_COUNT}` }, { quoted: m });
       return done(jid, ".كراش تدمير");
     }
     const count = clampQueueCount(rawNum, MIN_QUEUE_COUNT, MAX_QUEUE_COUNT);
@@ -1962,7 +2200,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       jid,
       count,
       ".كراش تدمير",
-      "موجة التدمير الشاملة على الجلسة",
+      "موجة التدمير",
       (i) => (i === 0 ? { content: { text: CRASH_DESTROY_INTRO } } : { content: { text: `[${i}/${count}]\n${destroyBody}` } }),
       m,
       220
@@ -1996,7 +2234,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     }
     const rawNum = crashMatch[1] ? Number(crashMatch[1]) : NaN;
     if (!Number.isFinite(rawNum) || rawNum < MIN_QUEUE_COUNT) {
-      await sendLuxMessage(sock, jid, { text: `⚡ أقل عدد 10 وأعلى عدد ${MAX_QUEUE_COUNT}، مثال: .كراش 30` }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: `الحد: ${MIN_QUEUE_COUNT} - ${MAX_QUEUE_COUNT}` }, { quoted: m });
       return done(jid, ".كراش");
     }
     const count = clampQueueCount(rawNum, MIN_QUEUE_COUNT, MAX_QUEUE_COUNT);
@@ -2005,7 +2243,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       jid,
       count,
       ".كراش",
-      "موجة كراش على الجلسة",
+      "موجة كراش",
       (i) => (i === 0 ? { content: { text: CRASH_INTRO } } : { content: { text: `[${i}/${count}]\n${CRASH_BODY}` } }),
       m,
       240
@@ -2020,7 +2258,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     }
     const rawNum = tayarMatch[1] ? Number(tayarMatch[1]) : NaN;
     if (!Number.isFinite(rawNum) || rawNum < MIN_QUEUE_COUNT) {
-      await sendLuxMessage(sock, jid, { text: `🚀 أقل عدد 10 وأعلى عدد ${MAX_TAYAR_COUNT}، مثال: .طير 100` }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: `الحد: ${MIN_QUEUE_COUNT} - ${MAX_TAYAR_COUNT}` }, { quoted: m });
       return done(jid, ".طير");
     }
     const count = clampQueueCount(rawNum, MIN_QUEUE_COUNT, MAX_TAYAR_COUNT);
@@ -2082,7 +2320,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   if (cmd === ".ستيكر" || cmd === "ستيكر") {
     try {
       if (quoted.image) {
-        await sendLuxMessage(sock, jid, { text: execBanner(".ستيكر", "تحويل الصورة إلى ملصق واتساب") }, { quoted: m });
+        await sendLuxMessage(sock, jid, { text: execBanner(".ستيكر", "تحويل الصورة لملصق") }, { quoted: m });
         const buf = await downloadMediaBuffer(quoted.image, "image");
         const webp = await runFfmpegTemp(
           ["-vf", "scale=512:512:force_original_aspect_ratio=decrease,format=rgba,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000"],
@@ -2092,7 +2330,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
         );
         await sock.sendMessage(jid, { sticker: webp }, { quoted: m });
       } else if (quoted.video) {
-        await sendLuxMessage(sock, jid, { text: execBanner(".ستيكر", "تحويل الفيديو إلى ملصق متحرك") }, { quoted: m });
+        await sendLuxMessage(sock, jid, { text: execBanner(".ستيكر", "تحويل الفيديو لملصق") }, { quoted: m });
         const buf = await downloadMediaBuffer(quoted.video, "video");
         const webp = await runFfmpegTemp(
           ["-t", "6", "-vf", "fps=12,scale=512:512:force_original_aspect_ratio=decrease,format=rgba,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000", "-loop", "0", "-an"],
@@ -2102,21 +2340,21 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
         );
         await sock.sendMessage(jid, { sticker: webp }, { quoted: m });
       } else {
-        await sendLuxMessage(sock, jid, { text: "🖼️ اعمل ريبلاي على صورة أو فيديو واكتب .ستيكر" }, { quoted: m });
+        await sendLuxMessage(sock, jid, { text: "ريبلاي على صورة أو فيديو." }, { quoted: m });
       }
     } catch {
-      await sendLuxMessage(sock, jid, { text: "⚠️ فشل تحويل الستيكر (تأكد من تثبيت ffmpeg)." }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "فشل تحويل الستيكر." }, { quoted: m });
     }
     return done(jid, ".ستيكر");
   }
 
   if (cmd === ".ستيكر صوتي" || cmd === ".ستيكر_صوتي") {
     if (!quoted.video) {
-      await sendLuxMessage(sock, jid, { text: "🎵 اعمل ريبلاي على فيديو واكتب .ستيكر صوتي" }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "ريبلاي على فيديو." }, { quoted: m });
       return done(jid, ".ستيكر صوتي");
     }
     try {
-      await sendLuxMessage(sock, jid, { text: execBanner(".ستيكر صوتي", "تحويل الفيديو إلى ملصق متحرك + صوت") }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: execBanner(".ستيكر صوتي", "ملصق متحرك + صوت") }, { quoted: m });
       const buf = await downloadMediaBuffer(quoted.video, "video");
       const webp = await runFfmpegTemp(
         ["-t", "6", "-vf", "fps=12,scale=512:512:force_original_aspect_ratio=decrease,format=rgba,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000", "-loop", "0", "-an"],
@@ -2132,18 +2370,18 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
         await sock.sendMessage(jid, { audio: ogg, mimetype: "audio/ogg; codecs=opus", ptt: true }, { quoted: m });
       }
     } catch (err) {
-      await sendLuxMessage(sock, jid, { text: `⚠️ فشل .ستيكر صوتي: ${err?.message || err}` }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: `فشل: ${err?.message || err}` }, { quoted: m });
     }
     return done(jid, ".ستيكر صوتي");
   }
 
   if (cmd === ".ازاله خلفيه" || cmd === "ازاله خلفيه" || cmd === ".ازاله_خلفيه") {
     if (!quoted.image) {
-      await sendLuxMessage(sock, jid, { text: "✂️ اعمل ريبلاي على صورة واكتب .ازاله خلفيه" }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "ريبلاي على صورة." }, { quoted: m });
       return done(jid, ".ازاله خلفيه");
     }
     try {
-      await sendLuxMessage(sock, jid, { text: execBanner(".ازاله خلفيه", "تفريغ خلفية الصورة وإرسالها PNG شفاف") }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: execBanner(".ازاله خلفيه", "تفريغ الخلفية") }, { quoted: m });
       const buf = await downloadMediaBuffer(quoted.image, "image");
       const { buffer, engine } = await removeBackgroundHybrid(buf);
       await sock.sendMessage(
@@ -2152,23 +2390,23 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
           document: buffer,
           mimetype: "image/png",
           fileName: "zaino-nobg.png",
-          caption: decorateLuxuryText(`✂️ تمت إزالة الخلفية (${engine})`)
+          caption: decorateLuxuryText(`تمت الإزالة (${engine})`)
         },
         { quoted: m }
       );
     } catch {
-      await sendLuxMessage(sock, jid, { text: "⚠️ فشلت إزالة الخلفية، جرب تاني." }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "فشلت إزالة الخلفية." }, { quoted: m });
     }
     return done(jid, ".ازاله خلفيه");
   }
 
   if (cmd === ".ايديت" || cmd === "ايديت") {
     if (!quoted.video) {
-      await sendLuxMessage(sock, jid, { text: "🎬 اعمل ريبلاي على فيديو واكتب .ايديت" }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "ريبلاي على فيديو." }, { quoted: m });
       return done(jid, ".ايديت");
     }
     try {
-      await sendLuxMessage(sock, jid, { text: execBanner(".ايديت", "تحسين ألوان وتباين الفيديو") }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: execBanner(".ايديت", "تحسين الفيديو") }, { quoted: m });
       const buf = await downloadMediaBuffer(quoted.video, "video");
       const edited = await runFfmpegTemp(
         ["-vf", "eq=contrast=1.22:saturation=1.35:brightness=0.04,unsharp=5:5:1.0", "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-c:a", "copy"],
@@ -2176,9 +2414,9 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
         "mp4",
         "mp4"
       );
-      await sock.sendMessage(jid, { video: edited, caption: decorateLuxuryText("🎬 تم الإيديت") }, { quoted: m });
+      await sock.sendMessage(jid, { video: edited, caption: decorateLuxuryText("تم الإيديت") }, { quoted: m });
     } catch {
-      await sendLuxMessage(sock, jid, { text: "⚠️ فشل الإيديت (تأكد من ffmpeg)." }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "فشل الإيديت." }, { quoted: m });
     }
     return done(jid, ".ايديت");
   }
@@ -2188,16 +2426,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       await sendLuxMessage(
         sock,
         jid,
-        {
-          text: [
-            "🧽 *استخدام أمر .شيل المطوّر:*",
-            "• اعمل ريبلاي على فيديو واكتب:",
-            "  .شيل أو .شيل auto (مسح شامل يشمل منتصف الشمال)",
-            "  .شيل ml / tl / tr / bl / br / mr",
-            "  .شيل cover (تمويه قوي على مكان العلامة لإخفاء النص)",
-            "  .شيل crop (قص الحواف)"
-          ].join("\n")
-        },
+        { text: "ريبلاي على فيديو: .شيل [auto|ml|tl|tr|bl|br|mr|cover|crop]" },
         { quoted: m }
       );
       return done(jid, ".شيل");
@@ -2216,7 +2445,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
         mr: [{ x: 0.66, y: 0.42, w: 0.33, h: 0.16 }]
       };
 
-      await sendLuxMessage(sock, jid, { text: execBanner(".شيل", `إزالة العلامة المائية (${posArg})`) }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: execBanner(".شيل", `إزالة العلامة (${posArg})`) }, { quoted: m });
       const buf = await downloadMediaBuffer(quoted.video, "video");
 
       let vidW = Number(quoted.video.width) || 576;
@@ -2329,11 +2558,10 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
         }
       }
 
-      await sock.sendMessage(jid, { video: cleaned, caption: decorateLuxuryText(`🧽 تم تنظيف الفيديو (${posArg})`) }, { quoted: m });
+      await sock.sendMessage(jid, { video: cleaned, caption: decorateLuxuryText(`تم التنظيف (${posArg})`) }, { quoted: m });
     } catch (err) {
-      const rawErr = String(err?.stderr || err?.message || "ffmpeg");
-      const shortErr = rawErr.split("\n").filter(Boolean).slice(-2).join(" | ").slice(-260);
-      await sendLuxMessage(sock, jid, { text: `⚠️ فشل إزالة العلامة المائية:\n${shortErr}` }, { quoted: m });
+      const shortErr = String(err?.stderr || err?.message || "ffmpeg").split("\n").filter(Boolean).slice(-2).join(" | ").slice(-260);
+      await sendLuxMessage(sock, jid, { text: `فشل: ${shortErr}` }, { quoted: m });
     }
     return done(jid, ".شيل");
   }
@@ -2341,17 +2569,16 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   if (cmd.startsWith(".mp3")) {
     const url = raw.replace(/^\.mp3\s*/i, "").trim();
     if (!/^https?:\/\/\S+/i.test(url)) {
-      await sendLuxMessage(sock, jid, { text: "🎧 اكتب: .mp3 <لينك الفيديو>" }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "اكتب: .mp3 <الرابط>" }, { quoted: m });
       return done(jid, ".mp3");
     }
     let fullPath = null;
     try {
-      await sendLuxMessage(sock, jid, { text: execBanner(".mp3", "تحميل الصوت من الرابط عبر yt-dlp") }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: execBanner(".mp3", "تحميل الصوت") }, { quoted: m });
       fullPath = await downloadWithYtDlp(url, true);
       await sock.sendMessage(jid, { audio: fs.readFileSync(fullPath), mimetype: "audio/mpeg", ptt: false }, { quoted: m });
     } catch (err) {
-      const reason = String(err?.stderr || err?.message || err).slice(-260);
-      await sendLuxMessage(sock, jid, { text: `⚠️ فشل تحميل الصوت:\n${reason}` }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: `فشل: ${String(err?.stderr || err?.message || err).slice(-200)}` }, { quoted: m });
     } finally {
       if (fullPath) {
         try { fs.unlinkSync(fullPath); } catch {}
@@ -2363,25 +2590,24 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   if (cmd.startsWith(".رابط") || cmd.startsWith("رابط ")) {
     const url = raw.replace(/^\.?رابط\s*/i, "").trim();
     if (!/^https?:\/\/\S+/i.test(url)) {
-      await sendLuxMessage(sock, jid, { text: "🔗 اكتب: .رابط <لينك الفيديو>" }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "اكتب: .رابط <الرابط>" }, { quoted: m });
       return done(jid, ".رابط");
     }
     let fullPath = null;
     try {
-      await sendLuxMessage(sock, jid, { text: execBanner(".رابط", "تحميل الفيديو من الرابط عبر yt-dlp") }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: execBanner(".رابط", "تحميل الفيديو") }, { quoted: m });
       fullPath = await downloadWithYtDlp(url, false);
       if (fs.statSync(fullPath).size > 60 * 1024 * 1024) {
-        await sendLuxMessage(sock, jid, { text: "⚠️ حجم الفيديو أكبر من 60MB." }, { quoted: m });
+        await sendLuxMessage(sock, jid, { text: "الحجم أكبر من 60MB." }, { quoted: m });
         return done(jid, ".رابط_too_big");
       }
       await sock.sendMessage(
         jid,
-        { video: fs.readFileSync(fullPath), mimetype: "video/mp4", caption: decorateLuxuryText("🔗 تم تحميل الفيديو") },
+        { video: fs.readFileSync(fullPath), mimetype: "video/mp4", caption: decorateLuxuryText("تم التحميل") },
         { quoted: m }
       );
     } catch (err) {
-      const reason = String(err?.stderr || err?.message || err).slice(-260);
-      await sendLuxMessage(sock, jid, { text: `⚠️ فشل تحميل الفيديو:\n${reason}` }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: `فشل: ${String(err?.stderr || err?.message || err).slice(-200)}` }, { quoted: m });
     } finally {
       if (fullPath) {
         try { fs.unlinkSync(fullPath); } catch {}
@@ -2393,7 +2619,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   if (cmd.startsWith(".بحث") || cmd.startsWith("بحث ")) {
     const qText = raw.replace(/^\.?بحث\s*/i, "").trim();
     if (!qText) {
-      await sendLuxMessage(sock, jid, { text: "🔎 اكتب: .بحث <كلمة>" }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "اكتب: .بحث <كلمة>" }, { quoted: m });
       return done(jid, ".بحث");
     }
     const result = await searchWeb(qText);
@@ -2405,7 +2631,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     const rest = raw.replace(/^\.?زكرني\s*/i, "").trim();
     const parsed = parseReminderDelayMs(rest);
     if (!parsed) {
-      await sendLuxMessage(sock, jid, { text: "⏰ مثال: .زكرني الساعة 10 اعمل الواجب أو .زكرني 5د راجع" }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "مثال: .زكرني 5د راجع" }, { quoted: m });
       return done(jid, ".زكرني");
     }
     const msgBody = rest
@@ -2415,33 +2641,52 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     setTimeout(async () => {
       try {
         await sendLuxMessage(sock, jid, {
-          text: `⏰ تذكير (${parsed.label}) لـ @${jidUser(sender)}:\n${msgBody}`,
+          text: `تذكير (${parsed.label}) لـ @${jidUser(sender)}\n${msgBody}`,
           mentions: [sender]
         });
       } catch {}
     }, Math.min(parsed.delayMs, 24 * 60 * 60 * 1000));
-    await sendLuxMessage(sock, jid, { text: `⏰ تم ضبط التذكير (${parsed.label})` }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: `تم الضبط (${parsed.label})` }, { quoted: m });
     return done(jid, ".زكرني");
   }
 
   if (cmd === ".استرجاع فيديو" || cmd === ".استرجاع_فيديو" || cmd === "استرجاع فيديو") {
     if (!installerOwner) {
-      await sendLuxMessage(sock, jid, { text: "👑 للمطورين فقط." }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "للمطورين فقط." }, { quoted: m });
       return done(jid, ".استرجاع فيديو");
     }
     const chatList = data.videos[jid] || [];
     const allList = [...chatList, ...Object.values(data.videos || {}).flat()];
-    const candidates = [
-      quoted.stanzaId ? allList.find((x) => x?.id === quoted.stanzaId) : null,
-      quoted.participant ? chatList.find((x) => x?.sender === quoted.participant && x?.deleted) : null,
-      ...chatList.filter((x) => x?.deleted),
-      quoted.participant ? chatList.find((x) => x?.sender === quoted.participant) : null,
-      ...chatList,
-      ...allList
-    ].filter(Boolean);
+    const scored = allList
+      .filter(Boolean)
+      .map((item) => {
+        let score = 0;
+        if (quoted.stanzaId && item.id === quoted.stanzaId) {
+          score += 100;
+        }
+        if (quoted.participant && item.sender === quoted.participant) {
+          score += 40;
+        }
+        if (item.deleted) {
+          score += 25;
+        }
+        if (chatList.some((c) => c?.id === item.id)) {
+          score += 15;
+        }
+        return { item, score };
+      })
+      .sort((a, b) => b.score - a.score || (b.item?.ts || 0) - (a.item?.ts || 0));
 
-    let chosen = candidates.find((x) => readCachedMediaBuffer(x));
-    let vidBuf = chosen ? readCachedMediaBuffer(chosen) : null;
+    let chosen = null;
+    let vidBuf = null;
+    for (const entry of scored) {
+      const buf = readCachedMediaBuffer(entry.item);
+      if (buf?.length) {
+        chosen = entry.item;
+        vidBuf = buf;
+        break;
+      }
+    }
 
     if (!vidBuf && quoted.video) {
       try {
@@ -2466,16 +2711,17 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     }
 
     if (!vidBuf) {
-      await sendLuxMessage(sock, jid, { text: "🎥 مفيش فيديو محفوظ في الكاش." }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "مفيش فيديو محفوظ في الكاش." }, { quoted: m });
       return done(jid, ".استرجاع فيديو");
     }
 
+    const secInfo = chosen?.seconds ? ` (${chosen.seconds}s)` : "";
     await sock.sendMessage(
       jid,
       {
         video: vidBuf,
         mimetype: chosen?.mimetype || "video/mp4",
-        caption: decorateLuxuryText("🎥 تم استرجاع الفيديو ⚡")
+        caption: decorateLuxuryText(`تم استرجاع الفيديو${secInfo} ⚡`)
       },
       { quoted: m }
     );
@@ -2484,24 +2730,24 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
 
   if (cmd === ".استرجاع_صوره" || cmd === ".استرجاع صوره") {
     if (!installerOwner) {
-      await sendLuxMessage(sock, jid, { text: "👑 للمطورين فقط." }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "للمطورين فقط." }, { quoted: m });
       return done(jid, ".استرجاع_صوره");
     }
     const imgs = data.images[jid] || [];
     const chosen = (quoted.stanzaId ? imgs.find((x) => x.id === quoted.stanzaId) : null) || imgs.find((x) => readCachedMediaBuffer(x));
     const imgBuf = readCachedMediaBuffer(chosen);
     if (!imgBuf) {
-      await sendLuxMessage(sock, jid, { text: "🖼️ مفيش صور في الكاش لهذا الشات." }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "مفيش صور في الكاش." }, { quoted: m });
       return done(jid, ".استرجاع_صوره");
     }
-    await sock.sendMessage(jid, { image: imgBuf, caption: decorateLuxuryText("🖼️ تم استرجاع آخر صورة ⚡") }, { quoted: m });
+    await sock.sendMessage(jid, { image: imgBuf, caption: decorateLuxuryText("تم استرجاع الصورة ⚡") }, { quoted: m });
     return done(jid, ".استرجاع_صوره");
   }
 
   if (cmd === ".ai" || cmd.startsWith(".ai ")) {
     const question = raw.replace(/^\.ai\s*/i, "").trim();
     if (!question) {
-      await sendLuxMessage(sock, jid, { text: "🤖 اكتب سؤالك بعد .ai" }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "اكتب سؤالك بعد .ai" }, { quoted: m });
       return done(jid, ".ai");
     }
     try {
@@ -2510,7 +2756,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
         await sendLuxMessage(sock, jid, { text: reply.slice(i, i + 2600) }, { quoted: m });
       }
     } catch {
-      await sendLuxMessage(sock, jid, { text: "⚠️ تعذر الرد الآن." }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "تعذر الرد الآن." }, { quoted: m });
     }
     return done(jid, ".ai");
   }
@@ -2518,7 +2764,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   if (cmd === ".ممنوع") {
     const letter = pick(FORBIDDEN_LETTERS);
     forbiddenGames.set(jid, { letter, expiresAt: Date.now() + 60_000, strikes: {} });
-    await sendLuxMessage(sock, jid, { text: `🚫 تحدي الحرف الممنوع (60 ثانية): ممنوع تكتب حرف *(${letter})*` }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: `ممنوع حرف *(${letter})* لمدة 60 ثانية` }, { quoted: m });
     return done(jid, ".ممنوع");
   }
 
@@ -2533,7 +2779,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       await sendLuxMessage(
         sock,
         jid,
-        { text: `🚫 فاول! @${jidUser(sender)} كتب *(${fg.letter})* (-2 نقط)`, mentions: [sender] },
+        { text: `@${jidUser(sender)} كتب *(${fg.letter})* (-2)`, mentions: [sender] },
         { quoted: m }
       );
       return done(jid, "forbidden_strike");
@@ -2543,7 +2789,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   if (cmd === ".فيلم" || cmd === ".مين_قالها") {
     const item = pick(MOVIE_BANK);
     movieGames.set(jid, { answer: item.answer, expiresAt: Date.now() + 60_000 });
-    await sendLuxMessage(sock, jid, { text: `🎞️ خمن الاسم خلال 60 ثانية:\n"${item.clue}"` }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: `خمن خلال 60 ثانية:\n"${item.clue}"` }, { quoted: m });
     return done(jid, ".فيلم");
   }
 
@@ -2555,7 +2801,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     await sendLuxMessage(
       sock,
       jid,
-      { text: `🏆 صح يا @${jidUser(sender)}! الإجابة *${mv.answer}* (+6 نقط)`, mentions: [sender] },
+      { text: `صح يا @${jidUser(sender)}! *${mv.answer}* (+6)`, mentions: [sender] },
       { quoted: m }
     );
     return done(jid, "movie_win");
@@ -2567,7 +2813,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       .map((p) => jidStr(p.id || p))
       .filter((id) => id && !isProtectedDeveloper(id, cleanPhone, meta) && id !== jidStr(sock.user?.id));
     if (pool.length < 3) {
-      await sendLuxMessage(sock, jid, { text: "🕶️ محتاج 3 أعضاء على الأقل لبدء المافيا." }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "محتاج 3 أعضاء على الأقل." }, { quoted: m });
       return done(jid, ".مافيا");
     }
     const suspects = pool.sort(() => Math.random() - 0.5).slice(0, Math.min(4, pool.length));
@@ -2577,7 +2823,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       sock,
       jid,
       {
-        text: `🕶️ *مافيا الجروب* — صوّت بـ \`.تصويت 1..${suspects.length}\`:\n${suspects.map((id, i) => `• ${i + 1}. @${jidUser(id)}`).join("\n")}`,
+        text: `مافيا — \`.تصويت 1..${suspects.length}\`\n${suspects.map((id, i) => `${i + 1}- @${jidUser(id)}`).join("\n")}`,
         mentions: suspects
       },
       { quoted: m }
@@ -2590,12 +2836,12 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     const mg = mafiaGames.get(jid);
     if (mg.expiresAt <= Date.now()) {
       mafiaGames.delete(jid);
-      await sendLuxMessage(sock, jid, { text: "⏳ انتهى وقت التصويت." }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "انتهى الوقت." }, { quoted: m });
       return done(jid, "mafia_exp");
     }
     const picked = mg.suspects[Number(voteMatch[1]) - 1];
     if (!picked) {
-      await sendLuxMessage(sock, jid, { text: "⚠️ رقم غلط." }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "رقم غلط." }, { quoted: m });
       return done(jid, "mafia_bad");
     }
     mg.votes[sender] = picked;
@@ -2609,25 +2855,25 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       if (topTarget === mg.killer) {
         data.points[sender] = (data.points[sender] || 0) + 8;
         saveData(data);
-        await sendLuxMessage(sock, jid, { text: `🏆 كشفتوا القاتل! @${jidUser(mg.killer)} (+8 نقط)`, mentions: [mg.killer, sender] }, { quoted: m });
+        await sendLuxMessage(sock, jid, { text: `كشفتوا القاتل! @${jidUser(mg.killer)} (+8)`, mentions: [mg.killer, sender] }, { quoted: m });
         return done(jid, "mafia_caught");
       }
       data.points[mg.killer] = (data.points[mg.killer] || 0) + 10;
       saveData(data);
-      await sendLuxMessage(sock, jid, { text: `🕶️ المافيا كسبت! القاتل @${jidUser(mg.killer)} (+10 نقط)`, mentions: [mg.killer] }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: `المافيا كسبت! @${jidUser(mg.killer)} (+10)`, mentions: [mg.killer] }, { quoted: m });
       return done(jid, "mafia_won");
     }
-    await sendLuxMessage(sock, jid, { text: "🗳️ تم تسجيل صوتك." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "تم تسجيل صوتك." }, { quoted: m });
     return done(jid, "mafia_voted");
   }
 
   if (cmd.startsWith(".غاره")) {
     if (!quotedTarget || quotedTarget === sender) {
-      await sendLuxMessage(sock, jid, { text: "🏴‍☠️ منشن أو ريبلاي على حد." }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "منشن أو ريبلاي." }, { quoted: m });
       return done(jid, ".غاره");
     }
     if (isProtectedDeveloper(quotedTarget, cleanPhone, await getGroupMeta())) {
-      await sendLuxMessage(sock, jid, { text: "👑 مينفعش غارة على المطورين." }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "مينفعش غارة على المطورين." }, { quoted: m });
       return done(jid, ".غاره_dev");
     }
     const win = Math.random() < 0.5;
@@ -2637,24 +2883,24 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       data.bank[quotedTarget] -= loot;
       data.points[sender] = (data.points[sender] || 0) + loot;
       saveData(data);
-      await sendLuxMessage(sock, jid, { text: `🏴‍☠️ غارة ناجحة! سحبت ${loot} من بنك @${jidUser(quotedTarget)}`, mentions: [quotedTarget] }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: `غارة ناجحة! سحبت ${loot} من @${jidUser(quotedTarget)}`, mentions: [quotedTarget] }, { quoted: m });
       return done(jid, ".غاره_win");
     }
     const fine = Math.min(data.points[sender] || 0, 6);
     data.points[sender] = (data.points[sender] || 0) - fine;
     saveData(data);
-    await sendLuxMessage(sock, jid, { text: `🚨 اتقفشت! خسرت ${fine} نقط.`, mentions: [sender] }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: `اتقفشت! خسرت ${fine}.`, mentions: [sender] }, { quoted: m });
     return done(jid, ".غاره_fail");
   }
 
   if (cmd.startsWith(".مبارزه") || cmd.startsWith(".مبارزة")) {
     if (!quotedTarget || quotedTarget === sender) {
-      await sendLuxMessage(sock, jid, { text: "🤺 منشن خصمك: .مبارزه @شخص 10" }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "منشن خصمك: .مبارزه @شخص 10" }, { quoted: m });
       return done(jid, ".مبارزه");
     }
     const bet = Math.max(0, Math.min(50, Number((raw.match(/\d+/) || [])[0] || 5)));
     if ((data.points[sender] || 0) < bet) {
-      await sendLuxMessage(sock, jid, { text: "⚠️ نقطك مش كافية." }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "نقطك مش كافية." }, { quoted: m });
       return done(jid, ".مبارزه_low");
     }
     duels.set(`${jid}:${quotedTarget}`, {
@@ -2669,7 +2915,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     await sendLuxMessage(
       sock,
       jid,
-      { text: `🤺 @${jidUser(sender)} تحدى @${jidUser(quotedTarget)} (رهان: ${bet}) — \`.قبول\` أو \`.رفض\``, mentions: [sender, quotedTarget] },
+      { text: `@${jidUser(sender)} تحدى @${jidUser(quotedTarget)} (${bet}) — \`.قبول\` / \`.رفض\``, mentions: [sender, quotedTarget] },
       { quoted: m }
     );
     return done(jid, ".مبارزه_sent");
@@ -2677,7 +2923,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
 
   if (cmd === ".رفض" && duels.has(`${jid}:${sender}`)) {
     duels.delete(`${jid}:${sender}`);
-    await sendLuxMessage(sock, jid, { text: "🙅 تم رفض التحدي." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "تم الرفض." }, { quoted: m });
     return done(jid, ".رفض");
   }
 
@@ -2685,7 +2931,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     const d = duels.get(`${jid}:${sender}`);
     if (d.expiresAt <= Date.now()) {
       duels.delete(`${jid}:${sender}`);
-      await sendLuxMessage(sock, jid, { text: "⏳ انتهى الوقت." }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "انتهى الوقت." }, { quoted: m });
       return done(jid, ".قبول_exp");
     }
     d.state = "active";
@@ -2693,7 +2939,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     await sendLuxMessage(
       sock,
       jid,
-      { text: `🤝 بدأت المبارزة! دور @${jidUser(d.turn)} — \`.ضرب\` أو \`.مراوغه\``, mentions: [d.challenger, d.opponent] },
+      { text: `بدأت المبارزة! دور @${jidUser(d.turn)} — \`.ضرب\` / \`.مراوغه\``, mentions: [d.challenger, d.opponent] },
       { quoted: m }
     );
     return done(jid, ".قبول");
@@ -2704,23 +2950,23 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   );
   if (activeDuel && (cmd === ".ضرب" || cmd === ".مراوغه")) {
     if (activeDuel.turn !== sender) {
-      await sendLuxMessage(sock, jid, { text: "⏳ مش دورك." }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "مش دورك." }, { quoted: m });
       return done(jid, "duel_turn");
     }
     const defender = sender === activeDuel.challenger ? activeDuel.opponent : activeDuel.challenger;
     let line = "";
     if (cmd === ".مراوغه") {
       activeDuel.dodging = sender;
-      line = `🌀 @${jidUser(sender)} راوغ.`;
+      line = `@${jidUser(sender)} راوغ.`;
     } else {
       const dodged = activeDuel.dodging === defender && Math.random() < 0.65;
       activeDuel.dodging = null;
       if (dodged) {
-        line = `🌀 @${jidUser(defender)} راوغ الضربة.`;
+        line = `@${jidUser(defender)} راوغ.`;
       } else {
         const dmg = 20 + Math.floor(Math.random() * 25);
         activeDuel.hp[defender] = Math.max(0, activeDuel.hp[defender] - dmg);
-        line = `🥊 @${jidUser(sender)} ضرب @${jidUser(defender)} (-${dmg} HP)`;
+        line = `@${jidUser(sender)} ضرب @${jidUser(defender)} (-${dmg})`;
       }
     }
     if (activeDuel.hp[defender] <= 0) {
@@ -2733,7 +2979,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       await sendLuxMessage(
         sock,
         jid,
-        { text: `${line}\n🏆 الفائز: @${jidUser(sender)} (+${activeDuel.bet} نقط)`, mentions: [sender, defender] },
+        { text: `${line}\nالفائز: @${jidUser(sender)} (+${activeDuel.bet})`, mentions: [sender, defender] },
         { quoted: m }
       );
       return done(jid, "duel_win");
@@ -2742,7 +2988,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     await sendLuxMessage(
       sock,
       jid,
-      { text: `${line}\nHP: ${activeDuel.hp[activeDuel.challenger]} | ${activeDuel.hp[activeDuel.opponent]} — دور @${jidUser(defender)}`, mentions: [defender] },
+      { text: `${line}\nHP: ${activeDuel.hp[activeDuel.challenger]} | ${activeDuel.hp[activeDuel.opponent]} — @${jidUser(defender)}`, mentions: [defender] },
       { quoted: m }
     );
     return done(jid, "duel_hit");
@@ -2750,7 +2996,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
 
   if (cmd.startsWith(".روليت_روسي")) {
     if (!quotedTarget || quotedTarget === sender) {
-      await sendLuxMessage(sock, jid, { text: "🎯 منشن خصمك: .روليت_روسي @شخص" }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "منشن خصمك." }, { quoted: m });
       return done(jid, ".روليت_روسي");
     }
     const loser = Math.random() < 0.5 ? sender : quotedTarget;
@@ -2761,7 +3007,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     await sendLuxMessage(
       sock,
       jid,
-      { text: `🎯 @${jidUser(loser)} خسر 5 نقط — مبروك @${jidUser(winner)} (+5)`, mentions: [loser, winner] },
+      { text: `@${jidUser(loser)} خسر 5 — مبروك @${jidUser(winner)} (+5)`, mentions: [loser, winner] },
       { quoted: m }
     );
     return done(jid, ".روليت_روسي");
@@ -2769,14 +3015,14 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
 
   if (cmd.startsWith(".رهان_نرد")) {
     if (!quotedTarget || quotedTarget === sender) {
-      await sendLuxMessage(sock, jid, { text: "🎲 منشن خصمك: .رهان_نرد @شخص 10" }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "منشن خصمك." }, { quoted: m });
       return done(jid, ".رهان_نرد");
     }
     const bet = Math.max(1, Math.min(50, Number((raw.match(/\d+/) || [])[0] || 5)));
     const r1 = 1 + Math.floor(Math.random() * 6);
     const r2 = 1 + Math.floor(Math.random() * 6);
     if (r1 === r2) {
-      await sendLuxMessage(sock, jid, { text: `🎲 تعادل (${r1} vs ${r2})` }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: `تعادل (${r1} vs ${r2})` }, { quoted: m });
       return done(jid, ".رهان_نرد_draw");
     }
     const win = r1 > r2 ? sender : quotedTarget;
@@ -2787,7 +3033,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     await sendLuxMessage(
       sock,
       jid,
-      { text: `🎲 (${r1} vs ${r2}) — كسب @${jidUser(win)} (+${bet})`, mentions: [win, lose] },
+      { text: `(${r1} vs ${r2}) — كسب @${jidUser(win)} (+${bet})`, mentions: [win, lose] },
       { quoted: m }
     );
     return done(jid, ".رهان_نرد");
@@ -2797,7 +3043,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     await sendLuxMessage(
       sock,
       jid,
-      { text: `👤 *بروفايلك*\n• النقاط: ${data.points[sender] || 0}\n• البنك: ${data.bank[sender] || 0}\n• الدرع: ${data.shields[sender] ? "مفعّل" : "غير مفعّل"}` },
+      { text: `النقاط: ${data.points[sender] || 0}\nالبنك: ${data.bank[sender] || 0}\nالدرع: ${data.shields[sender] ? "مفعّل" : "غير مفعّل"}` },
       { quoted: m }
     );
     return done(jid, cmd);
@@ -2806,7 +3052,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   if (cmd === ".مكافاه") {
     data.points[sender] = (data.points[sender] || 0) + 5;
     saveData(data);
-    await sendLuxMessage(sock, jid, { text: `🎁 +5 نقط! رصيدك: ${data.points[sender]}` }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: `+5 نقط! رصيدك: ${data.points[sender]}` }, { quoted: m });
     return done(jid, ".مكافاه");
   }
 
@@ -2815,14 +3061,14 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     data.bank[sender] = (data.bank[sender] || 0) + p;
     data.points[sender] = 0;
     saveData(data);
-    await sendLuxMessage(sock, jid, { text: `🏦 تم الإيداع! البنك: ${data.bank[sender]}` }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: `تم الإيداع! البنك: ${data.bank[sender]}` }, { quoted: m });
     return done(jid, ".بنك");
   }
 
   if (cmd.startsWith(".تحويل")) {
     const amount = Number((raw.match(/\d+/) || [])[0] || 0);
     if (!quotedTarget || amount <= 0 || (data.points[sender] || 0) < amount) {
-      await sendLuxMessage(sock, jid, { text: "💸 مثال: .تحويل @شخص 5" }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "مثال: .تحويل @شخص 5" }, { quoted: m });
       return done(jid, ".تحويل");
     }
     data.points[sender] -= amount;
@@ -2831,7 +3077,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     await sendLuxMessage(
       sock,
       jid,
-      { text: `💸 تم تحويل ${amount} نقطة إلى @${jidUser(quotedTarget)}`, mentions: [quotedTarget] },
+      { text: `تم تحويل ${amount} إلى @${jidUser(quotedTarget)}`, mentions: [quotedTarget] },
       { quoted: m }
     );
     return done(jid, ".تحويل");
@@ -2842,7 +3088,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     await sendLuxMessage(
       sock,
       jid,
-      { text: `🏆 التوب:\n${top.map(([u, p], i) => `• ${i + 1}. @${jidUser(u)} — ${p}`).join("\n") || "لا يوجد بعد"}`, mentions: top.map(([u]) => u) },
+      { text: `التوب\n${top.map(([u, p], i) => `${i + 1}- @${jidUser(u)} — ${p}`).join("\n") || "لا يوجد"}`, mentions: top.map(([u]) => u) },
       { quoted: m }
     );
     return done(jid, ".توب");
@@ -2851,23 +3097,23 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   if (cmd === ".درع") {
     data.shields[sender] = true;
     saveData(data);
-    await sendLuxMessage(sock, jid, { text: "🛡️ تم تفعيل الدرع." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "تم تفعيل الدرع." }, { quoted: m });
     return done(jid, ".درع");
   }
 
   if (cmd === ".سرقه") {
     if (!quotedTarget || quotedTarget === sender) {
-      await sendLuxMessage(sock, jid, { text: "🕵️ منشن أو ريبلاي على الشخص." }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "منشن أو ريبلاي." }, { quoted: m });
       return done(jid, ".سرقه");
     }
     if (isProtectedDeveloper(quotedTarget, cleanPhone, await getGroupMeta())) {
-      await sendLuxMessage(sock, jid, { text: "👑 مينفعش تسرق من المطورين." }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "مينفعش سرقة من المطورين." }, { quoted: m });
       return done(jid, ".سرقه_dev");
     }
     if (data.shields[quotedTarget]) {
       data.shields[quotedTarget] = false;
       saveData(data);
-      await sendLuxMessage(sock, jid, { text: "🛡️ الدرع صد السرقة." }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "الدرع صد السرقة." }, { quoted: m });
       return done(jid, ".سرقه_shield");
     }
     const stolen = Math.min(data.points[quotedTarget] || 0, 5);
@@ -2877,7 +3123,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     await sendLuxMessage(
       sock,
       jid,
-      { text: `🕵️ سرقت ${stolen} نقط من @${jidUser(quotedTarget)}`, mentions: [quotedTarget] },
+      { text: `سرقت ${stolen} من @${jidUser(quotedTarget)}`, mentions: [quotedTarget] },
       { quoted: m }
     );
     return done(jid, ".سرقه");
@@ -2885,32 +3131,32 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
 
   if (["منشن", ".منشن"].includes(cmd)) {
     if (!isGroup) {
-      await sendLuxMessage(sock, jid, { text: "📣 للجروبات فقط." }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "للجروبات فقط." }, { quoted: m });
       return done(jid, "منشن");
     }
     const meta = await getGroupMeta();
     const mentions = (meta?.participants || []).map((p) => jidStr(p.id || p)).filter(Boolean);
-    const listText = mentions.map((id, i) => `• ${i + 1}. @${jidUser(id)}`).join("\n");
-    await sendLuxMessage(sock, jid, { text: `📣 منشن جماعي:\n\n${listText}`, mentions }, { quoted: m });
+    const listText = mentions.map((id, i) => `${i + 1}- @${jidUser(id)}`).join("\n");
+    await sendLuxMessage(sock, jid, { text: `منشن\n${listText}`, mentions }, { quoted: m });
     return done(jid, "منشن");
   }
 
   if ([".برا", "برا", ".طرد", "طرد"].includes(cmd)) {
     if (!isGroup || !quotedTarget) {
-      await sendLuxMessage(sock, jid, { text: "👢 ريبلاي على الشخص." }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "ريبلاي على الشخص." }, { quoted: m });
       return done(jid, ".برا");
     }
     if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "kick", await getGroupMeta())) {
       return true;
     }
     await sock.groupParticipantsUpdate(jid, [quotedTarget], "remove");
-    await sendLuxMessage(sock, jid, { text: "👢 تم الطرد." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "تم الطرد." }, { quoted: m });
     return done(jid, ".برا");
   }
 
   if ([".كتم", "كتم"].includes(cmd)) {
     if (!isGroup || !quotedTarget) {
-      await sendLuxMessage(sock, jid, { text: "🔇 ريبلاي على الشخص." }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "ريبلاي على الشخص." }, { quoted: m });
       return done(jid, ".كتم");
     }
     if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "mute", await getGroupMeta())) {
@@ -2919,7 +3165,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     mutedSet.add(`${jid}:${quotedTarget}`);
     data.muted = Array.from(mutedSet);
     saveData(data);
-    await sendLuxMessage(sock, jid, { text: `🔇 تم كتم @${jidUser(quotedTarget)}`, mentions: [quotedTarget] }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: `تم كتم @${jidUser(quotedTarget)}`, mentions: [quotedTarget] }, { quoted: m });
     return done(jid, ".كتم");
   }
 
@@ -2930,7 +3176,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     mutedSet.delete(`${jid}:${quotedTarget}`);
     data.muted = Array.from(mutedSet);
     saveData(data);
-    await sendLuxMessage(sock, jid, { text: `🔊 تم فك الكتم عن @${jidUser(quotedTarget)}`, mentions: [quotedTarget] }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: `تم فك الكتم عن @${jidUser(quotedTarget)}`, mentions: [quotedTarget] }, { quoted: m });
     return done(jid, ".الغاء_كتم");
   }
 
@@ -2939,7 +3185,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       return done(jid, ".رول");
     }
     await sock.groupParticipantsUpdate(jid, [quotedTarget], "promote");
-    await sendLuxMessage(sock, jid, { text: "👑 تمت الترقية." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "تمت الترقية." }, { quoted: m });
     return done(jid, ".رول");
   }
 
@@ -2951,7 +3197,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       return true;
     }
     await sock.groupParticipantsUpdate(jid, [quotedTarget], "demote");
-    await sendLuxMessage(sock, jid, { text: "📉 تم الخفض." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "تم الخفض." }, { quoted: m });
     return done(jid, ".خفض");
   }
 
@@ -2960,7 +3206,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       return done(jid, ".قفل_الجروب");
     }
     await sock.groupSettingUpdate(jid, "announcement");
-    await sendLuxMessage(sock, jid, { text: "🔐 تم القفل." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "تم القفل." }, { quoted: m });
     return done(jid, ".قفل_الجروب");
   }
 
@@ -2969,27 +3215,27 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       return done(jid, ".فتح_الجروب");
     }
     await sock.groupSettingUpdate(jid, "not_announcement");
-    await sendLuxMessage(sock, jid, { text: "🔓 تم الفتح." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "تم الفتح." }, { quoted: m });
     return done(jid, ".فتح_الجروب");
   }
 
   if ([".ترحيب", "ترحيب"].includes(cmd)) {
     data.welcome[jid] = { ...(data.welcome[jid] || {}), welcome: true };
     saveData(data);
-    await sendLuxMessage(sock, jid, { text: "👋 تم تفعيل الترحيب." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "تم تفعيل الترحيب." }, { quoted: m });
     return done(jid, ".ترحيب");
   }
 
   if ([".وداع", "وداع"].includes(cmd)) {
     data.welcome[jid] = { ...(data.welcome[jid] || {}), goodbye: true };
     saveData(data);
-    await sendLuxMessage(sock, jid, { text: "🚪 تم تفعيل الوداع." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "تم تفعيل الوداع." }, { quoted: m });
     return done(jid, ".وداع");
   }
 
   if ([".زرف", "زرف"].includes(cmd)) {
     if (!isGroup) {
-      await sendLuxMessage(sock, jid, { text: "🧹 للجروبات فقط." }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "للجروبات فقط." }, { quoted: m });
       return done(jid, ".زرف");
     }
     const meta = await getGroupMeta();
@@ -3008,20 +3254,20 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
         toRemove.slice(i, i + 6).map((id) => sock.groupParticipantsUpdate(jid, [id], "remove"))
       );
     }
-    await sendLuxMessage(sock, jid, { text: "🧹 تم التنظيف (أنت والبوت والمطورون محميون)." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "تم التنظيف." }, { quoted: m });
     return done(jid, ".زرف");
   }
 
   const inqKey = `${jid}:${sender}`;
   if (inquiryWaiting.get(inqKey)) {
     inquiryWaiting.delete(inqKey);
-    await sendLuxMessage(sock, jid, { text: "💬 معرفش." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "معرفش." }, { quoted: m });
     return done(jid, "inq_reply");
   }
 
   if ([".استفسار", "استفسار"].includes(cmd)) {
     inquiryWaiting.set(inqKey, true);
-    await sendLuxMessage(sock, jid, { text: "💬 عايز إيه؟" }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "عايز إيه؟" }, { quoted: m });
     return done(jid, ".استفسار");
   }
 
@@ -3032,13 +3278,13 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
 
   if ([".رشقق", "رشقق"].includes(cmd)) {
     await Promise.allSettled(
-      Array(10).fill("🔋").map((e) => sock.sendMessage(jid, { react: { text: e, key: m.key } }))
+      Array(10).fill("⚡").map((e) => sock.sendMessage(jid, { react: { text: e, key: m.key } }))
     );
     return done(jid, ".رشقق");
   }
 
   if ([".رشق", "رشق"].includes(cmd)) {
-    const emojis = ["🔋", "👑", "✨", "⏳", "👁️"];
+    const emojis = ["👑", "⚡", "⏳️", "⌛️"];
     await Promise.allSettled(
       emojis.map((e) => sock.sendMessage(jid, { react: { text: e, key: m.key } }))
     );
@@ -3046,132 +3292,132 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   }
 
   if (cmd === "ping") {
-    await sendLuxMessage(sock, jid, { text: "🏓 شغال." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "شغال." }, { quoted: m });
     return done(jid, "ping");
   }
 
   if (cmd === "معلومات") {
-    await sendLuxMessage(sock, jid, { text: "ℹ️ البوت شغال على " + cleanPhone }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "البوت شغال على " + cleanPhone }, { quoted: m });
     return done(jid, "معلومات");
   }
 
   if ([".نور_عيوني", "نور_عيوني", "نور عيني", ".نور عيني"].includes(cmd)) {
-    await sendLuxMessage(sock, jid, { text: "✨ يا رينو." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "يا رينو." }, { quoted: m });
     return done(jid, cmd);
   }
 
   if ([".زين_بيحب_رينو", "زين_بيحب_رينو"].includes(cmd)) {
-    await sendLuxMessage(sock, jid, { text: "👑 تمام." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "تمام." }, { quoted: m });
     return done(jid, cmd);
   }
 
   if (cmd === ".بحبك_اوي_يرنودتي") {
-    await sendLuxMessage(sock, jid, { text: "💖 تمام." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "تمام." }, { quoted: m });
     return done(jid, cmd);
   }
 
   if ([".بحبك", "بحبك"].includes(cmd)) {
-    await sendLuxMessage(sock, jid, { text: "❤️ وأنا كمان." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "وأنا كمان." }, { quoted: m });
     return done(jid, cmd);
   }
 
   if ([".مش_بحبك", "مش بحبك"].includes(cmd)) {
-    await sendLuxMessage(sock, jid, { text: "🙃 تمام." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "تمام." }, { quoted: m });
     return done(jid, cmd);
   }
 
   if ([".زهقان", "زهقان"].includes(cmd)) {
-    await sendLuxMessage(sock, jid, { text: "🥱 قول." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "قول." }, { quoted: m });
     return done(jid, cmd);
   }
 
   if ([".مجال", "مجال"].includes(cmd)) {
-    await sendLuxMessage(sock, jid, { text: "🔥 مجال." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "مجال." }, { quoted: m });
     return done(jid, cmd);
   }
 
   if ([".زينو", "زينو"].includes(cmd)) {
-    await sendLuxMessage(sock, jid, { text: "👑 خط أحمر." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "خط أحمر." }, { quoted: m });
     return done(jid, cmd);
   }
 
   if ([".عمك", "عمك"].includes(cmd)) {
-    await sendLuxMessage(sock, jid, { text: "🛡️ خط أحمر." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "خط أحمر." }, { quoted: m });
     return done(jid, cmd);
   }
 
   if ([".نكته", "نكته"].includes(cmd)) {
-    await sendLuxMessage(sock, jid, { text: `😂 ${pick(JOKES)}` }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: pick(JOKES) }, { quoted: m });
     return done(jid, cmd);
   }
 
   if ([".انصحني", "انصحني"].includes(cmd)) {
-    await sendLuxMessage(sock, jid, { text: `💡 ${pick(ADVICE)}` }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: pick(ADVICE) }, { quoted: m });
     return done(jid, cmd);
   }
 
   if ([".ديني", "ديني"].includes(cmd)) {
-    await sendLuxMessage(sock, jid, { text: `🕌 ${pick(RELIGIOUS)}` }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: pick(RELIGIOUS) }, { quoted: m });
     return done(jid, cmd);
   }
 
   if ([".رعب", "رعب"].includes(cmd)) {
-    await sendLuxMessage(sock, jid, { text: `👻 ${pick(HORROR)}` }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: pick(HORROR) }, { quoted: m });
     return done(jid, cmd);
   }
 
   if ([".لو_خيروك", "لو_خيروك"].includes(cmd)) {
-    await sendLuxMessage(sock, jid, { text: `🤔 ${pick(WOULD_YOU_RATHER)}` }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: pick(WOULD_YOU_RATHER) }, { quoted: m });
     return done(jid, cmd);
   }
 
   if ([".لعبه_اسئله", "لعبه_اسئله"].includes(cmd)) {
-    await sendLuxMessage(sock, jid, { text: `❓ ${pick(TRUTH_QUESTIONS)}` }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: pick(TRUTH_QUESTIONS) }, { quoted: m });
     return done(jid, cmd);
   }
 
   if ([".فضيحه", "فضيحه"].includes(cmd)) {
-    await sendLuxMessage(sock, jid, { text: `🫣 @${jidUser(target)}: ${pick(SCANDALS)}`, mentions: [target] }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: `@${jidUser(target)}: ${pick(SCANDALS)}`, mentions: [target] }, { quoted: m });
     return done(jid, cmd);
   }
 
   if ([".تحقيق", "تحقيق"].includes(cmd)) {
-    await sendLuxMessage(sock, jid, { text: `🕵️‍♂️ تحقيق مع @${jidUser(target)}`, mentions: [target] }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: `تحقيق مع @${jidUser(target)}`, mentions: [target] }, { quoted: m });
     return done(jid, cmd);
   }
 
   if ([".تنبؤ", "تنبؤ"].includes(cmd)) {
-    await sendLuxMessage(sock, jid, { text: "🔮 قريب." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "قريب." }, { quoted: m });
     return done(jid, cmd);
   }
 
   if ([".خمن_عمري", "خمن_عمري"].includes(cmd)) {
-    await sendLuxMessage(sock, jid, { text: `🎂 ${18 + Math.floor(Math.random() * 12)} سنة.` }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: `${18 + Math.floor(Math.random() * 12)} سنة.` }, { quoted: m });
     return done(jid, cmd);
   }
 
   if ([".حظك", "حظك"].includes(cmd)) {
-    await sendLuxMessage(sock, jid, { text: `🍀 ${Math.floor(Math.random() * 101)}%` }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: `${Math.floor(Math.random() * 101)}%` }, { quoted: m });
     return done(jid, cmd);
   }
 
   if ([".حب", "حب"].includes(cmd)) {
-    await sendLuxMessage(sock, jid, { text: `❤️ ${Math.floor(Math.random() * 101)}%` }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: `${Math.floor(Math.random() * 101)}%` }, { quoted: m });
     return done(jid, cmd);
   }
 
   if ([".تعاف", "تعاف"].includes(cmd)) {
-    await sendLuxMessage(sock, jid, { text: "💪 7/20." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "7/20." }, { quoted: m });
     return done(jid, cmd);
   }
 
   if ([".لوح", "لوح"].includes(cmd)) {
-    await sendLuxMessage(sock, jid, { text: "🪵 معتمد." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "معتمد." }, { quoted: m });
     return done(jid, cmd);
   }
 
   if ([".جلسات", "جلسات"].includes(cmd)) {
-    await sendLuxMessage(sock, jid, { text: "📱 الجلسات: " + (Array.from(activeSessions).join(", ") || cleanPhone || "-") }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "الجلسات: " + (Array.from(activeSessions).join(", ") || cleanPhone || "-") }, { quoted: m });
     return done(jid, cmd);
   }
 
@@ -3179,25 +3425,25 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     if (fs.existsSync(AUDIO_LAUGH)) {
       await sock.sendMessage(jid, { audio: fs.readFileSync(AUDIO_LAUGH), mimetype: "audio/ogg; codecs=opus", ptt: true }, { quoted: m });
     } else {
-      await sendLuxMessage(sock, jid, { text: "🎙️ ههههههه" }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "ههههههه" }, { quoted: m });
     }
     return done(jid, cmd);
   }
 
   if ([".طلقي", "طلقي"].includes(cmd)) {
     marriageMap.delete(sender);
-    await sendLuxMessage(sock, jid, { text: "💔 تم." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "تم." }, { quoted: m });
     return done(jid, cmd);
   }
 
   if ([".مراتي", "مراتي"].includes(cmd)) {
     const p = jidStr(marriageMap.get(sender));
-    await sendLuxMessage(sock, jid, { text: p ? `💍 @${jidUser(p)}` : "لا يوجد", mentions: p ? [p] : [] }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: p ? `@${jidUser(p)}` : "لا يوجد", mentions: p ? [p] : [] }, { quoted: m });
     return done(jid, cmd);
   }
 
   if ([".اظهار_رقم", "اظهار_رقم"].includes(cmd)) {
-    await sendLuxMessage(sock, jid, { text: `📞 الرقم: ${jidUser(target)}` }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: `الرقم: ${jidUser(target)}` }, { quoted: m });
     return done(jid, cmd);
   }
 
@@ -3206,12 +3452,12 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       try {
         const url = await sock.profilePictureUrl(c, "image");
         if (url) {
-          await sock.sendMessage(jid, { image: { url }, caption: decorateLuxuryText(`🪪 @${jidUser(target)}`), mentions: [target] }, { quoted: m });
+          await sock.sendMessage(jid, { image: { url }, caption: decorateLuxuryText(`@${jidUser(target)}`), mentions: [target] }, { quoted: m });
           return done(jid, cmd);
         }
       } catch {}
     }
-    await sendLuxMessage(sock, jid, { text: "⚠️ غير متاحة." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "غير متاحة." }, { quoted: m });
     return done(jid, cmd);
   }
 
@@ -3220,9 +3466,9 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     const chosen = (quoted.stanzaId ? imgs.find((x) => x.id === quoted.stanzaId) : null) || imgs.find((x) => readCachedMediaBuffer(x));
     const imgBuf = readCachedMediaBuffer(chosen);
     if (imgBuf) {
-      await sock.sendMessage(jid, { image: imgBuf, caption: decorateLuxuryText("👁️") }, { quoted: m });
+      await sock.sendMessage(jid, { image: imgBuf, caption: decorateLuxuryText("عرض") }, { quoted: m });
     } else {
-      await sendLuxMessage(sock, jid, { text: "👁️ مفيش صورة." }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "مفيش صورة." }, { quoted: m });
     }
     return done(jid, cmd);
   }
@@ -3237,11 +3483,11 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     const tasks = [];
     const imgBuf = readCachedMediaBuffer(chosenImg);
     if (imgBuf) {
-      tasks.push(sock.sendMessage(jid, { image: imgBuf, caption: decorateLuxuryText("🚀 عرض قوي — صورة") }, { quoted: m }));
+      tasks.push(sock.sendMessage(jid, { image: imgBuf, caption: decorateLuxuryText("عرض قوي — صورة") }, { quoted: m }));
     }
     const vidBuf = readCachedMediaBuffer(chosenVid);
     if (vidBuf) {
-      tasks.push(sock.sendMessage(jid, { video: vidBuf, mimetype: chosenVid?.mimetype || "video/mp4", caption: decorateLuxuryText("🚀 عرض قوي — فيديو") }, { quoted: m }));
+      tasks.push(sock.sendMessage(jid, { video: vidBuf, mimetype: chosenVid?.mimetype || "video/mp4", caption: decorateLuxuryText("عرض قوي — فيديو") }, { quoted: m }));
     }
     if (msgs.length) {
       tasks.push(
@@ -3249,7 +3495,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
           sock,
           jid,
           {
-            text: "🚀 عرض قوي — آخر رسائل:\n" + msgs.map((x, i) => `• ${i + 1}. @${jidUser(x.sender)}: ${x.text}`).join("\n"),
+            text: "آخر رسائل\n" + msgs.map((x, i) => `${i + 1}- @${jidUser(x.sender)}: ${x.text}`).join("\n"),
             mentions: [...new Set(msgs.map((x) => jidStr(x.sender)).filter(Boolean))]
           },
           { quoted: m }
@@ -3257,7 +3503,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       );
     }
     if (!tasks.length) {
-      await sendLuxMessage(sock, jid, { text: "🚀 مفيش محتوى محفوظ للعرض القوي." }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: "مفيش محتوى محفوظ." }, { quoted: m });
     } else {
       await Promise.allSettled(tasks);
     }
@@ -3272,7 +3518,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       sock,
       jid,
       {
-        text: pool.map((x, i) => `• ${i + 1}. @${jidUser(x.sender)}: ${x.text}`).join("\n") || "💬 مفيش رسايل.",
+        text: pool.map((x, i) => `${i + 1}- @${jidUser(x.sender)}: ${x.text}`).join("\n") || "مفيش رسايل.",
         mentions: [...new Set(pool.map((x) => jidStr(x.sender)).filter(Boolean))]
       },
       { quoted: m }
@@ -3281,15 +3527,14 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   }
 
   if ([".نسبه_غباء", ".نسبه_ذكاء", ".نسبه_هبد"].includes(cmd)) {
-    const em = cmd.includes("غباء") ? "🤪" : cmd.includes("ذكاء") ? "🧠" : "🗣️";
-    await sendLuxMessage(sock, jid, { text: `${em} ${cmd.slice(1)}: ${Math.floor(Math.random() * 101)}%` }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: `${cmd.slice(1)}: ${Math.floor(Math.random() * 101)}%` }, { quoted: m });
     return done(jid, cmd);
   }
 
   if (cmd === "xo") {
     const b = Array(9).fill(null);
     xoGames.set(jid, { board: b, turn: "X" });
-    await sendLuxMessage(sock, jid, { text: "❌ XO! دور X\n\n" + renderBoard(b) }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "XO! دور X\n\n" + renderBoard(b) }, { quoted: m });
     return done(jid, cmd);
   }
 
@@ -3303,148 +3548,148 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     const r = checkWinner(g.board);
     if (r) {
       xoGames.delete(jid);
-      await sendLuxMessage(sock, jid, { text: `🏆 ${r === "DRAW" ? "تعادل!" : `الفائز: ${r}`}\n\n${renderBoard(g.board)}` }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: `${r === "DRAW" ? "تعادل!" : `الفائز: ${r}`}\n\n${renderBoard(g.board)}` }, { quoted: m });
       return done(jid, cmd);
     }
     g.turn = g.turn === "X" ? "O" : "X";
-    await sendLuxMessage(sock, jid, { text: `⏳ دور ${g.turn}\n\n${renderBoard(g.board)}` }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: `دور ${g.turn}\n\n${renderBoard(g.board)}` }, { quoted: m });
     return done(jid, cmd);
   }
 
   if (cmd.startsWith(".ترجمه")) {
     const res = await askGroq(`ترجم: ${raw.replace(/^\.ترجمه\s*/i, "").trim()}`);
-    await sendLuxMessage(sock, jid, { text: `🌐 ${res}` }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: res }, { quoted: m });
     return done(jid, cmd);
   }
 
   if (cmd.startsWith(".عكس")) {
-    await sendLuxMessage(sock, jid, { text: "🔁 " + (raw.slice(5).split("").reverse().join("") || "-") }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: raw.slice(5).split("").reverse().join("") || "-" }, { quoted: m });
     return done(jid, cmd);
   }
 
   if (cmd.startsWith(".اختار")) {
     const p = raw.slice(6).split(/،|,| أو /).map((x) => x.trim()).filter(Boolean);
-    await sendLuxMessage(sock, jid, { text: "🎯 " + (pick(p) || "-") }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: pick(p) || "-" }, { quoted: m });
     return done(jid, cmd);
   }
 
   if (cmd === ".نرد") {
-    await sendLuxMessage(sock, jid, { text: "🎲 " + (1 + Math.floor(Math.random() * 6)) }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: String(1 + Math.floor(Math.random() * 6)) }, { quoted: m });
     return done(jid, cmd);
   }
 
   if (cmd === ".عمله") {
-    await sendLuxMessage(sock, jid, { text: Math.random() < 0.5 ? "🪙 ملك" : "🪙 كتابة" }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: Math.random() < 0.5 ? "ملك" : "كتابة" }, { quoted: m });
     return done(jid, cmd);
   }
 
   if (cmd === ".وقت") {
-    await sendLuxMessage(sock, jid, { text: "🕒 " + new Date().toLocaleTimeString("ar-EG") }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: new Date().toLocaleTimeString("ar-EG") }, { quoted: m });
     return done(jid, cmd);
   }
 
   if (cmd === ".تاريخ") {
-    await sendLuxMessage(sock, jid, { text: "📅 " + new Date().toLocaleDateString("ar-EG") }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: new Date().toLocaleDateString("ar-EG") }, { quoted: m });
     return done(jid, cmd);
   }
 
   if (cmd === ".حاله_السيرفر") {
-    await sendLuxMessage(sock, jid, { text: "🖥️ السيرفر مستقر 100%" }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "السيرفر مستقر 100%" }, { quoted: m });
     return done(jid, cmd);
   }
 
   if (cmd === ".المطور") {
-    await sendLuxMessage(sock, jid, { text: "👑 زينو" }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "زينو" }, { quoted: m });
     return done(jid, cmd);
   }
 
   if (cmd === ".فزوره") {
-    await sendLuxMessage(sock, jid, { text: "🧩 الصوت." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "الصوت." }, { quoted: m });
     return done(jid, cmd);
   }
 
   if (cmd === ".لغز") {
-    await sendLuxMessage(sock, jid, { text: "🗝️ العمر." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "العمر." }, { quoted: m });
     return done(jid, cmd);
   }
 
   if (cmd === ".دعاء") {
-    await sendLuxMessage(sock, jid, { text: "🤲 اللهم بارك لنا في أوقاتنا." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "اللهم بارك لنا في أوقاتنا." }, { quoted: m });
     return done(jid, cmd);
   }
 
   if (cmd === ".اذكار") {
-    await sendLuxMessage(sock, jid, { text: "📿 أستغفر الله العظيم." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "أستغفر الله العظيم." }, { quoted: m });
     return done(jid, cmd);
   }
 
   if (cmd === ".حقيقه") {
-    await sendLuxMessage(sock, jid, { text: "✅ الاستمرارية أهم من السرعة." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "الاستمرارية أهم من السرعة." }, { quoted: m });
     return done(jid, cmd);
   }
 
   if (cmd === ".صراحه") {
-    await sendLuxMessage(sock, jid, { text: "🪞 إيه أكتر عادة بتعملها وأنت سهران؟" }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "إيه أكتر عادة بتعملها وأنت سهران؟" }, { quoted: m });
     return done(jid, cmd);
   }
 
   if (cmd === ".تحدي") {
-    await sendLuxMessage(sock, jid, { text: "⚔️ اكتب 3 كلمات تبدأ بحرف الميم." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "اكتب 3 كلمات تبدأ بحرف الميم." }, { quoted: m });
     return done(jid, cmd);
   }
 
   if (cmd === ".مقارنه") {
-    await sendLuxMessage(sock, jid, { text: "⚖️ القهوة الصبح vs السهر بالليل." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "القهوة الصبح vs السهر بالليل." }, { quoted: m });
     return done(jid, cmd);
   }
 
   if (cmd === ".مزاج") {
-    await sendLuxMessage(sock, jid, { text: "😌 رايق." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "رايق." }, { quoted: m });
     return done(jid, cmd);
   }
 
   if (cmd === ".طاقه") {
-    await sendLuxMessage(sock, jid, { text: `🔋 طاقتك: ${40 + Math.floor(Math.random() * 61)}%` }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: `${40 + Math.floor(Math.random() * 61)}%` }, { quoted: m });
     return done(jid, cmd);
   }
 
   if (cmd === ".بطاريه") {
-    await sendLuxMessage(sock, jid, { text: "🔌 بطارية البوت: 100%" }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "100%" }, { quoted: m });
     return done(jid, cmd);
   }
 
   if (cmd === ".شحن") {
-    await sendLuxMessage(sock, jid, { text: "⚡ تم الشحن." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "تم الشحن." }, { quoted: m });
     return done(jid, cmd);
   }
 
   if (cmd === ".تذكيرات") {
-    await sendLuxMessage(sock, jid, { text: "🔔 التذكيرات شغالة مع .زكرني" }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "التذكيرات شغالة مع .زكرني" }, { quoted: m });
     return done(jid, cmd);
   }
 
   if (cmd === ".ملخص") {
-    await sendLuxMessage(sock, jid, { text: "📝 نشاط عادي." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "نشاط عادي." }, { quoted: m });
     return done(jid, cmd);
   }
 
   if (cmd === ".قوانين") {
-    await sendLuxMessage(sock, jid, { text: "⚖️ احترام المتواجدين ومنع السبام." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "احترام المتواجدين ومنع السبام." }, { quoted: m });
     return done(jid, cmd);
   }
 
   if (cmd === ".معلومات_الجروب") {
-    await sendLuxMessage(sock, jid, { text: isGroup ? "👥 جروب واتساب" : "👥 للمجموعات فقط." }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: isGroup ? "جروب واتساب" : "للمجموعات فقط." }, { quoted: m });
     return done(jid, cmd);
   }
 
   if (cmd === ".نسخه") {
-    await sendLuxMessage(sock, jid, { text: "🏷️ نسخة موحدة 𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻" }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "نسخة موحدة 𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻" }, { quoted: m });
     return done(jid, cmd);
   }
 
   if (cmd === ".سؤال_عشوائي") {
-    await sendLuxMessage(sock, jid, { text: "🎲 لو معاك تذكرة سفر دلوقتي هتروح فين؟" }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: "لو معاك تذكرة سفر دلوقتي هتروح فين؟" }, { quoted: m });
     return done(jid, cmd);
   }
 
@@ -3454,13 +3699,13 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     if (list.length) {
       const ch = pick(list);
       marriageMap.set(sender, ch);
-      await sendLuxMessage(sock, jid, { text: `💘 @${jidUser(ch)}`, mentions: [ch] }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: `@${jidUser(ch)}`, mentions: [ch] }, { quoted: m });
     }
     return done(jid, cmd);
   }
 
   if ((raw.startsWith(".") || raw.startsWith("!")) && !isValidKnownCommand(raw)) {
-    const { bestScore } = findSimilarCommands(raw, 4);
+    const { bestScore } = findSimilarCommands(raw, 3);
     if (bestScore <= 7) {
       await sendWrongCommandPrompt(sock, jid, m, sender, raw);
       return done(jid, "did_you_mean");
