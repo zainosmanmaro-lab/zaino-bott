@@ -12,6 +12,14 @@ const execFileAsync = promisify(execFile);
 const require = createRequire(import.meta.url);
 const { attachBotEvents } = require('./botHandler.js');
 
+// حراس منع إسقاط السيرفر بسبب 408 / 428 / أخطاء الشبكة غير الملتقطة
+process.on('unhandledRejection', (err) => {
+  console.error('UNHANDLED_REJECTION:', err?.message || err);
+});
+process.on('uncaughtException', (err) => {
+  console.error('UNCAUGHT_EXCEPTION:', err?.message || err);
+});
+
 // SOCK_CHANNEL_HOOK_START
 const BOT_HEADER = '𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋';
 const BOT_FOOTER = 'https://whatsapp.com/channel/0029VbEWC3v3bbV7m3HWq42R';
@@ -78,7 +86,8 @@ app.get('/assets/banner.jpg', (_req, res) => {
   fs.createReadStream(found.file).pipe(res);
 });
 
-const sessions = new Map(); // cleanPhone -> { sock, status, code, updatedAt }
+const sessions = new Map(); // cleanPhone -> { sock, status, code, updatedAt, retries, lastCode }
+const startingLocks = new Map(); // cleanPhone -> Promise
 const pairCooldown = new Map(); // cleanPhone -> timestamp
 const ipRateMap = new Map(); // ip -> { count, resetAt }
 const restartTimers = new Map(); // cleanPhone -> Timeout
@@ -152,7 +161,6 @@ function checkPairIpRateLimit(ip) {
   return true;
 }
 
-// تنظيف دوري لذاكرة الشات والـ Rate Limit لمنع تضخم الـ RAM
 setInterval(() => {
   const now = Date.now();
   const maxIdle = 6 * 60 * 60 * 1000;
@@ -225,7 +233,6 @@ async function sendBotReply(sock, cleanPhone, jid, text, quoted) {
   return sock.sendMessage(jid, { text }, quoted ? { quoted } : undefined).catch(() => {});
 }
 
-// تحويل النص لصوت (TTS) لإرساله كفويس PTT في واتساب
 function sanitizeTtsText(text) {
   return String(text || '')
     .replace(/https?:\/\/\S+/gi, ' ')
@@ -403,265 +410,330 @@ async function askGroqChat(history) {
   }
 }
 
-function scheduleSessionRestart(cleanPhone, delayMs = 3500) {
-  if (restartTimers.has(cleanPhone)) clearTimeout(restartTimers.get(cleanPhone));
+function closeSocketSafely(sock) {
+  if (!sock) return;
+  try { sock.ev?.removeAllListeners?.('connection.update'); } catch {}
+  try { sock.ev?.removeAllListeners?.('messages.upsert'); } catch {}
+  try { sock.ev?.removeAllListeners?.('creds.update'); } catch {}
+  try { sock.ws?.close?.(); } catch {}
+  try { sock.end?.(undefined); } catch {}
+}
+
+function scheduleSessionRestart(cleanPhone, delayMs = 4500, reasonCode = '') {
+  if (restartTimers.has(cleanPhone)) return;
+  console.log(`SAFE_RESTART_QUEUED: ${cleanPhone} code=${reasonCode || 'none'} in ${delayMs}ms`);
   const timer = setTimeout(() => {
     restartTimers.delete(cleanPhone);
-    startUserSession(cleanPhone).catch(() => {});
+    startUserSession(cleanPhone, { forceRestart: true }).catch((err) => {
+      console.error('SAFE_RESTART_ERR:', cleanPhone, err?.message || err);
+    });
   }, delayMs);
+  timer.unref?.();
   restartTimers.set(cleanPhone, timer);
 }
 
 async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
   const cleanPhone = normalizePhoneInput(phone);
-  if (restartTimers.has(cleanPhone)) {
-    clearTimeout(restartTimers.get(cleanPhone));
-    restartTimers.delete(cleanPhone);
+  if (!cleanPhone) return null;
+
+  if (startingLocks.has(cleanPhone)) {
+    return startingLocks.get(cleanPhone);
   }
 
-  const existing = sessions.get(cleanPhone);
-
-  if (existing && !forceRestart) {
-    if (existing.status === 'open') {
-      onCode?.(null, 'الرقم متصل بالفعل', 'open');
-      return existing.sock;
+  const run = async () => {
+    if (restartTimers.has(cleanPhone)) {
+      clearTimeout(restartTimers.get(cleanPhone));
+      restartTimers.delete(cleanPhone);
     }
-    if (existing.code) {
-      onCode?.(existing.code, null, 'pairing');
-      return existing.sock;
-    }
-  }
 
-  if (!existing && sessions.size >= MAX_ACTIVE_SESSIONS) {
-    onCode?.(null, 'تم الوصول للحد الأقصى للجلسات النشطة حاليًا', 'full');
-    return null;
-  }
+    const existing = sessions.get(cleanPhone);
 
-  if (existing?.sock) {
-    try { existing.sock.end(undefined); } catch {}
-    sessions.delete(cleanPhone);
-  }
-
-  const authDir = path.join(sessionsDir, cleanPhone);
-  fs.mkdirSync(authDir, { recursive: true });
-  const { state, saveCreds } = await useMultiFileAuthState(authDir);
-  const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
-
-  const sock = makeWASocket({
-    version,
-    auth: state,
-    logger: pino({ level: 'silent' }),
-    printQRInTerminal: false,
-    browser: ['Ubuntu', 'Chrome', '22.04.4'],
-  });
-
-  attachChannelHook(sock);
-
-  const entry = { sock, status: 'connecting', code: null, updatedAt: Date.now() };
-  sessions.set(cleanPhone, entry);
-
-  sock.ev.on('creds.update', saveCreds);
-
-  sock.ev.on('messages.delete', async (ev) => {
-    try {
-      for (const k of ev?.keys || []) {
-        if (k?.remoteJid && k?.id) await markMessageDeleted(k.remoteJid, k.id);
+    if (existing && !forceRestart) {
+      if (existing.status === 'open') {
+        onCode?.(null, 'الرقم متصل بالفعل', 'open');
+        return existing.sock;
       }
-    } catch {}
-  });
-
-  sock.ev.on('group-participants.update', async (ev) => {
-    try { await handleGroupParticipantsEvent(sock, ev); } catch {}
-  });
-
-  attachBotEvents(sock, cleanPhone);
-
-  // SERVER_DIRECT_PING
-  sock.ev.on('messages.upsert', async ({ messages, type }) => {
-    if (type !== 'notify') return;
-    const m = messages?.[0];
-    if (!m?.key) return;
-    const jid = m.key.remoteJid || '';
-    const txt = getTextFromMessage(m);
-    if (!txt) return;
-
-    const chatKey = `${cleanPhone}:${jid}`;
-    if (isEchoFromBot(chatKey, m, txt)) return;
-
-    console.log('INCOMING_MSG:', cleanPhone, jid, m.key.fromMe ? 'FROM_ME' : 'INCOMING', JSON.stringify(txt));
-
-    const normTxt = normalizeCmdText(txt);
-    const session = getAiSession(chatKey);
-
-    // أمر .قول -> يحول أي نص لصوت ويرسله فويس (PTT)
-    const sayMatch = normTxt.match(/^\.قول(?:\s+([\s\S]+))?$/i);
-    if (sayMatch) {
-      const phrase = (sayMatch[1] || '').trim();
-      if (!phrase) {
-        await sendBotReply(sock, cleanPhone, jid, 'اكتب الكلام بعد الأمر، مثال: .قول انت عبيط ولا اي', m);
-        return;
+      if (existing.code) {
+        onCode?.(existing.code, null, 'pairing');
+        return existing.sock;
       }
-
-      try {
-        const audioBuf = await fetchTtsAudioBuffer(phrase);
-        if (!audioBuf?.length) throw new Error('EMPTY_TTS');
-        await sock.sendMessage(
-          jid,
-          {
-            audio: audioBuf,
-            mimetype: 'audio/mpeg',
-            ptt: true,
-          },
-          { quoted: m }
-        );
-      } catch (err) {
-        console.error('SAY_TTS_ERR:', cleanPhone, jid, err?.message || err);
-        await sendBotReply(sock, cleanPhone, jid, `معلش الصوت وقع لحظة، بس رسالتك: ${phrase.slice(0, 220)}`, m);
-      }
-      return;
     }
 
-    if (normTxt === '.شات افتح') {
-      session.active = true;
-      await sendBotReply(
-        sock,
-        cleanPhone,
-        jid,
-        'تمام، الشات اتفتح! اتكلم معايا براحتك من غير ما تكتب .ai، ولما تخلص اكتب: .شات اقفل',
-        m
-      );
-      return;
+    if (!existing && sessions.size >= MAX_ACTIVE_SESSIONS) {
+      onCode?.(null, 'تم الوصول للحد الأقصى للجلسات النشطة حاليًا', 'full');
+      return null;
     }
 
-    if (normTxt === '.شات اقفل') {
-      session.active = false;
-      session.history = [];
-      await sendBotReply(sock, cleanPhone, jid, 'تمام، قفلت الشات. اكتب .ai أو .شات افتح وقت ما تحب.', m);
-      return;
-    }
-
-    if (normTxt === '.اوامريي') {
-      await sendBotReply(
-        sock,
-        cleanPhone,
-        jid,
-        'قائمة أوامريي:\n' +
-          '- .قول <أي جملة> (فويس)\n' +
-          '- .ai <سؤال أو بدون>\n' +
-          '- .شات افتح\n' +
-          '- .شات اقفل\n' +
-          '- .اوامر / اوامر\n' +
-          '- .بوت / ping\n' +
-          '- معلومات',
-        m
-      );
-      return;
-    }
-
-    const aiMatch = normTxt.match(/^\.ai(?:\s+([\s\S]+))?$/i);
-    if (aiMatch) {
-      const prompt = (aiMatch[1] || '').trim();
-      session.active = true;
-
-      if (!prompt) {
-        const greeting = 'إزيك يسطا، قول عايز إيه بدل ما نضيع وقت؟ إحنا في شات مفتوح (ولما تفصل اكتب .شات اقفل).';
-        session.history.push({ role: 'assistant', content: greeting });
-        session.history = session.history.slice(-8);
-        await sendBotReply(sock, cleanPhone, jid, greeting, m);
-        return;
-      }
-
-      session.history.push({ role: 'user', content: prompt.slice(0, 1500) });
-      session.history = session.history.slice(-8);
-
-      try {
-        const reply = await askGroqChat(session.history);
-        session.history.push({ role: 'assistant', content: reply.slice(0, 1500) });
-        session.history = session.history.slice(-8);
-        console.log('EXTRA_CMD_OK:', cleanPhone, jid, '.ai');
-        await sendBotReply(sock, cleanPhone, jid, reply, m);
-      } catch (err) {
-        const msg = err?.message || String(err);
-        console.error('GROQ_AI_ERROR:', cleanPhone, jid, msg);
-        const userMsg =
-          msg === 'MISSING_GROQ_API_KEY'
-            ? 'مفتاح GROQ_API_KEY مش متظبط في Railway.'
-            : 'حصلت مشكلة لحظية في الرد، جرب تاني.';
-        await sendBotReply(sock, cleanPhone, jid, userMsg, m);
-      }
-      return;
-    }
-
-    if (session.active && !normTxt.startsWith('.') && !normTxt.startsWith('!')) {
-      session.history.push({ role: 'user', content: normTxt.slice(0, 1500) });
-      session.history = session.history.slice(-8);
-
-      try {
-        const reply = await askGroqChat(session.history);
-        session.history.push({ role: 'assistant', content: reply.slice(0, 1500) });
-        session.history = session.history.slice(-8);
-        await sendBotReply(sock, cleanPhone, jid, reply, m);
-      } catch (err) {
-        const msg = err?.message || String(err);
-        console.error('GROQ_AI_ERROR:', cleanPhone, jid, msg);
-        await sendBotReply(sock, cleanPhone, jid, 'حصلت مشكلة لحظية في الرد، جرب تاني.', m);
-      }
-      return;
-    }
-
-    if (txt === 'اوامر' || txt === '.اوامر') {
-      await sendBotReply(sock, cleanPhone, jid, 'الأوامر التجريبية شغالة:\n- .قول <نص>\n- ping\n- اوامر\n- معلومات', m);
-      return;
-    }
-    if (txt === 'معلومات') {
-      await sendBotReply(sock, cleanPhone, jid, 'البوت شغال على ' + cleanPhone, m);
-      return;
-    }
-    try {
-      if (await handleExtraCommands({ sock, m, jid, txt, cleanPhone })) return;
-    } catch (e) {
-      console.error('EXTRA_CMD_ERR:', e?.message || e);
-    }
-    if (['ping', '!ping', '.بوت'].includes(txt)) {
-      await sendBotReply(sock, cleanPhone, jid, 'DIRECT_OK ✅ ' + txt, m);
-    }
-  });
-
-  if (!sock.authState.creds.registered && onCode) {
-    setTimeout(async () => {
-      try {
-        const rawCode = await sock.requestPairingCode(cleanPhone);
-        const formatted = String(rawCode || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
-        entry.code = formatted;
-        entry.status = 'pairing';
-        entry.updatedAt = Date.now();
-        onCode(formatted, null, 'pairing');
-      } catch (e) {
-        onCode(null, e?.message || 'فشل طلب كود الربط', 'error');
-      }
-    }, 2500);
-  }
-
-  sock.ev.on('connection.update', ({ connection, lastDisconnect }) => {
-    const statusCode = lastDisconnect?.error?.output?.statusCode || '';
-    console.log('CONN_UPDATE:', cleanPhone, connection, statusCode);
-    entry.updatedAt = Date.now();
-
-    if (connection === 'open') {
-      entry.status = 'open';
-      entry.code = null;
-      registerInstallerOwner(cleanPhone);
-    } else if (connection === 'close') {
+    const prevRetries = existing?.retries || 0;
+    if (existing?.sock) {
+      closeSocketSafely(existing.sock);
       sessions.delete(cleanPhone);
-      if (statusCode === DisconnectReason.loggedOut) {
-        fs.rmSync(authDir, { recursive: true, force: true });
-      } else {
-        scheduleSessionRestart(cleanPhone, 3500);
+    }
+
+    const authDir = path.join(sessionsDir, cleanPhone);
+    fs.mkdirSync(authDir, { recursive: true });
+    const { state, saveCreds } = await useMultiFileAuthState(authDir);
+    const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
+
+    const sock = makeWASocket({
+      version,
+      auth: state,
+      logger: pino({ level: 'silent' }),
+      printQRInTerminal: false,
+      browser: ['Ubuntu', 'Chrome', '22.04.4'],
+      connectTimeoutMs: 30000,
+      defaultQueryTimeoutMs: 30000,
+      keepAliveIntervalMs: 25000,
+      retryRequestDelayMs: 500,
+      markOnlineOnConnect: false,
+    });
+
+    attachChannelHook(sock);
+
+    const entry = {
+      sock,
+      status: 'connecting',
+      code: null,
+      lastCode: null,
+      retries: prevRetries,
+      updatedAt: Date.now(),
+    };
+    sessions.set(cleanPhone, entry);
+
+    sock.ev.on('creds.update', () => {
+      Promise.resolve(saveCreds()).catch(() => {});
+    });
+
+    sock.ev.on('messages.delete', async (ev) => {
+      try {
+        for (const k of ev?.keys || []) {
+          if (k?.remoteJid && k?.id) await markMessageDeleted(k.remoteJid, k.id);
+        }
+      } catch {}
+    });
+
+    sock.ev.on('group-participants.update', async (ev) => {
+      try { await handleGroupParticipantsEvent(sock, ev); } catch {}
+    });
+
+    attachBotEvents(sock, cleanPhone);
+
+    // SERVER_DIRECT_PING
+    sock.ev.on('messages.upsert', async ({ messages, type }) => {
+      if (type !== 'notify') return;
+      const m = messages?.[0];
+      if (!m?.key) return;
+      const jid = m.key.remoteJid || '';
+      const txt = getTextFromMessage(m);
+      if (!txt) return;
+
+      const chatKey = `${cleanPhone}:${jid}`;
+      if (isEchoFromBot(chatKey, m, txt)) return;
+
+      console.log('INCOMING_MSG:', cleanPhone, jid, m.key.fromMe ? 'FROM_ME' : 'INCOMING', JSON.stringify(txt));
+
+      const normTxt = normalizeCmdText(txt);
+      const session = getAiSession(chatKey);
+
+      const sayMatch = normTxt.match(/^\.قول(?:\s+([\s\S]+))?$/i);
+      if (sayMatch) {
+        const phrase = (sayMatch[1] || '').trim();
+        if (!phrase) {
+          await sendBotReply(sock, cleanPhone, jid, 'اكتب الكلام بعد الأمر، مثال: .قول انت عبيط ولا اي', m);
+          return;
+        }
+
+        try {
+          const audioBuf = await fetchTtsAudioBuffer(phrase);
+          if (!audioBuf?.length) throw new Error('EMPTY_TTS');
+          await sock.sendMessage(
+            jid,
+            {
+              audio: audioBuf,
+              mimetype: 'audio/mpeg',
+              ptt: true,
+            },
+            { quoted: m }
+          );
+        } catch (err) {
+          console.error('SAY_TTS_ERR:', cleanPhone, jid, err?.message || err);
+          await sendBotReply(sock, cleanPhone, jid, `معلش الصوت وقع لحظة، بس رسالتك: ${phrase.slice(0, 220)}`, m);
+        }
+        return;
       }
+
+      if (normTxt === '.شات افتح') {
+        session.active = true;
+        await sendBotReply(
+          sock,
+          cleanPhone,
+          jid,
+          'تمام، الشات اتفتح! اتكلم معايا براحتك من غير ما تكتب .ai، ولما تخلص اكتب: .شات اقفل',
+          m
+        );
+        return;
+      }
+
+      if (normTxt === '.شات اقفل') {
+        session.active = false;
+        session.history = [];
+        await sendBotReply(sock, cleanPhone, jid, 'تمام، قفلت الشات. اكتب .ai أو .شات افتح وقت ما تحب.', m);
+        return;
+      }
+
+      if (normTxt === '.اوامريي') {
+        await sendBotReply(
+          sock,
+          cleanPhone,
+          jid,
+          'قائمة أوامريي:\n' +
+            '- .قول <أي جملة> (فويس)\n' +
+            '- .ai <سؤال أو بدون>\n' +
+            '- .شات افتح\n' +
+            '- .شات اقفل\n' +
+            '- .اوامر / اوامر\n' +
+            '- .بوت / ping\n' +
+            '- معلومات',
+          m
+        );
+        return;
+      }
+
+      const aiMatch = normTxt.match(/^\.ai(?:\s+([\s\S]+))?$/i);
+      if (aiMatch) {
+        const prompt = (aiMatch[1] || '').trim();
+        session.active = true;
+
+        if (!prompt) {
+          const greeting = 'إزيك يسطا، قول عايز إيه بدل ما نضيع وقت؟ إحنا في شات مفتوح (ولما تفصل اكتب .شات اقفل).';
+          session.history.push({ role: 'assistant', content: greeting });
+          session.history = session.history.slice(-8);
+          await sendBotReply(sock, cleanPhone, jid, greeting, m);
+          return;
+        }
+
+        session.history.push({ role: 'user', content: prompt.slice(0, 1500) });
+        session.history = session.history.slice(-8);
+
+        try {
+          const reply = await askGroqChat(session.history);
+          session.history.push({ role: 'assistant', content: reply.slice(0, 1500) });
+          session.history = session.history.slice(-8);
+          console.log('EXTRA_CMD_OK:', cleanPhone, jid, '.ai');
+          await sendBotReply(sock, cleanPhone, jid, reply, m);
+        } catch (err) {
+          const msg = err?.message || String(err);
+          console.error('GROQ_AI_ERROR:', cleanPhone, jid, msg);
+          const userMsg =
+            msg === 'MISSING_GROQ_API_KEY'
+              ? 'مفتاح GROQ_API_KEY مش متظبط في Railway.'
+              : 'حصلت مشكلة لحظية في الرد، جرب تاني.';
+          await sendBotReply(sock, cleanPhone, jid, userMsg, m);
+        }
+        return;
+      }
+
+      if (session.active && !normTxt.startsWith('.') && !normTxt.startsWith('!')) {
+        session.history.push({ role: 'user', content: normTxt.slice(0, 1500) });
+        session.history = session.history.slice(-8);
+
+        try {
+          const reply = await askGroqChat(session.history);
+          session.history.push({ role: 'assistant', content: reply.slice(0, 1500) });
+          session.history = session.history.slice(-8);
+          await sendBotReply(sock, cleanPhone, jid, reply, m);
+        } catch (err) {
+          const msg = err?.message || String(err);
+          console.error('GROQ_AI_ERROR:', cleanPhone, jid, msg);
+          await sendBotReply(sock, cleanPhone, jid, 'حصلت مشكلة لحظية في الرد، جرب تاني.', m);
+        }
+        return;
+      }
+
+      if (txt === 'اوامر' || txt === '.اوامر') {
+        await sendBotReply(sock, cleanPhone, jid, 'الأوامر التجريبية شغالة:\n- .قول <نص>\n- ping\n- اوامر\n- معلومات', m);
+        return;
+      }
+      if (txt === 'معلومات') {
+        await sendBotReply(sock, cleanPhone, jid, 'البوت شغال على ' + cleanPhone, m);
+        return;
+      }
+      try {
+        if (await handleExtraCommands({ sock, m, jid, txt, cleanPhone })) return;
+      } catch (e) {
+        console.error('EXTRA_CMD_ERR:', e?.message || e);
+      }
+      if (['ping', '!ping', '.بوت'].includes(txt)) {
+        await sendBotReply(sock, cleanPhone, jid, 'DIRECT_OK ✅ ' + txt, m);
+      }
+    });
+
+    if (!sock.authState.creds.registered && onCode) {
+      setTimeout(async () => {
+        try {
+          const rawCode = await sock.requestPairingCode(cleanPhone);
+          const formatted = String(rawCode || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
+          entry.code = formatted;
+          entry.status = 'pairing';
+          entry.updatedAt = Date.now();
+          onCode(formatted, null, 'pairing');
+        } catch (e) {
+          onCode(null, e?.message || 'فشل طلب كود الربط', 'error');
+        }
+      }, 2500);
+    }
+
+    sock.ev.on('connection.update', ({ connection, lastDisconnect }) => {
+      const statusCode = lastDisconnect?.error?.output?.statusCode ?? '';
+      console.log('CONN_UPDATE:', cleanPhone, connection, statusCode);
+      entry.updatedAt = Date.now();
+
+      if (connection === 'open') {
+        entry.status = 'open';
+        entry.code = null;
+        entry.retries = 0;
+        entry.lastCode = null;
+        registerInstallerOwner(cleanPhone);
+      } else if (connection === 'close') {
+        if (sessions.get(cleanPhone)?.sock === sock) {
+          sessions.delete(cleanPhone);
+        }
+        closeSocketSafely(sock);
+
+        if (statusCode === DisconnectReason.loggedOut || statusCode === 401) {
+          console.warn('SESSION_LOGGED_OUT:', cleanPhone);
+          fs.rmSync(authDir, { recursive: true, force: true });
+          return;
+        }
+
+        const nextRetries = Math.min((entry.retries || 0) + 1, 6);
+        const isConflict440 = Number(statusCode) === 440;
+        const baseDelay = isConflict440 ? 12000 : 3500;
+        const delayMs = Math.min(60000, baseDelay * Math.pow(1.6, nextRetries - 1));
+
+        sessions.set(cleanPhone, {
+          sock: null,
+          status: isConflict440 ? 'conflict_440_backoff' : 'reconnecting',
+          code: null,
+          lastCode: statusCode,
+          retries: nextRetries,
+          updatedAt: Date.now(),
+        });
+
+        scheduleSessionRestart(cleanPhone, Math.round(delayMs), statusCode);
+      }
+    });
+
+    return sock;
+  };
+
+  const promise = run().finally(() => {
+    if (startingLocks.get(cleanPhone) === promise) {
+      startingLocks.delete(cleanPhone);
     }
   });
-
-  return sock;
+  startingLocks.set(cleanPhone, promise);
+  return promise;
 }
 
 app.get('/health', (_req, res) => {
@@ -698,6 +770,8 @@ app.get('/api/session-status', (req, res) => {
     phone: cleanPhone,
     status: entry.status,
     code: entry.code,
+    lastCode: entry.lastCode || null,
+    retries: entry.retries || 0,
     updatedAt: entry.updatedAt,
   });
 });
@@ -720,7 +794,7 @@ app.post('/api/session/action', async (req, res) => {
       restartTimers.delete(cleanPhone);
     }
     if (existing?.sock) {
-      try { existing.sock.end(undefined); } catch {}
+      closeSocketSafely(existing.sock);
     }
     sessions.delete(cleanPhone);
     fs.rmSync(authDir, { recursive: true, force: true });
@@ -729,7 +803,6 @@ app.post('/api/session/action', async (req, res) => {
   return res.status(400).json({ error: 'إجراء غير معروف' });
 });
 
-// بحث الأغاني (iTunes Search API)
 app.get('/api/media/search', async (req, res) => {
   const q = String(req.query?.q || '').trim();
   if (!q) return res.status(400).json({ error: 'اكتب اسم الأغنية أو الفنان' });
@@ -750,7 +823,6 @@ app.get('/api/media/search', async (req, res) => {
   }
 });
 
-// تحميل رابط فيديو/أغنية عبر yt-dlp إن كان متوفراً على السيرفر
 app.post('/api/media/download', async (req, res) => {
   const rawUrl = String(req.body?.url || '').trim();
   const format = req.body?.format === 'mp4' ? 'mp4' : 'mp3';
@@ -798,6 +870,7 @@ app.get('/', (_req, res) => {
       --gold:#f5d061;
       --neon-cyan:#22d3ee;
       --neon-violet:#a855f7;
+      --neon-emerald:#10b981;
       --text:#fff7ed;
       --muted:#e9d1d6;
     }
@@ -806,9 +879,9 @@ app.get('/', (_req, res) => {
     body{
       margin:0;min-height:100vh;font-family:'Cairo',system-ui,sans-serif;color:var(--text);
       background:
-        radial-gradient(ellipse at 50% -10%, rgba(255,46,76,0.45), transparent 52%),
-        radial-gradient(circle at 8% 32%, rgba(168,85,247,0.22), transparent 44%),
-        radial-gradient(circle at 92% 48%, rgba(34,211,238,0.16), transparent 44%),
+        radial-gradient(ellipse at 50% -10%, rgba(255,46,76,0.48), transparent 52%),
+        radial-gradient(circle at 8% 32%, rgba(168,85,247,0.25), transparent 44%),
+        radial-gradient(circle at 92% 48%, rgba(34,211,238,0.18), transparent 44%),
         radial-gradient(circle at 85% 84%, rgba(245,208,97,0.22), transparent 52%),
         var(--bg);
       padding:14px 13px 116px;overflow-x:hidden;
@@ -822,42 +895,41 @@ app.get('/', (_req, res) => {
     }
     .wrap{position:relative;z-index:1;width:100%;max-width:565px;margin:0 auto}
 
-    /* LED RGB Strip */
     .led-rail{
-      height:4px;border-radius:999px;margin-bottom:10px;
-      background:linear-gradient(90deg, #ff2e4c, #f5d061, #a855f7, #22d3ee, #ff2e4c);
-      background-size:220% 100%;
-      animation:ledFlow 4.2s linear infinite;
-      box-shadow:0 0 18px rgba(255,46,76,0.7), 0 0 28px rgba(168,85,247,0.45);
+      height:4.5px;border-radius:999px;margin-bottom:10px;
+      background:linear-gradient(90deg, #ff2e4c, #f5d061, #10b981, #22d3ee, #a855f7, #ff2e4c);
+      background-size:240% 100%;
+      animation:ledFlow 3.8s linear infinite;
+      box-shadow:0 0 20px rgba(255,46,76,0.75), 0 0 30px rgba(34,211,238,0.45);
     }
-    @keyframes ledFlow{0%{background-position:0% 50%}100%{background-position:220% 50%}}
+    @keyframes ledFlow{0%{background-position:0% 50%}100%{background-position:240% 50%}}
 
     .ticker{
       overflow:hidden;white-space:nowrap;
-      background:linear-gradient(90deg, rgba(127,29,29,0.82), rgba(88,28,135,0.42), rgba(245,208,97,0.24), rgba(127,29,29,0.82));
-      border:1px solid rgba(245,208,97,0.75);border-radius:999px;
+      background:linear-gradient(90deg, rgba(127,29,29,0.85), rgba(88,28,135,0.46), rgba(245,208,97,0.25), rgba(127,29,29,0.85));
+      border:1px solid rgba(245,208,97,0.78);border-radius:999px;
       padding:8px 14px;margin-bottom:12px;
-      box-shadow:0 0 28px rgba(255,46,76,0.38), inset 0 0 14px rgba(34,211,238,0.16);
+      box-shadow:0 0 28px rgba(255,46,76,0.38), inset 0 0 14px rgba(34,211,238,0.18);
     }
-    .ticker-track{display:inline-block;padding-right:100%;animation:marquee 12s linear infinite;font-size:12.5px;font-weight:900;color:#fef08a;text-shadow:0 0 12px rgba(255,46,76,0.8)}
+    .ticker-track{display:inline-block;padding-right:100%;animation:marquee 11s linear infinite;font-size:12.5px;font-weight:900;color:#fef08a;text-shadow:0 0 12px rgba(255,46,76,0.85)}
     @keyframes marquee{0%{transform:translateX(0)}100%{transform:translateX(100%)}}
 
     .topbar{
       display:flex;align-items:center;justify-content:space-between;gap:10px;
       background:var(--panel);border:1px solid var(--border);border-radius:20px;
       padding:10px 14px;backdrop-filter:blur(18px);margin-bottom:14px;
-      box-shadow:0 14px 40px rgba(0,0,0,0.86), 0 0 22px rgba(168,85,247,0.14);
+      box-shadow:0 14px 40px rgba(0,0,0,0.86), 0 0 22px rgba(168,85,247,0.16);
     }
     .live-pill{
       display:inline-flex;align-items:center;gap:6px;
       background:linear-gradient(135deg, rgba(153,27,27,0.82), rgba(88,28,135,0.68));
-      border:1px solid rgba(34,211,238,0.55);
-      color:#fef08a;font-size:11.5px;font-weight:900;padding:5px 12px;border-radius:999px;
-      box-shadow:0 0 16px rgba(34,211,238,0.25);
+      border:1px solid rgba(16,185,129,0.68);
+      color:#a7f3d0;font-size:11.5px;font-weight:900;padding:5px 12px;border-radius:999px;
+      box-shadow:0 0 16px rgba(16,185,129,0.28);
     }
     .live-dot{
-      width:8px;height:8px;border-radius:50%;background:#22d3ee;
-      box-shadow:0 0 10px #22d3ee;animation:pulseDot 1.4s ease-in-out infinite;
+      width:8px;height:8px;border-radius:50%;background:#10b981;
+      box-shadow:0 0 10px #10b981;animation:pulseDot 1.3s ease-in-out infinite;
     }
     @keyframes pulseDot{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.35);opacity:0.55}}
     .brand-mini{display:flex;align-items:center;gap:10px;text-align:right}
@@ -880,8 +952,8 @@ app.get('/', (_req, res) => {
     }
     .card::before{
       content:'';position:absolute;inset:-1.5px;border-radius:25px;z-index:-1;
-      background:linear-gradient(135deg, rgba(255,46,76,0.75), rgba(245,208,97,0.7), rgba(168,85,247,0.55), rgba(34,211,238,0.48));
-      opacity:0.78;
+      background:linear-gradient(135deg, rgba(255,46,76,0.78), rgba(245,208,97,0.72), rgba(168,85,247,0.58), rgba(34,211,238,0.52));
+      opacity:0.82;
     }
 
     .hero-art{
@@ -911,6 +983,14 @@ app.get('/', (_req, res) => {
       -webkit-background-clip:text;-webkit-text-fill-color:transparent;
     }
     .subtitle{margin:6px 0 14px;text-align:center;font-size:13px;color:var(--muted)}
+
+    .guard-strip{
+      display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-bottom:12px;
+    }
+    .guard-chip{
+      font-size:11px;font-weight:800;padding:4px 10px;border-radius:999px;
+      background:rgba(16,185,129,0.14);border:1px solid rgba(16,185,129,0.52);color:#a7f3d0;
+    }
 
     .cta-main{
       position:relative;overflow:hidden;width:100%;padding:14px 16px;
@@ -1006,17 +1086,17 @@ app.get('/', (_req, res) => {
       font-size:12px;font-weight:800;color:#e0f2fe;cursor:pointer;
     }
     .toggle-pill input{width:auto;margin:0}
-    .session-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+    .session-actions{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
     .sess-btn{
-      padding:9px 10px;border-radius:12px;border:1px solid rgba(245,208,97,0.48);
-      background:rgba(20,7,18,0.92);color:#fef08a;font-family:inherit;font-size:12px;font-weight:800;cursor:pointer;
+      padding:9px 8px;border-radius:12px;border:1px solid rgba(245,208,97,0.48);
+      background:rgba(20,7,18,0.92);color:#fef08a;font-family:inherit;font-size:11.5px;font-weight:800;cursor:pointer;
     }
     .sess-btn.danger{border-color:rgba(255,46,76,0.72);color:#fecaca}
     .terminal-box{
       margin-top:12px;padding:10px 12px;border-radius:14px;
       background:#050207;border:1px solid rgba(168,85,247,0.48);
       font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;
-      color:#67e8f9;direction:ltr;text-align:left;max-height:115px;overflow:auto;
+      color:#67e8f9;direction:ltr;text-align:left;max-height:125px;overflow:auto;
       line-height:1.55;
     }
     .status{margin-top:12px;min-height:20px;text-align:center;font-size:13px;color:#fde047}
@@ -1062,14 +1142,14 @@ app.get('/', (_req, res) => {
       background:linear-gradient(135deg,rgba(255,46,76,0.6),rgba(168,85,247,0.42));
       color:#fde047;border:1px solid rgba(34,211,238,0.6);
     }
-    @media (max-width:480px){.cmd-grid,.btn-row,.quick-opts{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}}
+    @media (max-width:480px){.cmd-grid,.btn-row,.quick-opts,.session-actions{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}}
   </style>
 </head>
 <body>
   <div class="wrap">
     <div class="led-rail"></div>
     <div class="ticker">
-      <div class="ticker-track">👑 زينو ءلل مجاال بيمسي عليكو • ZAINO BOT LED PRO MAX • VIP PAID EDITION • 👑</div>
+      <div class="ticker-track">👑 زينو ءلل مجاال بيمسي عليكو • ZAINO BOT LED PRO MAX • 440 CONFLICT SHIELD • VIP EDITION • 👑</div>
     </div>
 
     <div class="topbar">
@@ -1085,11 +1165,16 @@ app.get('/', (_req, res) => {
 
     <section id="home" class="card">
       <div class="hero-art">
-        <span class="hero-badge">⚡ ZAINO LED EDITION</span>
+        <span class="hero-badge">⚡ ZAINO LED PRO MAX</span>
         <span id="slotBadge" class="slot-badge">0 / ${MAX_ACTIVE_SESSIONS}</span>
       </div>
       <h1 class="crown-title">👑 𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋</h1>
-      <p class="subtitle">زينو ءلل مجاال بيمسي عليكو — واجهة نيون LED بأقصى سرعة وفخامة.</p>
+      <p class="subtitle">زينو ءلل مجاال بيمسي عليكو — حماية كاملة من فصل 440 وانهيار السيرفر.</p>
+      <div class="guard-strip">
+        <span class="guard-chip">🛡️ 440 Lock Active</span>
+        <span class="guard-chip">⚡ Auto Backoff</span>
+        <span class="guard-chip">🧠 Groq + Gemini</span>
+      </div>
       <button class="cta-main" type="button" onclick="goPair()">👑 ابدأ التنصيب الآن</button>
       <div class="btn-row">
         <button class="cta-sec" type="button" onclick="document.getElementById('media').scrollIntoView({behavior:'smooth'})">🎵 تحميل أغاني</button>
@@ -1133,6 +1218,7 @@ app.get('/', (_req, res) => {
         <button id="btn" class="cta-main" style="margin-top:10px" type="submit">توليد كود الربط</button>
       </form>
       <div class="session-actions">
+        <button id="checkSessBtn" class="sess-btn" type="button">📡 فحص حالة الجلسة</button>
         <button id="restartSessBtn" class="sess-btn" type="button">🔄 إعادة تشغيل الجلسة</button>
         <button id="logoutSessBtn" class="sess-btn danger" type="button">🗑️ فصل وحذف الجلسة</button>
       </div>
@@ -1142,7 +1228,7 @@ app.get('/', (_req, res) => {
         <div id="ttlText" class="ttl"></div>
         <button id="copyBtn" type="button" class="copy-btn">نسخ الكود</button>
       </div>
-      <div id="termLog" class="terminal-box">[ZAINO LED] Ready to pair session...</div>
+      <div id="termLog" class="terminal-box">[ZAINO LED] 440 Conflict Shield Armed...</div>
     </section>
 
     <section id="media" class="card">
@@ -1187,6 +1273,8 @@ app.get('/', (_req, res) => {
           <h3>👑 أوامر البوت (.امر)</h3>
           <div class="cmd-list">
             <button class="cmd-chip" type="button" data-cmd=".قول انت عبيط ولا اي">.قول (فويس)</button>
+            <button class="cmd-chip" type="button" data-cmd=".شات افتح">.شات افتح</button>
+            <button class="cmd-chip" type="button" data-cmd=".شات اقفل">.شات اقفل</button>
             <button class="cmd-chip" type="button" data-cmd=".اوامر">.اوامر</button>
             <button class="cmd-chip" type="button" data-cmd=".امر">.امر</button>
             <button class="cmd-chip" type="button" data-cmd=".وقف">.وقف</button>
@@ -1312,7 +1400,7 @@ Link with phone number instead
       const el = document.getElementById('termLog');
       if (!el) return;
       const stamp = new Date().toLocaleTimeString('en-GB', { hour12: false });
-      const rows = el.textContent.split('\\n').slice(-8);
+      const rows = el.textContent.split('\\n').slice(-9);
       rows.push('[' + stamp + '] ' + line);
       el.textContent = rows.join('\\n');
       el.scrollTop = el.scrollHeight;
@@ -1447,7 +1535,7 @@ Link with phone number instead
       let checks = 0;
       pollTimer = setInterval(async () => {
         checks += 1;
-        if (checks > 30) return stopSessionPolling();
+        if (checks > 40) return stopSessionPolling();
         try {
           const r = await fetch('/api/session-status?phone=' + encodeURIComponent(target));
           const d = await r.json();
@@ -1458,6 +1546,8 @@ Link with phone number instead
             codeBox.style.display = 'none';
             pushTermLog('Session OPEN for ' + d.phone);
             refreshStats();
+          } else if (d.status === 'conflict_440_backoff') {
+            pushTermLog('440 Conflict Shield backing off (retry #' + d.retries + ')');
           }
         } catch {}
       }, 3000);
@@ -1495,7 +1585,6 @@ Link with phone number instead
     refreshStats();
     setInterval(refreshStats, 12000);
 
-    // مزامنة الـ Dock السفلي مع السكرول
     const navLinks = [...document.querySelectorAll('.dock a[data-nav]')];
     const observer = new IntersectionObserver((entries) => {
       entries.forEach((entry) => {
@@ -1550,6 +1639,19 @@ Link with phone number instead
         pushTermLog('Pairing code copied to clipboard.');
         setTimeout(() => (copyBtn.textContent = 'نسخ الكود'), 1800);
       } catch {}
+    };
+
+    document.getElementById('checkSessBtn').onclick = async () => {
+      const target = (phone.value || activePairPhone).trim().replace(/\\D/g, '');
+      if (!target) return (out.textContent = 'اكتب الرقم أولاً');
+      try {
+        const r = await fetch('/api/session-status?phone=' + encodeURIComponent(target));
+        const d = await r.json();
+        out.textContent = 'حالة الجلسة: ' + (d.status || 'offline');
+        pushTermLog('Status ' + target + ': ' + d.status + ' (retries=' + (d.retries || 0) + ')');
+      } catch {
+        out.textContent = 'تعذر فحص الحالة';
+      }
     };
 
     document.getElementById('restartSessBtn').onclick = async () => {
