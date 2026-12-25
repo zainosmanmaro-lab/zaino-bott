@@ -109,6 +109,7 @@ const RAW_KARTESH_UNIT =
 const KNOWN_COMMANDS = [
   ".اوامر", "اوامر", ".هيلب", "!help", ".امر", "امر", ".وقف", "وقف",
   ".كراش تدمير", ".كراش", ".كراتش", ".كرتش", ".حاله_كرتش", ".حالة_كرتش",
+  ".فحص_مكتبات",
   ".طير", ".رخامهه", ".رخامه", ".رشق", "رشق", ".رشقق", "رشقق",
   "منشن", ".منشن", ".برا", "برا", ".طرد", "طرد", ".كتم", "كتم",
   ".الغاء_كتم", ".فك الكتم", "فك الكتم", ".رول", ".ترقية", "ترقية",
@@ -992,7 +993,12 @@ async function downloadWithYtDlp(url, audioOnly = false) {
     ? ["-x", "--audio-format", "mp3", "--no-playlist", "-o", outTemplate, url]
     : ["-f", "mp4[height<=720]/best[ext=mp4]/best", "--no-playlist", "-o", outTemplate, url];
 
-  await execFileAsync("yt-dlp", args, { timeout: 120000 });
+  try {
+    await execFileAsync("yt-dlp", args, { timeout: 120000 });
+  } catch {
+    await execFileAsync("python3", ["-m", "yt_dlp", ...args], { timeout: 120000 });
+  }
+
   const prefix = `dl_${stamp}.`;
   const file = fs.readdirSync(CACHE_DIR).find((f) => f.startsWith(prefix) && !f.endsWith(".part"));
   if (!file) throw new Error("NO_OUTPUT_FILE");
@@ -1000,6 +1006,7 @@ async function downloadWithYtDlp(url, audioOnly = false) {
 }
 
 const botSpamCount = new Map();
+const botLock = new Map();
 const inquiryWaiting = new Map();
 const marriageMap = new Map();
 const xoGames = new Map();
@@ -1057,6 +1064,7 @@ function buildAllCommandsMenu() {
     "2. 🗂️ .امر",
     "3. 🛑 .وقف",
     "4. 📂 .حاله_كرتش",
+    "4.5 🛠️ .فحص_مكتبات",
     "",
     "💥 *الكراش والسبام:*",
     `5. ⚠️ .كراش تدمير <10-${MAX_QUEUE_COUNT}>`,
@@ -1212,7 +1220,7 @@ function buildUnifiedCommandsMenu() {
     "30. `.بحث <موضوع>` — بحث على الإنترنت",
     "31. `.زكرني <وقت/الساعة> <رسالة>` — تذكير مجدول",
     "32. `.ترجمه <نص>` — ترجمة سريعة",
-    "33. `.عكس` / `.اختار` / `.وقت` / `.تاريخ` / `ping` / `.جلسات`",
+    "33. `.عكس` / `.اختار` / `.وقت` / `.تاريخ` / `ping` / `.جلسات` / `.فحص_مكتبات`",
     "",
     "5️⃣ *النقاط والألعاب والتسلية:*",
     "34. `xo` + `1-9` — لعبة XO",
@@ -1288,6 +1296,23 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       await sock.sendMessage(jid, { text: out.slice(i, i + 2600) }, { quoted: m });
     }
     return done(jid, ".امر");
+  }
+
+  if (cmd === ".فحص_مكتبات") {
+    const check = async (bin, args) => {
+      try {
+        const { stdout } = await execFileAsync(bin, args, { timeout: 10000 });
+        return `✅ ${bin}: ${String(stdout).split("\n")[0].trim()}`;
+      } catch (e) {
+        return `❌ ${bin}: ${e?.code || e?.message || "missing"}`;
+      }
+    };
+    const lines = await Promise.all([
+      check("ffmpeg", ["-version"]),
+      check("yt-dlp", ["--version"]),
+      check("python3", ["--version"])
+    ]);
+    return await sock.sendMessage(jid, { text: lines.join("\n") }, { quoted: m }), done(jid, ".فحص_مكتبات");
   }
 
   if (cmd === ".وقف" || cmd === "وقف") {
@@ -1486,8 +1511,8 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
         await sock.sendMessage(jid, { sticker: webp }, { quoted: m });
         await sock.sendMessage(jid, { audio: ogg, mimetype: "audio/ogg; codecs=opus", ptt: true }, { quoted: m });
       }
-    } catch {
-      await sock.sendMessage(jid, { text: "فشل استخراج الصوت من الفيديو (تأكد من ffmpeg)." }, { quoted: m });
+    } catch (err) {
+      await sock.sendMessage(jid, { text: `فشل .ستيكر صوتي: ${err?.message || err}` }, { quoted: m });
     }
     return done(jid, ".ستيكر صوتي");
   }
@@ -1541,8 +1566,9 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     try {
       fullPath = await downloadWithYtDlp(url, true);
       await sock.sendMessage(jid, { audio: fs.readFileSync(fullPath), mimetype: "audio/mpeg", ptt: false }, { quoted: m });
-    } catch {
-      await sock.sendMessage(jid, { text: "فشل تحميل الصوت — تأكد من تثبيت yt-dlp وffmpeg في nixpacks.toml." }, { quoted: m });
+    } catch (err) {
+      const reason = String(err?.stderr || err?.message || err).slice(0, 260);
+      await sock.sendMessage(jid, { text: `فشل تحميل الصوت:\n${reason}` }, { quoted: m });
     } finally {
       if (fullPath) try { fs.unlinkSync(fullPath); } catch {}
     }
@@ -1562,8 +1588,9 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
         return await sock.sendMessage(jid, { text: "حجم الفيديو كبير جدًا (أكبر من 60MB)." }, { quoted: m }), done(jid, ".رابط_too_big");
       }
       await sock.sendMessage(jid, { video: fs.readFileSync(fullPath), mimetype: "video/mp4", caption: "تم تحميل الفيديو ✅" }, { quoted: m });
-    } catch {
-      await sock.sendMessage(jid, { text: "فشل تحميل الفيديو — تأكد من تثبيت yt-dlp وffmpeg في nixpacks.toml." }, { quoted: m });
+    } catch (err) {
+      const reason = String(err?.stderr || err?.message || err).slice(0, 260);
+      await sock.sendMessage(jid, { text: `فشل تحميل الفيديو:\n${reason}` }, { quoted: m });
     } finally {
       if (fullPath) try { fs.unlinkSync(fullPath); } catch {}
     }
@@ -1948,9 +1975,19 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   if ([".عمك", "عمك"].includes(cmd)) return await sock.sendMessage(jid, { text: "عمك زينو صاحب البوت ده خط أحمر 👑" }, { quoted: m }), done(jid, cmd);
   if ([".استفسار", "استفسار"].includes(cmd)) return inquiryWaiting.set(inqKey, true), await sock.sendMessage(jid, { text: "عايز إيه يا حيلتها؟" }, { quoted: m }), done(jid, cmd);
   if ([".بوت", "بوت"].includes(cmd)) {
+    const now = Date.now();
+    if ((botLock.get(inqKey) || 0) > now) return true;
+    botLock.set(inqKey, now + 1200);
     const c = (botSpamCount.get(inqKey) || 0) + 1;
-    botSpamCount.set(inqKey, c);
-    const msg = c === 1 ? "اتفضل عايز إيه؟" : c === 2 ? "عايز إيه يعم مني هو مفيش غيري؟" : c === 3 ? "بطل رخامة شوية 😂" : (botSpamCount.set(inqKey, 0), "خلاص يا عم فهمنا 😂");
+    let msg;
+    if (c === 1) msg = "اتفضل عايز إيه؟";
+    else if (c === 2) msg = "عايز إيه يعم مني هو مفيش غيري؟";
+    else if (c === 3) msg = "بطل رخامة شوية 😂";
+    else {
+      botSpamCount.set(inqKey, 0);
+      msg = "خلاص يا عم فهمنا 😂";
+    }
+    if (c < 4) botSpamCount.set(inqKey, c);
     return await sock.sendMessage(jid, { text: msg }, { quoted: m }), done(jid, cmd);
   }
   if ([".رشقق", "رشقق"].includes(cmd)) {
