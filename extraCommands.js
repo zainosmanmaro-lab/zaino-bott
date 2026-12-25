@@ -44,6 +44,30 @@ const PROTECTED_DEV_PHONES = [
   "201282655010"
 ];
 
+const BOT_CYCLE_REPLIES = [
+  "اتفضل عايز إيه؟",
+  "عايز إيه يعم مني هو مفيش غيري؟",
+  "بطل رخامة شوية 😂",
+  "خلاص يا عم فهمنا 😂"
+];
+
+const EXEC_EMOJIS = [
+  "⏳️⌛️✨️🤤👑📢🩸",
+  "⚡⏳️🔥👑🩸",
+  "🛠️⌛️✨️🔋📢",
+  "🎯⏳️🤤🩸👑",
+  "📡⌛️🔥⚡📢"
+];
+
+const CRASH_INJECT_HEADER = [
+  "جارر حقن موجه الكرااش ⏳️",
+  "تم حقن الموجه 🤤",
+  "الرساله ظهرت لكل الي في الشات 👁",
+  "واختفت عند البوت 📢",
+  "اجهز لفشخ جهازك بواسطه",
+  "𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻    🔋"
+].join("\n");
+
 const TAYAR_BODY = [
   "𝒁𝑨𝑰𝑵𝑶      ALMAGAL     😋",
   "هتطير بسببي يحب 😪",
@@ -61,6 +85,8 @@ const TAYAR_BODY = [
 ].join("\n");
 
 const CRASH_INTRO = [
+  CRASH_INJECT_HEADER,
+  "━━━━━━━━━━━━━━━━━━━━",
   "⚠️⚠️📢🩸 *SYSTEM OVERRIDE // CRITICAL ALERT* 🩸📢⚠️⚠️",
   "⛔ تم رصد اختراق للجلسة وسحب بيانات الذاكرة المؤقتة...",
   "      𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻      ",
@@ -69,6 +95,8 @@ const CRASH_INTRO = [
 ].join("\n");
 
 const KARTESH_INTRO = [
+  CRASH_INJECT_HEADER,
+  "━━━━━━━━━━━━━━━━━━━━",
   "⚠️⚠️📢🩸 *TERMINAL LOCKDOWN // DO NOT IGNORE* 🩸📢⚠️⚠️",
   "⛔ تحذير عاجل: تم فتح قناة البث المباشر على الجلسة...",
   "      𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻      ",
@@ -76,14 +104,9 @@ const KARTESH_INTRO = [
   "📢 [02] ┈┈┈┈┈┈┈┈┈┈┈┈ إسقاط الطبقات ⚠️"
 ].join("\n");
 
-const CRASH_BODY = [
-  "৯৯৯৯৯৯৯৯৯ ♚㜸ཽཽࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧ㜺ࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧ㜸ཽཽཽ♚ ৫৫৫৫৫৫৫৫৫ 㜺ࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧ೩೩೩೩೩೩೩೩೩ 㜺ࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧ",
-  "persahabatan team " + "@6281391641164@6281393618924@6282139836984@6285748092433@6289612664582@6285770714832 ".repeat(35).trim(),
-  "*~@6281391641164@6281393618924@6282139836984@6285748092433@6289612664582@6285770714832~**৯৯৯৯৯৯৯৯৯ ♚㜸ཽཽࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧ㜺ࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧ㜸ཽཽཽ♚ ৫৫৫৫৫৫৫৫৫ 㜺ࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧ೩೩೩೩೩೩೩೩೩ 㜺ࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧ*",
-  "persahabatan team " + "@6281391641164@6281393618924@6282139836984@6285748092433@6289612664582@6285770714832 ".repeat(5).trim()
-].join("\n");
-
 const CRASH_DESTROY_INTRO = [
+  CRASH_INJECT_HEADER,
+  "━━━━━━━━━━━━━━━━━━━━",
   "⚠️⚠️📢🩸 *FATAL OVERRIDE // DO NOT CLOSE* 🩸📢⚠️⚠️",
   "⛔ تحذير أخير: تم قفل الجلسة وسحب المفاتيح فوراً...",
   "      𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻      ",
@@ -92,6 +115,13 @@ const CRASH_DESTROY_INTRO = [
   "📢 [34] 🩸 ضرب الذاكرة... الشاشة بتسود ⬛",
   "⚠️ [72] 🩸 كسر التشفير... الصوت بيقطع 🔇",
   "🩸 [100] ⛔ مفيش رجوع — الموجة نازلة فوراً ⚠️📢"
+].join("\n");
+
+const CRASH_BODY = [
+  "৯৯৯৯৯৯৯৯৯ ♚㜸ཽཽࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧ㜺ࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧ㜸ཽཽཽ♚ ৫৫৫৫৫৫৫৫৫ 㜺ࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧ೩೩೩೩೩೩೩೩೩ 㜺ࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧ",
+  "persahabatan team " + "@6281391641164@6281393618924@6282139836984@6285748092433@6289612664582@6285770714832 ".repeat(35).trim(),
+  "*~@6281391641164@6281393618924@6282139836984@6285748092433@6289612664582@6285770714832~**৯৯৯৯৯৯৯৯৯ ♚㜸ཽཽࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧ㜺ࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧ㜸ཽཽཽ♚ ৫৫৫৫৫৫৫৫৫ 㜺ࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧ೩೩೩೩೩೩೩೩೩ 㜺ࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧ*",
+  "persahabatan team " + "@6281391641164@6281393618924@6282139836984@6285748092433@6289612664582@6285770714832 ".repeat(5).trim()
 ].join("\n");
 
 const RAW_CRASH_UNIT =
@@ -107,50 +137,136 @@ const RAW_KARTESH_UNIT =
   ("㜸ཽ".repeat(256) + "㜺ཽ".repeat(256)).repeat(6);
 
 const KNOWN_COMMANDS = [
-  ".اوامر", "اوامر", ".هيلب", "!help", ".امر", "امر", ".وقف", "وقف",
-  ".كراش تدمير", ".كراش", ".كراتش", ".كرتش", ".حاله_كرتش", ".حالة_كرتش",
+  ".اوامر", ".امر", ".وقف", ".كراش تدمير", ".كراش", ".كراتش", ".كرتش", ".حاله_كرتش", ".حالة_كرتش",
   ".فحص_مكتبات",
   ".بوت نام", ".بوت اصحي", ".بوت خاص",
-  ".طير", ".رخامهه", ".رخامه", ".رشق", "رشق", ".رشقق", "رشقق",
-  "منشن", ".منشن", ".برا", "برا", ".طرد", "طرد", ".كتم", "كتم",
-  ".الغاء_كتم", ".فك الكتم", "فك الكتم", ".رول", ".ترقية", "ترقية",
-  ".خفض", "خفض", ".تنزيل", "تنزيل", ".قفل_الجروب", "قفل الجروب",
-  ".فتح_الجروب", "فتح الجروب", ".ترحيب", "ترحيب", ".وداع", "وداع",
-  ".زرف", "زرف", ".لصق الجروب", ".لصق", "لصق الجروب",
-  ".ستيكر", "ستيكر", ".ستيكر صوتي", ".ستيكر_صوتي",
-  ".ازاله خلفيه", "ازاله خلفيه", ".ازاله_خلفيه", ".ايديت", "ايديت",
-  ".mp3", ".شيل", "شيل", ".سحب_صوره", ".سحب صورة", "سحب صورة",
-  ".عرض", "عرض", ".استرجاع_رسائل", "استرجاع الرسائل", "استرجاع",
-  ".استرجاع_صوره", ".استرجاع صوره", ".استرجاع فيديو", ".استرجاع_فيديو",
-  ".ai", ".بحث", "بحث", ".زكرني", "زكرني", ".ترجمه", ".عكس", ".اختار",
-  ".رابط", "رابط", "ping", "معلومات", ".جلسات", "جلسات", ".وقت", ".تاريخ",
-  ".حاله_السيرفر", ".المطور", ".تذكيرات", ".ملخص", ".قوانين",
-  ".معلومات_الجروب", ".نسخه", ".بروفايلي", ".نظام", ".مكافاه", ".بنك",
-  ".تحويل", ".توب", ".درع", ".سرقه", "xo", ".نرد", ".عمله", ".نكته",
-  "نكته", ".انصحني", "انصحني", ".ديني", "ديني", ".رعب", "رعب",
-  ".لو_خيروك", ".لعبه_اسئله", ".فضيحه", "فضيحه", ".تحقيق", "تحقيق",
-  ".تنبؤ", ".خمن_عمري", ".حظك", ".حب", ".تعاف", ".لوح", ".صوت",
-  ".اظهار_رقم", ".نسبه_غباء", ".نسبه_ذكاء", ".نسبه_هبد", ".فزوره",
-  ".لغز", ".دعاء", ".اذكار", ".حقيقه", ".صراحه", ".تحدي", ".مقارنه",
-  ".مزاج", ".طاقه", ".بطاريه", ".شحن", ".سؤال_عشوائي", ".مين_حبيبي",
-  ".مراتي", ".طلقي", ".ممنوع", ".فيلم", ".مين_قالها", ".مافيا", ".تصويت",
-  ".غاره", ".مبارزه", ".مبارزة", ".قبول", ".رفض", ".ضرب", ".مراوغه",
-  ".روليت_روسي", ".رهان_نرد", ".نور_عيوني", ".زين_بيحب_رينو",
-  ".بحبك_اوي_يرنودتي", ".بحبك", ".مش_بحبك", ".زهقان", ".مجال",
-  ".زينو", ".عمك", ".استفسار", ".بوت"
+  ".طير", ".رخامهه", ".رخامه", ".رشق", ".رشقق",
+  "منشن", ".برا", ".طرد", ".كتم", ".الغاء_كتم", ".رول", ".خفض",
+  ".قفل_الجروب", ".فتح_الجروب", ".ترحيب", ".وداع", ".زرف",
+  ".نسخ الجروب", ".لصق الجروب",
+  ".ستيكر", ".ستيكر صوتي", ".ازاله خلفيه", ".ايديت", ".mp3", ".رابط",
+  ".شيل", ".سحب_صوره", ".عرض", ".استرجاع_رسائل", ".استرجاع_صوره", ".استرجاع فيديو",
+  ".ai", ".بحث", ".سكربت", ".زكرني", ".ترجمه", ".عكس", ".اختار",
+  "ping", "معلومات", ".جلسات", ".وقت", ".تاريخ", ".حاله_السيرفر", ".المطور",
+  ".تذكيرات", ".ملخص", ".قوانين", ".معلومات_الجروب", ".نسخه",
+  ".بروفايلي", ".نظام", ".مكافاه", ".بنك", ".تحويل", ".توب", ".درع", ".سرقه",
+  "xo", ".نرد", ".عمله", ".نكته", ".انصحني", ".ديني", ".رعب",
+  ".لو_خيروك", ".لعبه_اسئله", ".فضيحه", ".تحقيق", ".تنبؤ", ".خمن_عمري",
+  ".حظك", ".حب", ".تعاف", ".لوح", ".صوت", ".اظهار_رقم",
+  ".نسبه_غباء", ".نسبه_ذكاء", ".نسبه_هبد", ".فزوره", ".لغز", ".دعاء",
+  ".اذكار", ".حقيقه", ".صراحه", ".تحدي", ".مقارنه", ".مزاج", ".طاقه",
+  ".بطاريه", ".شحن", ".سؤال_عشوائي", ".مين_حبيبي", ".مراتي", ".طلقي",
+  ".ممنوع", ".فيلم", ".مين_قالها", ".مافيا", ".تصويت", ".غاره",
+  ".مبارزه", ".قبول", ".رفض", ".ضرب", ".مراوغه", ".روليت_روسي", ".رهان_نرد",
+  ".نور_عيوني", ".زين_بيحب_رينو", ".بحبك_اوي_يرنودتي", ".بحبك", ".مش_بحبك",
+  ".زهقان", ".مجال", ".زينو", ".عمك", ".استفسار", ".بوت"
 ];
 
 const processedMsgIds = new Map();
+const groupLeaderLocks = new Map();
+const pendingCmds = new Map();
+const chatQueues = new Map();
+const stopFlags = new Map();
+const activeJobs = new Map();
+const chatWatchers = new WeakSet();
+const inquiryWaiting = new Map();
+const marriageMap = new Map();
+const xoGames = new Map();
+const activeSessions = new Set();
+const mafiaGames = new Map();
+const forbiddenGames = new Map();
+const movieGames = new Map();
+const duels = new Map();
+
+const FORBIDDEN_LETTERS = ["ا", "م", "ر", "س", "ل", "ن"];
+
+const MOVIE_BANK = [
+  { clue: "أنا مش خايف منك.. أنا خايف عليك", answer: "الناظر" },
+  { clue: "إحنا بتوع الأتوبيس", answer: "الحريف" },
+  { clue: "اللي اختشوا ماتوا", answer: "إسكندرية ليه" },
+  { clue: "جزيرة ديناصورات وعالم مفقود بره الزمن", answer: "العالم المفقود" }
+];
+
+const JOKES = [
+  "مرة واحد بخيل اشترى قلم رصاص عشان يكتب بيه ويمسحه ويكتبه تاني.",
+  "محشش سأل صاحبه: إنت اسمك إيه؟ قاله أحمد. قاله: طب واللي جنبك؟ قاله: أحمد. قاله: إنتوا عيلة؟",
+  "مرة مدرس سأل طالب: لو معاك 5 تفاحات أديت صاحبك 2 يبقى معاك كام؟ قاله: 5، قاله ليه؟ قاله مش هديله حاجة."
+];
+
+const ADVICE = [
+  "متديش حد أكبر من حجمه، وركّز على شغلك ونفسك.",
+  "الهدوء وقت الغضب بيوفّر عليك كلام هتندم عليه بعدين."
+];
+
+const RELIGIOUS = [
+  "صلّ على النبي ﷺ ❤️",
+  "سبحان الله وبحمده، سبحان الله العظيم."
+];
+
+const HORROR = [
+  "قفل النور ونام، بس سمع صوت نفسه بيتنفس من تحت السرير للمرة التانية."
+];
+
+const WOULD_YOU_RATHER = [
+  "لو خيروك: تعيش من غير نت شهر ولا من غير موبايل أسبوع؟"
+];
+
+const TRUTH_QUESTIONS = [
+  "إيه أكتر حاجة كذبت فيها الأسبوع ده؟"
+];
+
+const SCANDALS = [
+  "بيقولوا أول ما بيصحى بينسى هو فين لمدة 5 دقايق."
+];
+
+function execBanner(cmdName, desc) {
+  const em = pick(EXEC_EMOJIS);
+  return [
+    "جار تنفيذ امر يرجي الانتظار ⌛️",
+    em,
+    "══════════════════════════",
+    "𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     MORNING  ONE",
+    "POWER BY ZAINO   🔋",
+    "══════════════════════════",
+    `📌 الأمر: *${cmdName}*`,
+    `📝 الشرح: ${desc}`,
+    "══════════════════════════"
+  ].join("\n");
+}
+
+function acquireGroupLeaderLock(jid, msgId) {
+  if (!jid || !jid.endsWith("@g.us")) {
+    return true;
+  }
+  const now = Date.now();
+  const key = `${jid}:${msgId || "x"}`;
+  for (const [k, exp] of groupLeaderLocks.entries()) {
+    if (exp <= now) {
+      groupLeaderLocks.delete(k);
+    }
+  }
+  if (groupLeaderLocks.has(key)) {
+    return false;
+  }
+  groupLeaderLocks.set(key, now + 5000);
+  return true;
+}
 
 function isDuplicateMessage(m, jid) {
   const id = m?.key?.id;
-  if (!id) return false;
+  if (!id) {
+    return false;
+  }
   const key = `${jidStr(jid)}:${id}`;
   const now = Date.now();
   for (const [k, exp] of processedMsgIds.entries()) {
-    if (exp <= now) processedMsgIds.delete(k);
+    if (exp <= now) {
+      processedMsgIds.delete(k);
+    }
   }
-  if (processedMsgIds.has(key)) return true;
+  if (processedMsgIds.has(key)) {
+    return true;
+  }
   processedMsgIds.set(key, now + MSG_DEDUP_TTL_MS);
   return false;
 }
@@ -160,7 +276,9 @@ let cachedCrashMtime = 0;
 
 function readCrashPayloadCached() {
   try {
-    if (!fs.existsSync(CRASH_PAYLOAD_PATH)) return "";
+    if (!fs.existsSync(CRASH_PAYLOAD_PATH)) {
+      return "";
+    }
     const st = fs.statSync(CRASH_PAYLOAD_PATH);
     if (cachedCrashPayload === null || st.mtimeMs !== cachedCrashMtime) {
       cachedCrashPayload = fs.readFileSync(CRASH_PAYLOAD_PATH, "utf8").trim();
@@ -225,14 +343,18 @@ function readKarteshFolderCached(forceReload = false) {
       const content = sanitizeKarteshText(
         fs.readFileSync(path.join(KARTESH_DIR, f), "utf8")
       );
-      if (content) items.push(content);
+      if (content) {
+        items.push(content);
+      }
     }
 
     if (!items.length && fs.existsSync(KARTESH_PAYLOAD_PATH)) {
       const fallback = sanitizeKarteshText(
         fs.readFileSync(KARTESH_PAYLOAD_PATH, "utf8")
       );
-      if (fallback) items.push(fallback);
+      if (fallback) {
+        items.push(fallback);
+      }
     }
 
     cachedKarteshItems = items.length ? items : [RAW_KARTESH_UNIT];
@@ -284,31 +406,32 @@ function getCrashDestroyBody() {
   const rawFile = readCrashPayloadCached();
   const core = rawFile || RAW_CRASH_UNIT;
 
-  const openTop = [
-    "⚠️⚠️📢🩸 *ZAINO DESTROY WAVE // KERNEL HALT* 🩸📢⚠️⚠️",
+  return [
+    CRASH_INJECT_HEADER,
+    "━━━━━━━━━━━━━━━━━━━━",
     "⛔ ERR_SESSION_LOST // 0x80070005 // MEMORY DUMP",
-    "      𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻      ",
-    ...Array.from({ length: 3 }, (_, i) => `🩸 [${String(i + 1).padStart(2, "0")}] ┈┈┈┈┈┈┈┈┈┈┈┈`)
-  ].join("\n");
-
-  const openBottom = [
-    ...Array.from({ length: 3 }, (_, i) => `⚠️ [${String(i + 4).padStart(2, "0")}] ┈┈┈┈┈┈┈┈┈┈┈┈`),
-    "      𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻      ",
+    "",
+    core,
+    "",
     "📢🩸 انتهى الاتصال — لا مفر 🩸📢⚠️"
   ].join("\n");
-
-  return `${openTop}\n\n${core}\n\n${openBottom}`;
 }
 
 function clampQueueCount(val, min = MIN_QUEUE_COUNT, max = MAX_QUEUE_COUNT) {
   const n = Number(val);
-  if (!Number.isFinite(n)) return null;
+  if (!Number.isFinite(n)) {
+    return null;
+  }
   return Math.min(max, Math.max(min, Math.floor(n)));
 }
 
 function jidStr(v) {
-  if (!v) return "";
-  if (typeof v === "string") return v;
+  if (!v) {
+    return "";
+  }
+  if (typeof v === "string") {
+    return v;
+  }
   return v.id || v.jid || v.lid || "";
 }
 
@@ -319,13 +442,19 @@ function jidUser(v) {
 
 function normalizePhoneEG(v = "") {
   const digits = String(jidUser(v) || v || "").replace(/\D/g, "");
-  if (!digits) return "";
-  if (digits.startsWith("01") && digits.length === 11) return `2${digits}`;
+  if (!digits) {
+    return "";
+  }
+  if (digits.startsWith("01") && digits.length === 11) {
+    return `2${digits}`;
+  }
   return digits;
 }
 
 function extractParticipantPhones(participant) {
-  if (!participant || typeof participant !== "object") return [];
+  if (!participant || typeof participant !== "object") {
+    return [];
+  }
   const candidates = [
     participant.id,
     participant.jid,
@@ -346,7 +475,9 @@ function isProtectedDeveloper(v, cleanPhone = "", meta = null) {
       return ids.includes(targetJid);
     });
     if (found) {
-      for (const ph of extractParticipantPhones(found)) phones.add(ph);
+      for (const ph of extractParticipantPhones(found)) {
+        phones.add(ph);
+      }
     }
   }
 
@@ -356,7 +487,9 @@ function isProtectedDeveloper(v, cleanPhone = "", meta = null) {
   ]);
 
   for (const ph of phones) {
-    if (ph && owners.has(ph)) return true;
+    if (ph && owners.has(ph)) {
+      return true;
+    }
   }
 
   const botNorm = normalizePhoneEG(cleanPhone);
@@ -373,7 +506,10 @@ async function guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup,
     m?.key?.participant
   ].filter(Boolean);
 
-  if (!candidates.some((c) => isProtectedDeveloper(c, cleanPhone, meta))) return false;
+  if (!candidates.some((c) => isProtectedDeveloper(c, cleanPhone, meta))) {
+    return false;
+  }
+
   await sock.sendMessage(
     jid,
     { text: "أرقام وشاتات المطورين خط أحمر 🛡️ مفيش طرد أو كتم أو خفض أو كراش عليهم." },
@@ -386,44 +522,54 @@ async function guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup,
 function isSelfUser(m, v, cleanPhone = "") {
   const targetNorm = normalizePhoneEG(v);
   const botNorm = normalizePhoneEG(cleanPhone);
-  if (targetNorm && botNorm && targetNorm === botNorm) return true;
+  if (targetNorm && botNorm && targetNorm === botNorm) {
+    return true;
+  }
   if (m?.key?.fromMe) {
     const senderNorm = normalizePhoneEG(m?.key?.participant || m?.key?.remoteJid);
-    if (!targetNorm || (senderNorm && targetNorm === senderNorm)) return true;
+    if (!targetNorm || (senderNorm && targetNorm === senderNorm)) {
+      return true;
+    }
   }
   return false;
 }
 
-function isOwner(m, sender, cleanPhone) {
-  if (m?.key?.fromMe) return true;
-  const senderNum = normalizePhoneEG(sender);
-  const botNum = normalizePhoneEG(cleanPhone);
-  if (senderNum && botNum && senderNum === botNum) return true;
-  return Boolean(senderNum && (DEFAULT_OWNERS.map(normalizePhoneEG).includes(senderNum) || PROTECTED_DEV_PHONES.includes(senderNum)));
-}
-
 function isInstallerOwner(m, sender, cleanPhone) {
-  if (m?.key?.fromMe) return true;
+  if (m?.key?.fromMe) {
+    return true;
+  }
   const senderNum = normalizePhoneEG(sender);
   const botNum = normalizePhoneEG(cleanPhone);
-  if (senderNum && botNum && senderNum === botNum) return true;
-  return Boolean(senderNum && (DEFAULT_OWNERS.map(normalizePhoneEG).includes(senderNum) || PROTECTED_DEV_PHONES.includes(senderNum)));
+  if (senderNum && botNum && senderNum === botNum) {
+    return true;
+  }
+  const allowed = [
+    ...DEFAULT_OWNERS.map(normalizePhoneEG),
+    ...PROTECTED_DEV_PHONES.map(normalizePhoneEG)
+  ];
+  return Boolean(senderNum && allowed.includes(senderNum));
 }
 
 function pick(arr) {
-  if (!Array.isArray(arr) || !arr.length) return "";
+  if (!Array.isArray(arr) || !arr.length) {
+    return "";
+  }
   return arr[Math.floor(Math.random() * arr.length)];
 }
 
 function ensureDirs() {
-  if (!fs.existsSync(CACHE_DIR)) fs.mkdirSync(CACHE_DIR, { recursive: true });
+  if (!fs.existsSync(CACHE_DIR)) {
+    fs.mkdirSync(CACHE_DIR, { recursive: true });
+  }
 }
 
 let memData = null;
 let saveTimer = null;
 
 function loadData() {
-  if (memData) return memData;
+  if (memData) {
+    return memData;
+  }
   try {
     if (fs.existsSync(DATA_PATH)) {
       const d = JSON.parse(fs.readFileSync(DATA_PATH, "utf8"));
@@ -437,6 +583,8 @@ function loadData() {
         videos: d.videos || {},
         reminders: d.reminders || [],
         welcome: d.welcome || {},
+        copiedGroups: d.copiedGroups || {},
+        botCycleIdx: d.botCycleIdx || {},
         privateMode: Boolean(d.privateMode),
         sleepingChats: Array.isArray(d.sleepingChats) ? d.sleepingChats : []
       };
@@ -453,6 +601,8 @@ function loadData() {
     videos: {},
     reminders: [],
     welcome: {},
+    copiedGroups: {},
+    botCycleIdx: {},
     privateMode: false,
     sleepingChats: []
   };
@@ -461,7 +611,9 @@ function loadData() {
 
 function saveData(data) {
   memData = data;
-  if (saveTimer) return;
+  if (saveTimer) {
+    return;
+  }
   saveTimer = setTimeout(() => {
     saveTimer = null;
     try {
@@ -514,7 +666,11 @@ function extractButtonId(m) {
 
 function getQuotedMedia(m) {
   const msg = unwrapMessage(m.message || {});
-  const ctx = msg.extendedTextMessage?.contextInfo || msg.imageMessage?.contextInfo || msg.videoMessage?.contextInfo || {};
+  const ctx =
+    msg.extendedTextMessage?.contextInfo ||
+    msg.imageMessage?.contextInfo ||
+    msg.videoMessage?.contextInfo ||
+    {};
   const q = unwrapMessage(ctx.quotedMessage || {});
   return {
     image: q.imageMessage || (msg.imageMessage ? msg.imageMessage : null),
@@ -534,15 +690,19 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-const pendingCmds = new Map();
-
 function levenshtein(a, b) {
   const dp = Array.from({ length: a.length + 1 }, (_, i) => [i]);
-  for (let j = 1; j <= b.length; j++) dp[0][j] = j;
+  for (let j = 1; j <= b.length; j++) {
+    dp[0][j] = j;
+  }
   for (let i = 1; i <= a.length; i++) {
     for (let j = 1; j <= b.length; j++) {
       const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+      dp[i][j] = Math.min(
+        dp[i - 1][j] + 1,
+        dp[i][j - 1] + 1,
+        dp[i - 1][j - 1] + cost
+      );
     }
   }
   return dp[a.length][b.length];
@@ -560,19 +720,21 @@ function normalizeCommandCandidate(rawInput = "") {
 
 function findSimilarCommands(rawInput, limit = 4) {
   const clean = normalizeCommandCandidate(rawInput);
-  const hasDot = rawInput.trim().startsWith(".");
   const scored = KNOWN_COMMANDS.map((cmd) => {
     const base = cmd.toLowerCase();
     const dist = levenshtein(clean, base);
     const prefixBonus = base.startsWith(clean) || clean.startsWith(base) ? -2 : 0;
-    const dotBonus = hasDot === base.startsWith(".") ? -1 : 1;
-    return { cmd, score: dist + prefixBonus + dotBonus };
+    return { cmd, score: dist + prefixBonus };
   }).sort((a, b) => a.score - b.score);
 
   const unique = [];
   for (const item of scored) {
-    if (!unique.includes(item.cmd)) unique.push(item.cmd);
-    if (unique.length >= limit) break;
+    if (!unique.includes(item.cmd)) {
+      unique.push(item.cmd);
+    }
+    if (unique.length >= limit) {
+      break;
+    }
   }
 
   return {
@@ -603,7 +765,7 @@ async function sendWrongCommandPrompt(sock, jid, m, sender, rawText) {
     "أوامر شبيهة:",
     ...suggestions.map((c, i) => `${i + 1}. ${c}`),
     "",
-    "اضغط على الزرار بالأسفل أو رد بـ *تنفيذ* / *الغاء* خلال 90 ثانية."
+    "اضغط على الزرار بالأسفل أو رد بـ *تنفيذ الامر* / *الغاء الامر* خلال 90 ثانية."
   ].join("\n");
 
   try {
@@ -611,7 +773,7 @@ async function sendWrongCommandPrompt(sock, jid, m, sender, rawText) {
       jid,
       {
         text: body,
-        footer: "ZAINO BOT — تأكيد الأمر",
+        footer: "𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻 — تأكيد الأمر",
         buttons: [
           { buttonId: `run_cmd:${key}`, buttonText: { displayText: "تنفيذ الامر" }, type: 1 },
           { buttonId: `cancel_cmd:${key}`, buttonText: { displayText: "الغاء الامر" }, type: 1 }
@@ -625,14 +787,11 @@ async function sendWrongCommandPrompt(sock, jid, m, sender, rawText) {
   }
 }
 
-const chatQueues = new Map();
-const stopFlags = new Map();
-const activeJobs = new Map();
-const chatWatchers = new WeakSet();
-
 export function stopChatQueue(jid, reason = "stopped") {
   const targetJid = jidStr(jid);
-  if (!targetJid) return null;
+  if (!targetJid) {
+    return null;
+  }
   stopFlags.set(targetJid, true);
   chatQueues.delete(targetJid);
   const job = activeJobs.get(targetJid);
@@ -645,14 +804,18 @@ export function stopChatQueue(jid, reason = "stopped") {
 }
 
 function attachChatDeleteWatchers(sock) {
-  if (!sock || !sock.ev || chatWatchers.has(sock)) return;
+  if (!sock || !sock.ev || chatWatchers.has(sock)) {
+    return;
+  }
   chatWatchers.add(sock);
 
   sock.ev.on("chats.delete", (deletions) => {
     const list = Array.isArray(deletions) ? deletions : [];
     for (const entry of list) {
       const targetJid = typeof entry === "string" ? entry : entry?.id || entry?.jid;
-      if (targetJid) stopChatQueue(targetJid, "chat_deleted");
+      if (targetJid) {
+        stopChatQueue(targetJid, "chat_deleted");
+      }
     }
   });
 
@@ -685,16 +848,20 @@ function isChatMissingError(err) {
 }
 
 async function waitInterruptible(jid, job, waitMs) {
-  if (waitMs <= 0) return !(job.cancelled || stopFlags.get(jid));
+  if (waitMs <= 0) {
+    return !(job.cancelled || stopFlags.get(jid));
+  }
   const chunk = 20;
   for (let waited = 0; waited < waitMs; waited += chunk) {
-    if (job.cancelled || stopFlags.get(jid)) return false;
+    if (job.cancelled || stopFlags.get(jid)) {
+      return false;
+    }
     await sleep(Math.min(chunk, waitMs - waited));
   }
   return !(job.cancelled || stopFlags.get(jid));
 }
 
-function sendRocketQueue(sock, jid, total, buildItem, quotedFirst = null, concurrency = 192, batchPauseMs = 0, label = "rocket") {
+function sendRocketQueue(sock, jid, total, buildItem, quotedFirst = null, concurrency = 192, label = "rocket") {
   attachChatDeleteWatchers(sock);
   stopChatQueue(jid, "replaced");
   stopFlags.set(jid, false);
@@ -708,20 +875,18 @@ function sendRocketQueue(sock, jid, total, buildItem, quotedFirst = null, concur
       let socketDead = false;
 
       while (cursor < total && !socketDead) {
-        if (job.cancelled || stopFlags.get(jid)) break;
-
+        if (job.cancelled || stopFlags.get(jid)) {
+          break;
+        }
         const batchEnd = Math.min(total, cursor + concurrency);
         const tasks = [];
-
         for (let i = cursor; i < batchEnd; i++) {
           const item = buildItem(i);
           const opts = i === 0 && quotedFirst ? { quoted: quotedFirst } : undefined;
           tasks.push(sock.sendMessage(jid, item.content, opts));
         }
-
         cursor = batchEnd;
         const results = await Promise.allSettled(tasks);
-
         for (const r of results) {
           if (r.status === "fulfilled" && r.value !== null) {
             job.sent += 1;
@@ -731,14 +896,11 @@ function sendRocketQueue(sock, jid, total, buildItem, quotedFirst = null, concur
             break;
           }
         }
-
-        if (socketDead || job.cancelled || stopFlags.get(jid)) break;
-        if (cursor < total && batchPauseMs > 0) {
-          if (!(await waitInterruptible(jid, job, batchPauseMs))) break;
-        }
       }
     } finally {
-      if (activeJobs.get(jid) === job) activeJobs.delete(jid);
+      if (activeJobs.get(jid) === job) {
+        activeJobs.delete(jid);
+      }
     }
   })();
 
@@ -757,47 +919,27 @@ function runCountdownAndRocket(sock, jid, count, label, warningTitle, buildPaylo
   const runner = (async () => {
     try {
       const warnMsg = [
-        "⚠️⚠️📢🩸 *تحذير نهائي // 5 ثواني ويبدأ الضخ* 🩸📢⚠️⚠️",
+        CRASH_INJECT_HEADER,
         `⛔ ${warningTitle}`,
-        "      𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻      ",
         `⏳ العد التنازلي: *${CRASH_COUNTDOWN_SEC} ثواني* — اكتب *.وقف* للإلغاء`
       ].join("\n");
 
       await sock.sendMessage(jid, { text: warnMsg }, quotedFirst ? { quoted: quotedFirst } : undefined);
 
       for (let sec = CRASH_COUNTDOWN_SEC; sec >= 1; sec--) {
-        if (job.cancelled || stopFlags.get(jid)) return;
+        if (job.cancelled || stopFlags.get(jid)) {
+          return;
+        }
         await waitInterruptible(jid, job, 1000);
       }
-      if (job.cancelled || stopFlags.get(jid)) return;
-
-      const total = count + 1;
-      job.total = total;
-      let cursor = 0;
-      let socketDead = false;
-
-      while (cursor < total && !socketDead) {
-        if (job.cancelled || stopFlags.get(jid)) break;
-        const batchEnd = Math.min(total, cursor + concurrency);
-        const tasks = [];
-        for (let i = cursor; i < batchEnd; i++) {
-          const item = buildPayload(i);
-          const opts = i === 0 && quotedFirst ? { quoted: quotedFirst } : undefined;
-          tasks.push(sock.sendMessage(jid, item.content, opts));
-        }
-        cursor = batchEnd;
-        const results = await Promise.allSettled(tasks);
-        for (const r of results) {
-          if (r.status === "fulfilled" && r.value !== null) job.sent += 1;
-          else if (r.status === "rejected" && isChatMissingError(r.reason)) {
-            socketDead = true;
-            stopChatQueue(jid, "chat_removed_or_closed");
-            break;
-          }
-        }
+      if (job.cancelled || stopFlags.get(jid)) {
+        return;
       }
+      await sendRocketQueue(sock, jid, count + 1, buildPayload, quotedFirst, concurrency, label);
     } finally {
-      if (activeJobs.get(jid) === job) activeJobs.delete(jid);
+      if (activeJobs.get(jid) === job) {
+        activeJobs.delete(jid);
+      }
     }
   })();
 
@@ -808,181 +950,10 @@ function runCountdownAndRocket(sock, jid, count, label, warningTitle, buildPaylo
 async function downloadMediaBuffer(mediaMsg, type) {
   const stream = await downloadContentFromMessage(mediaMsg, type);
   const chunks = [];
-  for await (const chunk of stream) chunks.push(chunk);
+  for await (const chunk of stream) {
+    chunks.push(chunk);
+  }
   return Buffer.concat(chunks);
-}
-
-async function saveImageFromMessage(sock, m, jid, sender) {
-  try {
-    ensureDirs();
-    const msg = unwrapMessage(m.message || {});
-    const imgMsg = msg.imageMessage;
-    if (!imgMsg) return null;
-    const buffer = await downloadMediaBuffer(imgMsg, "image");
-    if (!buffer.length) return null;
-    const id = m.key?.id || `${Date.now()}`;
-    const filePath = path.join(CACHE_DIR, `${id}.jpg`);
-    fs.writeFileSync(filePath, buffer);
-    const data = loadData();
-    const list = data.images[jid] || [];
-    list.unshift({ id, sender: jidStr(sender), filePath, caption: imgMsg.caption || "", ts: Date.now() });
-    data.images[jid] = list.slice(0, 80);
-    saveData(data);
-    return filePath;
-  } catch {
-    return null;
-  }
-}
-
-async function saveVideoFromMessage(m, jid, sender) {
-  try {
-    ensureDirs();
-    const msg = unwrapMessage(m.message || {});
-    const vidMsg = msg.videoMessage;
-    if (!vidMsg) return null;
-    const seconds = Number(vidMsg.seconds || 0);
-    if (seconds > MAX_VIDEO_DURATION_SEC) return null;
-    const buffer = await downloadMediaBuffer(vidMsg, "video");
-    if (!buffer.length) return null;
-    const id = m.key?.id || `${Date.now()}`;
-    const filePath = path.join(CACHE_DIR, `${id}.mp4`);
-    fs.writeFileSync(filePath, buffer);
-    const data = loadData();
-    const list = data.videos[jid] || [];
-    list.unshift({ id, sender: jidStr(sender), filePath, seconds, ts: Date.now(), deleted: false });
-    data.videos[jid] = list.slice(0, 50);
-    saveData(data);
-    return filePath;
-  } catch {
-    return null;
-  }
-}
-
-export async function recordIncomingMessage(sock, m) {
-  try {
-    const jid = jidStr(m?.key?.remoteJid);
-    if (!jid) return;
-    const sender = jidStr(m.key.participant) || jid;
-    const id = m.key.id;
-    const text = extractText(m);
-    const data = loadData();
-    if (id && text) {
-      const list = data.messages[jid] || [];
-      list.unshift({ id, sender, text, ts: Date.now(), deleted: false });
-      data.messages[jid] = list.slice(0, MAX_MSG_CACHE);
-      saveData(data);
-    }
-    const msg = unwrapMessage(m.message || {});
-    if (msg.imageMessage) saveImageFromMessage(sock, m, jid, sender).catch(() => {});
-    if (msg.videoMessage) saveVideoFromMessage(m, jid, sender).catch(() => {});
-  } catch {}
-}
-
-export async function markMessageDeleted(jid, stanzaId) {
-  try {
-    const chatJid = jidStr(jid);
-    if (!chatJid || !stanzaId) return;
-    const data = loadData();
-    for (const item of data.messages[chatJid] || []) {
-      if (item.id === stanzaId) item.deleted = true;
-    }
-    for (const vid of data.videos[chatJid] || []) {
-      if (vid.id === stanzaId) vid.deleted = true;
-    }
-    saveData(data);
-  } catch {}
-}
-
-export async function handleGroupParticipantsEvent(sock, ev) {
-  try {
-    const jid = jidStr(ev?.id);
-    if (!jid || !ev?.participants?.length) return;
-    const data = loadData();
-    if (data.privateMode) return;
-    if (Array.isArray(data.sleepingChats) && data.sleepingChats.includes(jid)) return;
-    const cfg = data.welcome[jid] || { welcome: true, goodbye: true };
-    for (const p of ev.participants) {
-      const pJid = jidStr(p);
-      if (!pJid) continue;
-      if (ev.action === "add" && cfg.welcome) {
-        await sock.sendMessage(jid, { text: `أهلاً وسهلاً @${jidUser(pJid)} نورت الجروب ✨`, mentions: [pJid] });
-      } else if ((ev.action === "remove" || ev.action === "leave") && cfg.goodbye) {
-        await sock.sendMessage(jid, { text: `مع السلامة @${jidUser(pJid)} 👋`, mentions: [pJid] });
-      }
-    }
-  } catch {}
-}
-
-async function askGroq(question) {
-  const apiKey = process.env.GROQ_API_KEY;
-  if (!apiKey) return "مفتاح GROQ_API_KEY مش متظبط في متغيرات Railway.";
-  const headers = { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" };
-  const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-    method: "POST",
-    headers,
-    body: JSON.stringify({
-      model: "llama-3.1-8b-instant",
-      messages: [
-        { role: "system", content: "أنت بوت واتساب ذكي ومصري دمك خفيف، رد باختصار وبالعامية المصرية." },
-        { role: "user", content: question }
-      ],
-      temperature: 0.7,
-      max_tokens: 700
-    })
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data?.error?.message || `Groq HTTP ${res.status}`);
-  return (data?.choices?.[0]?.message?.content || "").trim() || "مقدرتش أطلع رد دلوقتي.";
-}
-
-async function searchWeb(query) {
-  const url = `https://api.duckduckgo.com/?q=${encodeURIComponent(query)}&format=json&no_html=1&skip_disambig=1`;
-  const res = await fetch(url);
-  const data = await res.json().catch(() => ({}));
-  const lines = [];
-  if (data.AbstractText) lines.push(`📌 ${data.AbstractText}`);
-  if (data.AbstractURL) lines.push(`🔗 ${data.AbstractURL}`);
-  const related = (data.RelatedTopics || [])
-    .map((t) => t?.Text)
-    .filter(Boolean)
-    .slice(0, 4);
-  for (const r of related) lines.push(`• ${r}`);
-  if (!lines.length) {
-    const ai = await askGroq(`اكتب ملخص سريع ومفيد عن: ${query}`);
-    return `🔎 نتائج البحث عن *${query}*:\n\n${ai}`;
-  }
-  return `🔎 نتائج البحث عن *${query}*:\n\n${lines.join("\n")}`;
-}
-
-function parseReminderDelayMs(rawRest) {
-  const mHour = rawRest.match(/الساعة\s+(\d{1,2})(?::(\d{2}))?/i);
-  if (mHour) {
-    const now = new Date();
-    const target = new Date(now);
-    target.setHours(Number(mHour[1]), Number(mHour[2] || 0), 0, 0);
-    if (target.getTime() <= now.getTime()) target.setDate(target.getDate() + 1);
-    return { delayMs: target.getTime() - now.getTime(), label: target.toLocaleTimeString("ar-EG") };
-  }
-  const mRel = rawRest.match(/^(\d+)\s*(s|m|h|ث|د|س)\b/i);
-  if (mRel) {
-    const n = Number(mRel[1]);
-    const u = mRel[2].toLowerCase();
-    const mult = u === "s" || u === "ث" ? 1000 : u === "m" || u === "د" ? 60000 : 3600000;
-    return { delayMs: n * mult, label: `${n}${u}` };
-  }
-  return null;
-}
-
-function scheduleReminder(sock, jid, sender, delayMs, messageText, label) {
-  const safeDelay = Math.min(delayMs, 24 * 60 * 60 * 1000);
-  setTimeout(async () => {
-    try {
-      await sock.sendMessage(jid, {
-        text: `⏰ تذكير (${label}) لـ @${jidUser(sender)}:\n${messageText}`,
-        mentions: [sender]
-      });
-    } catch {}
-  }, safeDelay);
 }
 
 async function runFfmpegTemp(args, inputBuf, inputExt, outputExt) {
@@ -998,6 +969,39 @@ async function runFfmpegTemp(args, inputBuf, inputExt, outputExt) {
     try { fs.unlinkSync(inPath); } catch {}
     try { fs.unlinkSync(outPath); } catch {}
   }
+}
+
+async function removeBackgroundHybrid(buf) {
+  const apiUrl = (process.env.BG_API_URL || "https://api.remove.bg/v1.0/removebg").trim();
+  const apiKey = (process.env.BG_API_KEY || process.env.REMOVEBG_API_KEY || "").trim();
+
+  if (apiKey) {
+    try {
+      const form = new FormData();
+      form.append("image_file", new Blob([buf], { type: "image/jpeg" }), "image.jpg");
+      form.append("size", "auto");
+      const res = await fetch(apiUrl, {
+        method: "POST",
+        headers: { "X-Api-Key": apiKey },
+        body: form,
+        signal: AbortSignal.timeout(25000)
+      });
+      if (res.ok) {
+        return {
+          buffer: Buffer.from(await res.arrayBuffer()),
+          engine: "BG_API"
+        };
+      }
+    } catch {}
+  }
+
+  const png = await runFfmpegTemp(
+    ["-vf", "format=rgba,colorkey=0xFFFFFF:0.18:0.12,colorkey=0x000000:0.16:0.10", "-frames:v", "1"],
+    buf,
+    "jpg",
+    "png"
+  );
+  return { buffer: png, engine: "FFMPEG_LOCAL" };
 }
 
 async function downloadWithYtDlp(url, audioOnly = false) {
@@ -1016,41 +1020,186 @@ async function downloadWithYtDlp(url, audioOnly = false) {
 
   const prefix = `dl_${stamp}.`;
   const file = fs.readdirSync(CACHE_DIR).find((f) => f.startsWith(prefix) && !f.endsWith(".part"));
-  if (!file) throw new Error("NO_OUTPUT_FILE");
+  if (!file) {
+    throw new Error("NO_OUTPUT_FILE");
+  }
   return path.join(CACHE_DIR, file);
 }
 
-const botSpamCount = new Map();
-const botLock = new Map();
-const inquiryWaiting = new Map();
-const marriageMap = new Map();
-const xoGames = new Map();
-const activeSessions = new Set();
+async function askGroq(question, sys = "أنت بوت واتساب ذكي ومصري دمك خفيف، رد باختصار وبالعامية المصرية.") {
+  const apiKey = process.env.GROQ_API_KEY;
+  if (!apiKey) {
+    return "مفتاح GROQ_API_KEY مش متظبط في متغيرات Railway.";
+  }
+  const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      model: "llama-3.1-8b-instant",
+      messages: [
+        { role: "system", content: sys },
+        { role: "user", content: question }
+      ],
+      temperature: 0.7,
+      max_tokens: 900
+    })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data?.error?.message || `Groq HTTP ${res.status}`);
+  }
+  return (data?.choices?.[0]?.message?.content || "").trim() || "مقدرتش أطلع رد دلوقتي.";
+}
 
-const mafiaGames = new Map();
-const forbiddenGames = new Map();
-const movieGames = new Map();
-const duels = new Map();
+async function searchWeb(query) {
+  const url = `https://api.duckduckgo.com/?q=${encodeURIComponent(query)}&format=json&no_html=1&skip_disambig=1`;
+  const res = await fetch(url);
+  const data = await res.json().catch(() => ({}));
+  const lines = [];
+  if (data.AbstractText) {
+    lines.push(`📌 ${data.AbstractText}`);
+  }
+  if (data.AbstractURL) {
+    lines.push(`🔗 ${data.AbstractURL}`);
+  }
+  const related = (data.RelatedTopics || [])
+    .map((t) => t?.Text)
+    .filter(Boolean)
+    .slice(0, 4);
+  for (const r of related) {
+    lines.push(`• ${r}`);
+  }
+  if (!lines.length) {
+    const ai = await askGroq(`اكتب ملخص سريع ومفيد عن: ${query}`);
+    return `🔎 نتائج البحث عن *${query}*:\n\n${ai}`;
+  }
+  return `🔎 نتائج البحث عن *${query}*:\n\n${lines.join("\n")}`;
+}
 
-const FORBIDDEN_LETTERS = ["ا", "م", "ر", "س", "ل", "ن"];
-const MOVIE_BANK = [
-  { clue: "أنا مش خايف منك.. أنا خايف عليك", answer: "الناظر" },
-  { clue: "إحنا بتوع الأتوبيس", answer: "الحريف" },
-  { clue: "اللي اختشوا ماتوا", answer: "إسكندرية ليه" },
-  { clue: "جزيرة ديناصورات وعالم مفقود بره الزمن", answer: "العالم المفقود" }
-];
+function parseReminderDelayMs(rawRest) {
+  const mHour = rawRest.match(/الساعة\s+(\d{1,2})(?::(\d{2}))?/i);
+  if (mHour) {
+    const now = new Date();
+    const target = new Date(now);
+    target.setHours(Number(mHour[1]), Number(mHour[2] || 0), 0, 0);
+    if (target.getTime() <= now.getTime()) {
+      target.setDate(target.getDate() + 1);
+    }
+    return { delayMs: target.getTime() - now.getTime(), label: target.toLocaleTimeString("ar-EG") };
+  }
+  const mRel = rawRest.match(/^(\d+)\s*(s|m|h|ث|د|س)\b/i);
+  if (mRel) {
+    const n = Number(mRel[1]);
+    const u = mRel[2].toLowerCase();
+    const mult = u === "s" || u === "ث" ? 1000 : u === "m" || u === "د" ? 60000 : 3600000;
+    return { delayMs: n * mult, label: `${n}${u}` };
+  }
+  return null;
+}
 
-const JOKES = [
-  "مرة واحد بخيل اشترى قلم رصاص عشان يكتب بيه ويمسحه ويكتبه تاني.",
-  "محشش سأل صاحبه: إنت اسمك إيه؟ قاله أحمد. قاله: طب واللي جنبك؟ قاله: أحمد. قاله: إنتوا عيلة؟",
-  "مرة مدرس سأل طالب: لو معاك 5 تفاحات أديت صاحبك 2 يبقى معاك كام؟ قاله: 5، قاله ليه؟ قاله مش هديله حاجة."
-];
-const ADVICE = ["متديش حد أكبر من حجمه، وركّز على شغلك ونفسك.", "الهدوء وقت الغضب بيوفّر عليك كلام هتندم عليه بعدين."];
-const RELIGIOUS = ["صلّ على النبي ﷺ ❤️", "سبحان الله وبحمده، سبحان الله العظيم."];
-const HORROR = ["قفل النور ونام، بس سمع صوت نفسه بيتنفس من تحت السرير للمرة التانية."];
-const WOULD_YOU_RATHER = ["لو خيروك: تعيش من غير نت شهر ولا من غير موبايل أسبوع؟"];
-const TRUTH_QUESTIONS = ["إيه أكتر حاجة كذبت فيها الأسبوع ده؟"];
-const SCANDALS = ["بيقولوا أول ما بيصحى بينسى هو فين لمدة 5 دقايق."];
+export async function recordIncomingMessage(sock, m) {
+  try {
+    const jid = jidStr(m?.key?.remoteJid);
+    if (!jid) {
+      return;
+    }
+    const sender = jidStr(m.key.participant) || jid;
+    const text = extractText(m);
+    const data = loadData();
+    if (m.key.id && text) {
+      const list = data.messages[jid] || [];
+      list.unshift({ id: m.key.id, sender, text, ts: Date.now(), deleted: false });
+      data.messages[jid] = list.slice(0, MAX_MSG_CACHE);
+    }
+    const msg = unwrapMessage(m.message || {});
+    if (msg.imageMessage) {
+      const buf = await downloadMediaBuffer(msg.imageMessage, "image");
+      if (buf.length) {
+        ensureDirs();
+        const fp = path.join(CACHE_DIR, `${m.key.id || Date.now()}.jpg`);
+        fs.writeFileSync(fp, buf);
+        const list = data.images[jid] || [];
+        list.unshift({ id: m.key.id || `${Date.now()}`, sender, filePath: fp, ts: Date.now() });
+        data.images[jid] = list.slice(0, 80);
+      }
+    }
+    if (msg.videoMessage && Number(msg.videoMessage.seconds || 0) <= MAX_VIDEO_DURATION_SEC) {
+      const buf = await downloadMediaBuffer(msg.videoMessage, "video");
+      if (buf.length) {
+        ensureDirs();
+        const fp = path.join(CACHE_DIR, `${m.key.id || Date.now()}.mp4`);
+        fs.writeFileSync(fp, buf);
+        const list = data.videos[jid] || [];
+        list.unshift({
+          id: m.key.id || `${Date.now()}`,
+          sender,
+          filePath: fp,
+          seconds: Number(msg.videoMessage.seconds || 0),
+          ts: Date.now(),
+          deleted: false
+        });
+        data.videos[jid] = list.slice(0, 50);
+      }
+    }
+    saveData(data);
+  } catch {}
+}
+
+export async function markMessageDeleted(jid, stanzaId) {
+  try {
+    const chatJid = jidStr(jid);
+    if (!chatJid || !stanzaId) {
+      return;
+    }
+    const data = loadData();
+    for (const item of data.messages[chatJid] || []) {
+      if (item.id === stanzaId) {
+        item.deleted = true;
+      }
+    }
+    for (const vid of data.videos[chatJid] || []) {
+      if (vid.id === stanzaId) {
+        vid.deleted = true;
+      }
+    }
+    saveData(data);
+  } catch {}
+}
+
+export async function handleGroupParticipantsEvent(sock, ev) {
+  try {
+    const jid = jidStr(ev?.id);
+    if (!jid || !ev?.participants?.length) {
+      return;
+    }
+    const data = loadData();
+    if (data.privateMode || (data.sleepingChats || []).includes(jid)) {
+      return;
+    }
+    const subject = (await sock.groupMetadata(jid).catch(() => null))?.subject || "الجروب";
+    const cfg = data.welcome[jid] || { welcome: true, goodbye: true };
+    for (const p of ev.participants) {
+      const pJid = jidStr(p);
+      if (!pJid) {
+        continue;
+      }
+      if (ev.action === "add" && cfg.welcome) {
+        await sock.sendMessage(jid, {
+          text: `🌟 أهلاً بك في *${subject}* يا @${jidUser(pJid)}\n🔗 ${CHANNEL_URL}`,
+          mentions: [pJid]
+        });
+      } else if ((ev.action === "remove" || ev.action === "leave") && cfg.goodbye) {
+        await sock.sendMessage(jid, {
+          text: `💔 مع السلامة من *${subject}* يا @${jidUser(pJid)}\n🔗 ${CHANNEL_URL}`,
+          mentions: [pJid]
+        });
+      }
+    }
+  } catch {}
+}
 
 function renderBoard(board) {
   const sym = (v, i) => (v ? (v === "X" ? "❌" : "⭕") : `${i + 1}`);
@@ -1060,212 +1209,61 @@ function renderBoard(board) {
     `${sym(board[6], 6)} | ${sym(board[7], 7)} | ${sym(board[8], 8)}`
   ].join("\n");
 }
+
 function checkWinner(b) {
-  const lines = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
-  for (const [a,c,d] of lines) if (b[a] && b[a] === b[c] && b[a] === b[d]) return b[a];
+  const lines = [
+    [0, 1, 2], [3, 4, 5], [6, 7, 8],
+    [0, 3, 6], [1, 4, 7], [2, 5, 8],
+    [0, 4, 8], [2, 4, 6]
+  ];
+  for (const [a, c, d] of lines) {
+    if (b[a] && b[a] === b[c] && b[a] === b[d]) {
+      return b[a];
+    }
+  }
   return b.every(Boolean) ? "DRAW" : null;
 }
-function done(jid, cmd) { console.log("EXTRA_CMD_OK:", jid, cmd); return true; }
 
-function buildAllCommandsMenu() {
-  return [
-    "𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋",
-    "",
-    "📜 *قائمة الأوامر الـ 88 (ZAINO BOT)* 🩸",
-    "━━━━━━━━━━━━━━━━━━━━",
-    "",
-    "📌 *القوائم والتحكم:*",
-    "1. 📜 .اوامر",
-    "2. 🗂️ .امر",
-    "3. 🛑 .وقف",
-    "4. 📂 .حاله_كرتش",
-    "4.5 🛠️ .فحص_مكتبات",
-    "4.6 😴 .بوت نام — البوت يسكت وميتكلمش خالص",
-    "4.7 ⏰ .بوت اصحي — البوت يتكلم ويرجع يشتغل",
-    "4.8 🔐 .بوت خاص — وضع خاص للي عامل التنصيب فقط",
-    "",
-    "💥 *الكراش والسبام:*",
-    `5. ⚠️ .كراش تدمير <10-${MAX_QUEUE_COUNT}>`,
-    `6. 🩸 .كراش <10-${MAX_QUEUE_COUNT}>`,
-    `7. ⚡ .كرتش <${MIN_KARTESH_COUNT}-${MAX_KARTESH_COUNT}>`,
-    `8. 🔥 .كراتش <${MIN_KARTESH_COUNT}-${MAX_KARTESH_COUNT}>`,
-    `9. 🦅 .طير <10-${MAX_TAYAR_COUNT}>`,
-    `10. 🪨 .رخامهه [عدد - حد أقصى ${MAX_RAKHAMA100_COUNT}]`,
-    "11. 🧱 .رخامه [عدد]",
-    "12. ⚡ .رشق",
-    "13. 🚀 .رشقق",
-    "",
-    "🛡️ *إدارة الجروبات:*",
-    "14. 📣 منشن",
-    "15. 🚪 .برا",
-    "16. 🥾 .طرد",
-    "17. 🔇 .كتم",
-    "18. 🔊 .الغاء_كتم",
-    "19. ⬆️ .رول",
-    "20. ⬇️ .خفض",
-    "21. 🔒 .قفل_الجروب",
-    "22. 🔓 .فتح_الجروب",
-    "23. ✨ .ترحيب",
-    "24. 👋 .وداع",
-    "25. 🧹 .زرف",
-    "26. 📋 .لصق الجروب",
-    "",
-    "🎬 *الميديا والاسترجاع:*",
-    "27. 🧩 .ستيكر",
-    "28. 🎙️ .ستيكر صوتي",
-    "29. 🖼️ .ازاله خلفيه",
-    "30. 🎞️ .ايديت",
-    "31. 🎵 .mp3 <لينك>",
-    "32. ✂️ .شيل",
-    "33. 📸 .سحب_صوره",
-    "34. 👁️ .عرض",
-    "35. 💬 .استرجاع_رسائل",
-    "36. 🗃️ .استرجاع_صوره",
-    "37. 📹 .استرجاع فيديو",
-    "",
-    "🤖 *الذكاء والأدوات والتذكيرات:*",
-    "38. 🧠 .ai <سؤال>",
-    "39. 🔎 .بحث <موضوع>",
-    "40. ⏰ .زكرني <وقت/الساعة> <رسالة>",
-    "41. 🌐 .ترجمه <نص>",
-    "42. 🔁 .عكس <نص>",
-    "43. 🎲 .اختار <خيارات>",
-    "44. 🔗 .رابط <لينك>",
-    "45. 📡 ping",
-    "46. ℹ️ معلومات",
-    "47. 🖥️ .جلسات",
-    "48. 🕒 .وقت",
-    "49. 📅 .تاريخ",
-    "50. ⚙️ .حاله_السيرفر",
-    "51. 👑 .المطور",
-    "52. 🔔 .تذكيرات",
-    "53. 📝 .ملخص",
-    "54. 📜 .قوانين",
-    "55. 🏘️ .معلومات_الجروب",
-    "56. 🏷️ .نسخه",
-    "",
-    "💰 *النقاط والاقتصاد:*",
-    "57. 🪪 .بروفايلي",
-    "58. 🎁 .مكافاه",
-    "59. 🏦 .بنك",
-    "60. 💸 .تحويل <عدد>",
-    "61. 🏆 .توب",
-    "62. 🛡️ .درع",
-    "63. 🕵️ .سرقه",
-    "",
-    "🎮 *الألعاب والتسلية (جماعي + 1 ضد 1):*",
-    "64. ❌⭕ xo + 1-9",
-    "65. 🎯 .نرد",
-    "66. 🪙 .عمله",
-    "67. 😂 .نكته",
-    "68. 💡 .انصحني",
-    "69. 🕌 .ديني",
-    "70. 👻 .رعب",
-    "71. 🤔 .لو_خيروك",
-    "72. ❓ .لعبه_اسئله",
-    "73. 😬 .فضيحه",
-    "74. 🚨 .تحقيق",
-    "75. 🔮 .تنبؤ",
-    "76. 🎂 .خمن_عمري",
-    "77. 🍀 .حظك",
-    "78. ❤️ .حب",
-    "79. 🤝 .تعاف",
-    "80. 🪵 .لوح",
-    "81. 🔊 .صوت",
-    "82. 📱 .اظهار_رقم",
-    "83. 🤪 .نسبه_غباء",
-    "84. 🧠 .نسبه_ذكاء",
-    "85. 🗣️ .نسبه_هبد",
-    "86. 🧩 .فزوره / .لغز",
-    "87. 🤲 .دعاء / .اذكار",
-    "88. ⚖️ .مقارنه / .مزاج / .طاقه / .بطاريه / .شحن / .سؤال_عشوائي / .مين_حبيبي / .مراتي / .طلقي",
-    "89. 🚫 .ممنوع",
-    "90. 🎬 .فيلم / .مين_قالها",
-    "91. 🕵️‍♂️ .مافيا / .تصويت 1-4",
-    "92. ⚔️ .غاره @شخص",
-    "93. 🥊 .مبارزه @شخص [رهان] / .قبول / .رفض / .ضرب / .مراوغه",
-    "94. 🔫 .روليت_روسي @شخص",
-    "95. 🎲 .رهان_نرد @شخص [نقط]",
-    "",
-    "💬 *الردود السريعة:*",
-    "• .نور_عيوني | .زين_بيحب_رينو | .بحبك_اوي_يرنودتي | .بحبك | .مش_بحبك | .زهقان | .مجال | .زينو | .عمك | .استفسار | .بوت",
-    "━━━━━━━━━━━━━━━━━━━━",
-    CHANNEL_URL
-  ].join("\n");
+function done(jid, cmd) {
+  console.log("EXTRA_CMD_OK:", jid, cmd);
+  return true;
 }
 
-function buildUnifiedCommandsMenu() {
-  return [
-    "📋 *قائمة أوامر ZAINO BOT الموحدة*",
-    "━━━━━━━━━━━━━━━━━━━━",
+function buildCommandsMenu() {
+  const lines = [
+    "══════════════════════════",
+    "𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     MORNING  ONE",
+    "POWER BY ZAINO   🔋",
+    `📜 *قائمة الأوامر الكاملة (1 - ${KNOWN_COMMANDS.length})*`,
+    "══════════════════════════",
     "",
-    "1️⃣ *السبام والكراش:*",
-    "1. `.وقف` — إيقاف فوري لأي طابور",
-    `2. ⚠️📢⚠️🩸 \`.كراش تدمير <10-${MAX_QUEUE_COUNT}>\` — عد 5 ثواني + موجة صاروخ`,
-    `3. ⚠️📢⚠️🩸 \`.كراش <10-${MAX_QUEUE_COUNT}>\` — عد 5 ثواني + كراش صاروخ`,
-    `4. ⚠️📢⚠️🩸 \`.كرتش / .كراتش <${MIN_KARTESH_COUNT}-${MAX_KARTESH_COUNT}>\` — كرتش مكدس تقيل من مجلد تي`,
-    `5. \`.طير <10-${MAX_TAYAR_COUNT}>\` — طيران مرقم صاروخ`,
-    "6. `.رخامه [عدد]` — رخامة (افتراضي 20)",
-    `7. \`.رخامهه [عدد]\` — ZAINO EL MAGAL (افتراضي 100، أقصى ${MAX_RAKHAMA100_COUNT})`,
-    "8. `.رشق` / `.رشقق` — رشق تفاعلات سريع",
+    ...KNOWN_COMMANDS.map((c, i) => `${i + 1}. ${c}`),
     "",
-    "2️⃣ *إدارة الجروبات:*",
-    "9. `منشن` — منشن الجميع",
-    "10. `.برا` / `.طرد` — طرد عضو",
-    "11. `.كتم` / `.الغاء_كتم` — كتم وفك كتم",
-    "12. `.رول` — ترقية مشرف",
-    "13. `.خفض` — تنزيل مشرف",
-    "14. `.قفل_الجروب` / `.فتح_الجروب` — قفل وفتح",
-    "15. `.ترحيب` / `.وداع` — ترحيب ووداع",
-    "16. `.زرف` — تفريغ الجروب",
-    "17. `.لصق` / `.لصق الجروب` — نسخ/لصق الجروب 😋",
-    "",
-    "3️⃣ *الميديا والاسترجاع (للمطورين):*",
-    "18. `.ستيكر` — ريبلاي صورة/فيديو → ملصق",
-    "19. `.ستيكر صوتي` — ريبلاي فيديو → صوت + ملصق",
-    "20. `.ازاله خلفيه` — إزالة خلفية صورة",
-    "21. `.ايديت` — إيديت قوي للفيديو",
-    "22. `.mp3 <لينك>` — تحميل صوت (yt-dlp)",
-    "23. `.رابط <لينك>` — تحميل فيديو (yt-dlp)",
-    "24. `.شيل` — إزالة علامة مائية من فيديو 😋",
-    "25. `.سحب_صوره` / `.عرض` — سحب وعرض صورة",
-    "26. `.استرجاع_رسائل` — استرجاع رسائل",
-    "27. `.استرجاع_صوره` — *(مطورين فقط)* استرجاع صورة",
-    "28. `.استرجاع فيديو` — *(مطورين فقط، أقل من دقيقتين)* استرجاع فيديو 😋",
-    "",
-    "4️⃣ *الذكاء والأدوات والتذكيرات:*",
-    "29. `.ai <سؤال>` — ذكاء اصطناعي",
-    "30. `.بحث <موضوع>` — بحث على الإنترنت",
-    "31. `.زكرني <وقت/الساعة> <رسالة>` — تذكير مجدول",
-    "32. `.ترجمه <نص>` — ترجمة سريعة",
-    "33. `.عكس` / `.اختار` / `.وقت` / `.تاريخ` / `ping` / `.جلسات` / `.فحص_مكتبات`",
-    "",
-    "5️⃣ *النقاط والألعاب والتسلية:*",
-    "34. `xo` + `1-9` — لعبة XO",
-    "35. `.بروفايلي` / `.توب` / `.تحويل` / `.بنك` / `.مكافاه` / `.درع` / `.سرقه`",
-    "36. `.نكته` / `.انصحني` / `.ديني` / `.رعب` / `.فضيحه` / `.تحقيق` / `.نسب`",
-    "37. `.ممنوع` / `.فيلم` / `.مافيا` / `.غاره` / `.مبارزه` / `.روليت_روسي` / `.رهان_نرد`",
-    "",
-    "6️⃣ *التحكم في البوت:*",
-    "38. `.بوت نام` / `.بوت اصحي` / `.بوت خاص`",
-    "━━━━━━━━━━━━━━━━━━━━"
-  ].join("\n");
+    "══════════════════════════",
+    CHANNEL_URL
+  ];
+  return lines.join("\n");
 }
 
 export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhone }) {
   const jid = jidStr(rawJid) || jidStr(m?.key?.remoteJid);
-  if (!jid) return false;
-  if (isDuplicateMessage(m, jid)) return true;
+  if (!jid) {
+    return false;
+  }
+  if (isDuplicateMessage(m, jid)) {
+    return true;
+  }
 
   attachChatDeleteWatchers(sock);
   recordIncomingMessage(sock, m).catch(() => {});
-  if (cleanPhone) activeSessions.add(cleanPhone);
+  if (cleanPhone) {
+    activeSessions.add(cleanPhone);
+  }
 
   const raw = norm(txt);
   const cmd = raw.toLowerCase();
   const isGroup = jid.endsWith("@g.us");
   const sender = jidStr(m?.key?.participant) || jid;
-  const owner = isOwner(m, sender, cleanPhone);
   const installerOwner = isInstallerOwner(m, sender, cleanPhone);
   const quoted = getQuotedMedia(m);
   const quotedTarget = getTarget(m);
@@ -1276,9 +1274,10 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   const senderMeta = isGroup ? await sock.groupMetadata(jid).catch(() => null) : null;
   const senderIsDev = isProtectedDeveloper(sender, cleanPhone, senderMeta);
 
-  // أوامر التحكم في وضع الخاص والنوم والصحوة
   if (cmd === ".بوت خاص" || cmd === "بوت خاص") {
-    if (!installerOwner) return true;
+    if (!installerOwner) {
+      return true;
+    }
     const arg = raw.replace(/^\.?بوت\s+خاص\s*/i, "").trim().toLowerCase();
     if (arg === "ايقاف" || arg === "الغاء" || arg === "off" || arg === "قفل") {
       data.privateMode = false;
@@ -1301,30 +1300,36 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   }
 
   if (cmd === ".بوت نام" || cmd === "بوت نام") {
-    if (!installerOwner) return true;
+    if (!installerOwner) {
+      return true;
+    }
     sleepingSet.add(jid);
     data.sleepingChats = Array.from(sleepingSet);
     saveData(data);
-    await sock.sendMessage(jid, { text: "تمام، هنام ومش هتكلم خالص 😴" }, { quoted: m });
+    await sock.sendMessage(jid, { text: "تمام، هنام ومش هتكلم خالص غير لما تقول بوت اصحي 😴" }, { quoted: m });
     return done(jid, ".بوت نام");
   }
 
   if (cmd === ".بوت اصحي" || cmd === "بوت اصحي" || cmd === ".بوت اصحى" || cmd === "بوت اصحى") {
-    if (!installerOwner) return true;
+    if (!installerOwner) {
+      return true;
+    }
     sleepingSet.delete(jid);
     data.sleepingChats = Array.from(sleepingSet);
     saveData(data);
-    await sock.sendMessage(jid, { text: "صحيت ورجعت أشتغل ✅" }, { quoted: m });
+    await sock.sendMessage(jid, { text: "صحيت ورجعت أشتغل ⚡" }, { quoted: m });
     return done(jid, ".بوت اصحي");
   }
 
-  // لو وضع البوت الخاص مفعّل، البوت ميردش على أي حد غير اللي عامل التنصيب
   if (data.privateMode && !installerOwner) {
     return true;
   }
 
-  // لو البوت نايم في هذا الشات، يسكت وميتكلمش خالص
   if (sleepingSet.has(jid)) {
+    return true;
+  }
+
+  if (!acquireGroupLeaderLock(jid, m?.key?.id)) {
     return true;
   }
 
@@ -1346,27 +1351,30 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     pendingCmds.delete(pendingKey);
   }
 
-  if (btnId.startsWith("cancel_cmd:") || (pending && ["الغاء", "إلغاء", "الغاء الامر", "إلغاء الأمر"].includes(cmd))) {
+  if (
+    btnId.startsWith("cancel_cmd:") ||
+    (pending && ["الغاء", "إلغاء", "الغاء الامر", "إلغاء الأمر"].includes(cmd))
+  ) {
     pendingCmds.delete(pendingKey);
-    return await sock.sendMessage(jid, { text: "تم إلغاء الأمر ✅" }, { quoted: m }), done(jid, "cancel_cmd");
+    await sock.sendMessage(jid, { text: "تم إلغاء الأمر ✅" }, { quoted: m });
+    return done(jid, "cancel_cmd");
   }
-  if (btnId.startsWith("run_cmd:") || (pending && ["تنفيذ", "نفذ", "تنفيذ الامر", "تنفيذ الأمر"].includes(cmd))) {
+
+  if (
+    btnId.startsWith("run_cmd:") ||
+    (pending && ["تنفيذ", "نفذ", "تنفيذ الامر", "تنفيذ الأمر"].includes(cmd))
+  ) {
     const saved = pendingCmds.get(pendingKey);
     pendingCmds.delete(pendingKey);
-    if (!saved) return await sock.sendMessage(jid, { text: "انتهت مهلة التأكيد، اكتب الأمر تاني." }, { quoted: m }), done(jid, "run_cmd_expired");
+    if (!saved) {
+      await sock.sendMessage(jid, { text: "انتهت مهلة التأكيد، اكتب الأمر تاني." }, { quoted: m });
+      return done(jid, "run_cmd_expired");
+    }
     return await handleExtraCommands({ sock, m, jid, txt: saved.text, cleanPhone });
   }
 
-  if ([".اوامر", "اوامر", ".هيلب", "!help"].includes(cmd)) {
-    const out = buildUnifiedCommandsMenu();
-    for (let i = 0; i < out.length; i += 2600) {
-      await sock.sendMessage(jid, { text: out.slice(i, i + 2600) }, { quoted: m });
-    }
-    return done(jid, ".اوامر");
-  }
-
-  if ([".امر", "امر"].includes(cmd)) {
-    const out = buildAllCommandsMenu();
+  if ([".اوامر", ".امر", "اوامر", "امر", ".هيلب", "!help"].includes(cmd)) {
+    const out = buildCommandsMenu();
     for (let i = 0; i < out.length; i += 2600) {
       await sock.sendMessage(jid, { text: out.slice(i, i + 2600) }, { quoted: m });
     }
@@ -1374,6 +1382,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   }
 
   if (cmd === ".فحص_مكتبات") {
+    await sock.sendMessage(jid, { text: execBanner(".فحص_مكتبات", "فحص أدوات السيرفر ffmpeg و yt-dlp و python3") }, { quoted: m });
     const check = async (bin, args) => {
       try {
         const { stdout } = await execFileAsync(bin, args, { timeout: 10000 });
@@ -1387,7 +1396,8 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       check("yt-dlp", ["--version"]),
       check("python3", ["--version"])
     ]);
-    return await sock.sendMessage(jid, { text: lines.join("\n") }, { quoted: m }), done(jid, ".فحص_مكتبات");
+    await sock.sendMessage(jid, { text: lines.join("\n") }, { quoted: m });
+    return done(jid, ".فحص_مكتبات");
   }
 
   if (cmd === ".وقف" || cmd === "وقف") {
@@ -1395,7 +1405,8 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     const msg = prevJob
       ? `تم إيقاف (${prevJob.label}) عند ${prevJob.sent}/${prevJob.total} ✅`
       : "تم إيقاف الإرسال في هذا الشات ✅";
-    return await sock.sendMessage(jid, { text: msg }, { quoted: m }), done(jid, ".وقف");
+    await sock.sendMessage(jid, { text: msg }, { quoted: m });
+    return done(jid, ".وقف");
   }
 
   if (cmd === ".حاله_كرتش" || cmd === ".حالة_كرتش") {
@@ -1408,16 +1419,71 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       ...(stats.details.length ? stats.details : ["• لا توجد ملفات .txt (يتم استخدام fallback)"]),
       "• تم مسح وإعادة تحميل الكاش ✅"
     ].join("\n");
-    return await sock.sendMessage(jid, { text: msg }, { quoted: m }), done(jid, ".حاله_كرتش");
+    await sock.sendMessage(jid, { text: msg }, { quoted: m });
+    return done(jid, ".حاله_كرتش");
   }
 
-  // .كراش تدمير <10-5000> — عد 5 ثواني + صاروخ
+  if (cmd === ".نسخ الجروب" || cmd === ".نسخ") {
+    if (!isGroup) {
+      await sock.sendMessage(jid, { text: "الأمر ده للجروبات فقط." }, { quoted: m });
+      return done(jid, ".نسخ الجروب");
+    }
+    await sock.sendMessage(jid, { text: execBanner(".نسخ الجروب", "نسخ وحفظ جميع أرقام أعضاء الجروب") }, { quoted: m });
+    const gMeta = senderMeta || (await sock.groupMetadata(jid));
+    const phones = [
+      ...new Set(
+        (gMeta.participants || [])
+          .map((p) => normalizePhoneEG(p.phoneNumber || p.jid || p.id))
+          .filter(Boolean)
+      )
+    ];
+    data.copiedGroups[jid] = {
+      subject: gMeta.subject || "الجروب",
+      phones
+    };
+    saveData(data);
+    await sock.sendMessage(jid, { text: `✅ تم نسخ ${phones.length} رقم من *${gMeta.subject || "الجروب"}*.` }, { quoted: m });
+    return done(jid, ".نسخ الجروب");
+  }
+
+  if (cmd === ".لصق الجروب" || cmd === ".لصق" || cmd === "لصق الجروب") {
+    const g = data.copiedGroups[jid];
+    if (!g?.phones?.length) {
+      await sock.sendMessage(jid, { text: "نفّذ أمر *.نسخ الجروب* الأول عشان أقدر أبعت الأرقام." }, { quoted: m });
+      return done(jid, ".لصق الجروب");
+    }
+    const text = [
+      `📋 *أرقام ${g.subject}* (${g.phones.length} رقم):`,
+      ...g.phones.map((x, i) => `${i + 1}. +${x}`)
+    ].join("\n");
+    await sock.sendMessage(jid, { text }, { quoted: m });
+    return done(jid, ".لصق الجروب");
+  }
+
+  if (cmd.startsWith(".سكربت")) {
+    const q = raw.replace(/^\.سكربت\s*/i, "").trim();
+    if (!q) {
+      await sock.sendMessage(jid, { text: "اكتب: .سكربت <فكرة الكود أو الشرح>" }, { quoted: m });
+      return done(jid, ".سكربت");
+    }
+    await sock.sendMessage(jid, { text: execBanner(".سكربت", "كتابة مقتطف كود وشرح مصري سريع") }, { quoted: m });
+    const res = await askGroq(
+      `اكتب مقتطف كود نظيف وشرح سريع بالمصري عن: ${q}`,
+      "أنت مبرمج شاطر تكتب كود مختصر ومنظم مع شرح سريع بالعامية المصرية."
+    );
+    await sock.sendMessage(jid, { text: res }, { quoted: m });
+    return done(jid, ".سكربت");
+  }
+
   const crashDestroyMatch = raw.match(/^\.كراش\s+تدمير(?:\s+(\d+))?$/i);
   if (crashDestroyMatch) {
-    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "crash_destroy")) return true;
+    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "crash_destroy")) {
+      return true;
+    }
     const rawNum = crashDestroyMatch[1] ? Number(crashDestroyMatch[1]) : NaN;
     if (!Number.isFinite(rawNum) || rawNum < MIN_QUEUE_COUNT) {
-      return await sock.sendMessage(jid, { text: `أقل عدد 10 وأعلى عدد ${MAX_QUEUE_COUNT}، مثال: .كراش تدمير 20` }, { quoted: m }), done(jid, ".كراش تدمير");
+      await sock.sendMessage(jid, { text: `أقل عدد 10 وأعلى عدد ${MAX_QUEUE_COUNT}، مثال: .كراش تدمير 20` }, { quoted: m });
+      return done(jid, ".كراش تدمير");
     }
     const count = clampQueueCount(rawNum, MIN_QUEUE_COUNT, MAX_QUEUE_COUNT);
     const destroyBody = getCrashDestroyBody();
@@ -1427,47 +1493,41 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       count,
       ".كراش تدمير",
       "موجة التدمير الشاملة على الجلسة ⚠️📢🩸",
-      (i) => i === 0
-        ? { content: { text: CRASH_DESTROY_INTRO } }
-        : { content: { text: `[${i}/${count}]\n${destroyBody}` } },
+      (i) => (i === 0 ? { content: { text: CRASH_DESTROY_INTRO } } : { content: { text: `[${i}/${count}]\n${destroyBody}` } }),
       m,
       220
     );
     return done(jid, ".كراش تدمير");
   }
 
-  // .كرتش / .كراتش <1-30> — مكدس تقيل بدون مسافات من مجلد تي
   const karteshMatch = raw.match(/^\.كر[ا]?تش(?:\s+(\d+))?$/i);
   if (karteshMatch) {
-    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "kartesh")) return true;
-    const rawNum = karteshMatch[1] ? Number(karteshMatch[1]) : 10;
-    if (!Number.isFinite(rawNum) || rawNum < MIN_KARTESH_COUNT) {
-      return await sock.sendMessage(jid, { text: `أقل عدد ${MIN_KARTESH_COUNT} وأعلى عدد ${MAX_KARTESH_COUNT}، مثال: .كرتش 15` }, { quoted: m }), done(jid, ".كرتش");
+    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "kartesh")) {
+      return true;
     }
+    const rawNum = karteshMatch[1] ? Number(karteshMatch[1]) : 10;
     const count = clampQueueCount(rawNum, MIN_KARTESH_COUNT, MAX_KARTESH_COUNT);
-    const total = count + 1;
     sendRocketQueue(
       sock,
       jid,
-      total,
-      (i) => i === 0
-        ? { content: { text: KARTESH_INTRO } }
-        : { content: { text: getKarteshBody(i - 1) } },
+      count + 1,
+      (i) => (i === 0 ? { content: { text: KARTESH_INTRO } } : { content: { text: getKarteshBody(i - 1) } }),
       m,
       160,
-      0,
       ".كرتش"
     );
     return done(jid, ".كرتش");
   }
 
-  // .كراش <10-5000> — عد 5 ثواني + صاروخ
   const crashMatch = raw.match(/^\.كراش(?:\s+(\d+))?$/i);
   if (crashMatch) {
-    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "crash")) return true;
+    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "crash")) {
+      return true;
+    }
     const rawNum = crashMatch[1] ? Number(crashMatch[1]) : NaN;
     if (!Number.isFinite(rawNum) || rawNum < MIN_QUEUE_COUNT) {
-      return await sock.sendMessage(jid, { text: `أقل عدد 10 وأعلى عدد ${MAX_QUEUE_COUNT}، مثال: .كراش 30` }, { quoted: m }), done(jid, ".كراش");
+      await sock.sendMessage(jid, { text: `أقل عدد 10 وأعلى عدد ${MAX_QUEUE_COUNT}، مثال: .كراش 30` }, { quoted: m });
+      return done(jid, ".كراش");
     }
     const count = clampQueueCount(rawNum, MIN_QUEUE_COUNT, MAX_QUEUE_COUNT);
     runCountdownAndRocket(
@@ -1476,22 +1536,22 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       count,
       ".كراش",
       "اختراق الجلسة وإغراق الذاكرة المؤقتة ⚠️📢🩸",
-      (i) => i === 0
-        ? { content: { text: CRASH_INTRO } }
-        : { content: { text: `[${i}/${count}]\n${CRASH_BODY}` } },
+      (i) => (i === 0 ? { content: { text: CRASH_INTRO } } : { content: { text: `[${i}/${count}]\n${CRASH_BODY}` } }),
       m,
       240
     );
     return done(jid, ".كراش");
   }
 
-  // .طير <10-5000> — صاروخ
   const tayarMatch = raw.match(/^\.طير(?:\s+(\d+))?$/i);
   if (tayarMatch) {
-    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "tayar")) return true;
+    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "tayar")) {
+      return true;
+    }
     const rawNum = tayarMatch[1] ? Number(tayarMatch[1]) : NaN;
     if (!Number.isFinite(rawNum) || rawNum < MIN_QUEUE_COUNT) {
-      return await sock.sendMessage(jid, { text: `أقل عدد 10 وأعلى عدد ${MAX_TAYAR_COUNT}، مثال: .طير 100` }, { quoted: m }), done(jid, ".طير");
+      await sock.sendMessage(jid, { text: `أقل عدد 10 وأعلى عدد ${MAX_TAYAR_COUNT}، مثال: .طير 100` }, { quoted: m });
+      return done(jid, ".طير");
     }
     const count = clampQueueCount(rawNum, MIN_QUEUE_COUNT, MAX_TAYAR_COUNT);
     sendRocketQueue(
@@ -1501,16 +1561,16 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       (i) => ({ content: { text: `[${i + 1}/${count}]\n${TAYAR_BODY}` } }),
       m,
       192,
-      0,
       ".طير"
     );
     return done(jid, ".طير");
   }
 
-  // .رخامهه <1-5000>
   const rakhama100Match = raw.match(/^\.رخامهه(?:\s+(\d+))?$/i);
   if (rakhama100Match) {
-    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "rakhama100")) return true;
+    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "rakhama100")) {
+      return true;
+    }
     const count = Math.max(1, Math.min(MAX_RAKHAMA100_COUNT, Number(rakhama100Match[1] || 100)));
     const line = "ZAINO EL MAGAL\nهتبارد عليك وهطيرك وهتاخد احلي بان سبام 😪\nكان معكم زينو للرخامه وفي رعايه الله ✨️\nانا المجـــال 😪";
     sendRocketQueue(
@@ -1520,47 +1580,56 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       (i) => ({ content: { text: `[${i + 1}/${count}]\n${line}` } }),
       m,
       192,
-      0,
       ".رخامهه"
     );
     return done(jid, ".رخامهه");
   }
 
-  // .رخامه
   const rakhamaMatch = raw.match(/^\.رخام[ةه](?:\s+(\d+))?$/i);
   if (rakhamaMatch) {
-    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "rakhama")) return true;
+    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "rakhama")) {
+      return true;
+    }
     const count = Math.max(1, Math.min(MAX_RAKHAMA100_COUNT, Number(rakhamaMatch[1] || 20)));
     const mentionJid = quoted.mentionedJid[0] || null;
-    const line = "رخامه درجه اوييي ععععع";
     sendRocketQueue(
       sock,
       jid,
       count,
       (i) => ({
         content: {
-          text: `[${i + 1}/${count}] ${i === 0 && mentionJid ? `@${jidUser(mentionJid)} ` : ""}${line}`,
+          text: `[${i + 1}/${count}] ${i === 0 && mentionJid ? `@${jidUser(mentionJid)} ` : ""}رخامه درجه اوييي ععععع`,
           mentions: i === 0 && mentionJid ? [mentionJid] : []
         }
       }),
       m,
       160,
-      0,
       ".رخامه"
     );
     return done(jid, ".رخامه");
   }
 
-  // 1. .ستيكر
   if (cmd === ".ستيكر" || cmd === "ستيكر") {
     try {
       if (quoted.image) {
+        await sock.sendMessage(jid, { text: execBanner(".ستيكر", "تحويل الصورة إلى ملصق واتساب") }, { quoted: m });
         const buf = await downloadMediaBuffer(quoted.image, "image");
-        const webp = await runFfmpegTemp(["-vf", "scale=512:512:force_original_aspect_ratio=decrease,format=rgba,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000"], buf, "jpg", "webp");
+        const webp = await runFfmpegTemp(
+          ["-vf", "scale=512:512:force_original_aspect_ratio=decrease,format=rgba,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000"],
+          buf,
+          "jpg",
+          "webp"
+        );
         await sock.sendMessage(jid, { sticker: webp }, { quoted: m });
       } else if (quoted.video) {
+        await sock.sendMessage(jid, { text: execBanner(".ستيكر", "تحويل الفيديو إلى ملصق متحرك") }, { quoted: m });
         const buf = await downloadMediaBuffer(quoted.video, "video");
-        const webp = await runFfmpegTemp(["-t", "6", "-vf", "fps=12,scale=512:512:force_original_aspect_ratio=decrease,format=rgba,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000", "-loop", "0", "-an"], buf, "mp4", "webp");
+        const webp = await runFfmpegTemp(
+          ["-t", "6", "-vf", "fps=12,scale=512:512:force_original_aspect_ratio=decrease,format=rgba,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000", "-loop", "0", "-an"],
+          buf,
+          "mp4",
+          "webp"
+        );
         await sock.sendMessage(jid, { sticker: webp }, { quoted: m });
       } else {
         await sock.sendMessage(jid, { text: "اعمل ريبلاي على صورة أو فيديو واكتب .ستيكر" }, { quoted: m });
@@ -1571,14 +1640,20 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     return done(jid, ".ستيكر");
   }
 
-  // 2. .ستيكر صوتي
   if (cmd === ".ستيكر صوتي" || cmd === ".ستيكر_صوتي") {
     if (!quoted.video) {
-      return await sock.sendMessage(jid, { text: "اعمل ريبلاي على فيديو واكتب .ستيكر صوتي" }, { quoted: m }), done(jid, ".ستيكر صوتي");
+      await sock.sendMessage(jid, { text: "اعمل ريبلاي على فيديو واكتب .ستيكر صوتي" }, { quoted: m });
+      return done(jid, ".ستيكر صوتي");
     }
     try {
+      await sock.sendMessage(jid, { text: execBanner(".ستيكر صوتي", "تحويل الفيديو إلى ملصق متحرك + صوت") }, { quoted: m });
       const buf = await downloadMediaBuffer(quoted.video, "video");
-      const webp = await runFfmpegTemp(["-t", "6", "-vf", "fps=12,scale=512:512:force_original_aspect_ratio=decrease,format=rgba,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000", "-loop", "0", "-an"], buf, "mp4", "webp");
+      const webp = await runFfmpegTemp(
+        ["-t", "6", "-vf", "fps=12,scale=512:512:force_original_aspect_ratio=decrease,format=rgba,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000", "-loop", "0", "-an"],
+        buf,
+        "mp4",
+        "webp"
+      );
       const ogg = await runFfmpegTemp(["-t", "10", "-vn", "-c:a", "libopus", "-b:a", "64k"], buf, "mp4", "ogg");
       try {
         await sock.sendMessage(jid, { sticker: webp, sound: ogg }, { quoted: m });
@@ -1592,38 +1667,45 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     return done(jid, ".ستيكر صوتي");
   }
 
-  // 3. .ازاله خلفيه
   if (cmd === ".ازاله خلفيه" || cmd === "ازاله خلفيه" || cmd === ".ازاله_خلفيه") {
     if (!quoted.image) {
-      return await sock.sendMessage(jid, { text: "اعمل ريبلاي على صورة واكتب .ازاله خلفيه" }, { quoted: m }), done(jid, ".ازاله خلفيه");
-    }
-    const apiKey = process.env.REMOVEBG_API_KEY;
-    if (!apiKey) {
-      return await sock.sendMessage(jid, { text: "محتاج إضافة REMOVEBG_API_KEY في متغيرات Railway لإزالة الخلفية." }, { quoted: m }), done(jid, ".ازاله خلفيه");
+      await sock.sendMessage(jid, { text: "اعمل ريبلاي على صورة واكتب .ازاله خلفيه" }, { quoted: m });
+      return done(jid, ".ازاله خلفيه");
     }
     try {
+      await sock.sendMessage(jid, { text: execBanner(".ازاله خلفيه", "تفريغ خلفية الصورة وإرسالها PNG شفاف") }, { quoted: m });
       const buf = await downloadMediaBuffer(quoted.image, "image");
-      const form = new FormData();
-      form.append("image_file", new Blob([buf], { type: "image/jpeg" }), "image.jpg");
-      form.append("size", "auto");
-      const res = await fetch("https://api.remove.bg/v1.0/removebg", { method: "POST", headers: { "X-Api-Key": apiKey }, body: form });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const outBuf = Buffer.from(await res.arrayBuffer());
-      await sock.sendMessage(jid, { image: outBuf, caption: "تمت إزالة الخلفية ✅" }, { quoted: m });
+      const { buffer, engine } = await removeBackgroundHybrid(buf);
+      await sock.sendMessage(
+        jid,
+        {
+          document: buffer,
+          mimetype: "image/png",
+          fileName: "zaino-nobg.png",
+          caption: `✅ تمت إزالة الخلفية بنجاح (${engine})`
+        },
+        { quoted: m }
+      );
     } catch {
       await sock.sendMessage(jid, { text: "فشلت إزالة الخلفية، جرب تاني." }, { quoted: m });
     }
     return done(jid, ".ازاله خلفيه");
   }
 
-  // 4. .ايديت
   if (cmd === ".ايديت" || cmd === "ايديت") {
     if (!quoted.video) {
-      return await sock.sendMessage(jid, { text: "اعمل ريبلاي على فيديو واكتب .ايديت" }, { quoted: m }), done(jid, ".ايديت");
+      await sock.sendMessage(jid, { text: "اعمل ريبلاي على فيديو واكتب .ايديت" }, { quoted: m });
+      return done(jid, ".ايديت");
     }
     try {
+      await sock.sendMessage(jid, { text: execBanner(".ايديت", "تحسين ألوان وتباين الفيديو") }, { quoted: m });
       const buf = await downloadMediaBuffer(quoted.video, "video");
-      const edited = await runFfmpegTemp(["-vf", "eq=contrast=1.22:saturation=1.35:brightness=0.04,unsharp=5:5:1.0", "-c:a", "copy"], buf, "mp4", "mp4");
+      const edited = await runFfmpegTemp(
+        ["-vf", "eq=contrast=1.22:saturation=1.35:brightness=0.04,unsharp=5:5:1.0", "-c:a", "copy"],
+        buf,
+        "mp4",
+        "mp4"
+      );
       await sock.sendMessage(jid, { video: edited, caption: "تم عمل الإيديت بنجاح 🔥" }, { quoted: m });
     } catch {
       await sock.sendMessage(jid, { text: "فشل الإيديت (تأكد من ffmpeg)." }, { quoted: m });
@@ -1631,98 +1713,20 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     return done(jid, ".ايديت");
   }
 
-  // 5. .mp3
-  if (cmd.startsWith(".mp3")) {
-    const url = raw.replace(/^\.mp3\s*/i, "").trim();
-    if (!/^https?:\/\/\S+/i.test(url)) {
-      return await sock.sendMessage(jid, { text: "اكتب: .mp3 <لينك الفيديو>" }, { quoted: m }), done(jid, ".mp3");
-    }
-    let fullPath = null;
-    try {
-      fullPath = await downloadWithYtDlp(url, true);
-      await sock.sendMessage(jid, { audio: fs.readFileSync(fullPath), mimetype: "audio/mpeg", ptt: false }, { quoted: m });
-    } catch (err) {
-      const reason = String(err?.stderr || err?.message || err).slice(0, 260);
-      await sock.sendMessage(jid, { text: `فشل تحميل الصوت:\n${reason}` }, { quoted: m });
-    } finally {
-      if (fullPath) try { fs.unlinkSync(fullPath); } catch {}
-    }
-    return done(jid, ".mp3");
-  }
-
-  // .رابط — تحميل فيديو بـ yt-dlp
-  if (cmd.startsWith(".رابط") || cmd.startsWith("رابط")) {
-    const url = raw.replace(/^\.?رابط\s*/i, "").trim();
-    if (!/^https?:\/\/\S+/i.test(url)) {
-      return await sock.sendMessage(jid, { text: "اكتب: .رابط <لينك الفيديو>" }, { quoted: m }), done(jid, ".رابط");
-    }
-    let fullPath = null;
-    try {
-      fullPath = await downloadWithYtDlp(url, false);
-      if (fs.statSync(fullPath).size > 60 * 1024 * 1024) {
-        return await sock.sendMessage(jid, { text: "حجم الفيديو كبير جدًا (أكبر من 60MB)." }, { quoted: m }), done(jid, ".رابط_too_big");
-      }
-      await sock.sendMessage(jid, { video: fs.readFileSync(fullPath), mimetype: "video/mp4", caption: "تم تحميل الفيديو ✅" }, { quoted: m });
-    } catch (err) {
-      const reason = String(err?.stderr || err?.message || err).slice(0, 260);
-      await sock.sendMessage(jid, { text: `فشل تحميل الفيديو:\n${reason}` }, { quoted: m });
-    } finally {
-      if (fullPath) try { fs.unlinkSync(fullPath); } catch {}
-    }
-    return done(jid, ".رابط");
-  }
-
-  // 6. .بحث
-  if (cmd.startsWith(".بحث") || cmd.startsWith("بحث ")) {
-    const qText = raw.replace(/^\.?بحث\s*/i, "").trim();
-    if (!qText) return await sock.sendMessage(jid, { text: "اكتب: .بحث عن الحيتان" }, { quoted: m }), done(jid, ".بحث");
-    const result = await searchWeb(qText);
-    return await sock.sendMessage(jid, { text: result }, { quoted: m }), done(jid, ".بحث");
-  }
-
-  // 7. .زكرني
-  if (cmd.startsWith(".زكرني") || cmd.startsWith("زكرني ")) {
-    const rest = raw.replace(/^\.?زكرني\s*/i, "").trim();
-    const parsed = parseReminderDelayMs(rest);
-    if (!parsed) {
-      return await sock.sendMessage(jid, { text: "مثال: .زكرني الساعة 10 اعمل الواجب أو .زكرني 5د راجع" }, { quoted: m }), done(jid, ".زكرني");
-    }
-    const msgBody = rest
-      .replace(/^الساعة\s+\d{1,2}(?::\d{2})?\s*/i, "")
-      .replace(/^\d+\s*(s|m|h|ث|د|س)\s*/i, "")
-      .trim() || "تذكير!";
-    scheduleReminder(sock, jid, sender, parsed.delayMs, msgBody, parsed.label);
-    return await sock.sendMessage(jid, { text: `تم ضبط التذكير (${parsed.label}) ✅` }, { quoted: m }), done(jid, ".زكرني");
-  }
-
-  // 8. .استرجاع فيديو
-  if (cmd === ".استرجاع فيديو" || cmd === ".استرجاع_فيديو") {
-    if (!owner) {
-      return await sock.sendMessage(jid, { text: "الأمر ده للمطورين فقط 🔒" }, { quoted: m }), done(jid, ".استرجاع فيديو");
-    }
-    const list = data.videos[jid] || [];
-    const chosen =
-      (quoted.stanzaId ? list.find((x) => x.id === quoted.stanzaId) : null) ||
-      list.find((x) => x.deleted && x.seconds <= MAX_VIDEO_DURATION_SEC) ||
-      list.find((x) => x.seconds <= MAX_VIDEO_DURATION_SEC);
-    if (!chosen || !chosen.filePath || !fs.existsSync(chosen.filePath)) {
-      return await sock.sendMessage(jid, { text: "مفيش فيديو محفوظ أقل من دقيقتين في الكاش." }, { quoted: m }), done(jid, ".استرجاع فيديو");
-    }
-    await sock.sendMessage(jid, {
-      video: fs.readFileSync(chosen.filePath),
-      caption: "تم استرجاع الفيديو بواسطه عمك زينو 😋"
-    }, { quoted: m });
-    return done(jid, ".استرجاع فيديو");
-  }
-
-  // 9. .شيل
   if (cmd === ".شيل" || cmd === "شيل") {
     if (!quoted.video) {
-      return await sock.sendMessage(jid, { text: "اعمل ريبلاي على فيديو واكتب .شيل" }, { quoted: m }), done(jid, ".شيل");
+      await sock.sendMessage(jid, { text: "اعمل ريبلاي على فيديو واكتب .شيل" }, { quoted: m });
+      return done(jid, ".شيل");
     }
     try {
+      await sock.sendMessage(jid, { text: execBanner(".شيل", "إزالة العلامة المائية من الفيديو") }, { quoted: m });
       const buf = await downloadMediaBuffer(quoted.video, "video");
-      const cleaned = await runFfmpegTemp(["-vf", "delogo=x=20:y=20:w=180:h=60:show=0", "-c:a", "copy"], buf, "mp4", "mp4");
+      const cleaned = await runFfmpegTemp(
+        ["-vf", "delogo=x=20:y=20:w=180:h=60:show=0", "-c:a", "copy"],
+        buf,
+        "mp4",
+        "mp4"
+      );
       await sock.sendMessage(jid, { video: cleaned, caption: "تم سرقه الفيديو بنجاح يا اخ😋" }, { quoted: m });
     } catch {
       await sock.sendMessage(jid, { text: "فشل إزالة العلامة المائية (تأكد من ffmpeg)." }, { quoted: m });
@@ -1730,39 +1734,138 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     return done(jid, ".شيل");
   }
 
-  // 10. .لصق الجروب / .لصق
-  if (cmd === ".لصق الجروب" || cmd === ".لصق" || cmd === "لصق الجروب") {
-    if (!isGroup) {
-      return await sock.sendMessage(jid, { text: "الأمر ده للجروبات فقط." }, { quoted: m }), done(jid, ".لصق الجروب");
+  if (cmd.startsWith(".mp3")) {
+    const url = raw.replace(/^\.mp3\s*/i, "").trim();
+    if (!/^https?:\/\/\S+/i.test(url)) {
+      await sock.sendMessage(jid, { text: "اكتب: .mp3 <لينك الفيديو>" }, { quoted: m });
+      return done(jid, ".mp3");
     }
-    const meta = await sock.groupMetadata(jid);
-    const members = (meta.participants || []).map((p) => jidStr(p.id || p)).filter(Boolean);
-    const text = [
-      `📌 *${meta.subject || "الجروب"}*`,
-      `👥 العدد: ${members.length}`,
-      meta.desc ? `📝 ${meta.desc}` : "",
-      "تم اللصق 😋"
-    ].filter(Boolean).join("\n");
-    return await sock.sendMessage(jid, { text }, { quoted: m }), done(jid, ".لصق الجروب");
+    let fullPath = null;
+    try {
+      await sock.sendMessage(jid, { text: execBanner(".mp3", "تحميل الصوت من الرابط عبر yt-dlp") }, { quoted: m });
+      fullPath = await downloadWithYtDlp(url, true);
+      await sock.sendMessage(jid, { audio: fs.readFileSync(fullPath), mimetype: "audio/mpeg", ptt: false }, { quoted: m });
+    } catch (err) {
+      const reason = String(err?.stderr || err?.message || err).slice(0, 260);
+      await sock.sendMessage(jid, { text: `فشل تحميل الصوت:\n${reason}` }, { quoted: m });
+    } finally {
+      if (fullPath) {
+        try { fs.unlinkSync(fullPath); } catch {}
+      }
+    }
+    return done(jid, ".mp3");
   }
 
-  // .استرجاع_صوره
-  if (cmd === ".استرجاع_صوره" || cmd === ".استرجاع صوره" || raw === ".استرجاع صوره" || raw === ".استرجاع_صوره") {
-    if (!owner) {
-      return await sock.sendMessage(jid, { text: "الأمر ده للمطورين فقط 🔒" }, { quoted: m }), done(jid, ".استرجاع_صوره");
+  if (cmd.startsWith(".رابط") || cmd.startsWith("رابط ")) {
+    const url = raw.replace(/^\.?رابط\s*/i, "").trim();
+    if (!/^https?:\/\/\S+/i.test(url)) {
+      await sock.sendMessage(jid, { text: "اكتب: .رابط <لينك الفيديو>" }, { quoted: m });
+      return done(jid, ".رابط");
+    }
+    let fullPath = null;
+    try {
+      await sock.sendMessage(jid, { text: execBanner(".رابط", "تحميل الفيديو من الرابط عبر yt-dlp") }, { quoted: m });
+      fullPath = await downloadWithYtDlp(url, false);
+      if (fs.statSync(fullPath).size > 60 * 1024 * 1024) {
+        await sock.sendMessage(jid, { text: "حجم الفيديو كبير جدًا (أكبر من 60MB)." }, { quoted: m });
+        return done(jid, ".رابط_too_big");
+      }
+      await sock.sendMessage(
+        jid,
+        { video: fs.readFileSync(fullPath), mimetype: "video/mp4", caption: "تم تحميل الفيديو ✅" },
+        { quoted: m }
+      );
+    } catch (err) {
+      const reason = String(err?.stderr || err?.message || err).slice(0, 260);
+      await sock.sendMessage(jid, { text: `فشل تحميل الفيديو:\n${reason}` }, { quoted: m });
+    } finally {
+      if (fullPath) {
+        try { fs.unlinkSync(fullPath); } catch {}
+      }
+    }
+    return done(jid, ".رابط");
+  }
+
+  if (cmd.startsWith(".بحث") || cmd.startsWith("بحث ")) {
+    const qText = raw.replace(/^\.?بحث\s*/i, "").trim();
+    if (!qText) {
+      await sock.sendMessage(jid, { text: "اكتب: .بحث عن الحيتان" }, { quoted: m });
+      return done(jid, ".بحث");
+    }
+    const result = await searchWeb(qText);
+    await sock.sendMessage(jid, { text: result }, { quoted: m });
+    return done(jid, ".بحث");
+  }
+
+  if (cmd.startsWith(".زكرني") || cmd.startsWith("زكرني ")) {
+    const rest = raw.replace(/^\.?زكرني\s*/i, "").trim();
+    const parsed = parseReminderDelayMs(rest);
+    if (!parsed) {
+      await sock.sendMessage(jid, { text: "مثال: .زكرني الساعة 10 اعمل الواجب أو .زكرني 5د راجع" }, { quoted: m });
+      return done(jid, ".زكرني");
+    }
+    const msgBody = rest
+      .replace(/^الساعة\s+\d{1,2}(?::\d{2})?\s*/i, "")
+      .replace(/^\d+\s*(s|m|h|ث|د|س)\s*/i, "")
+      .trim() || "تذكير!";
+    setTimeout(async () => {
+      try {
+        await sock.sendMessage(jid, {
+          text: `⏰ تذكير (${parsed.label}) لـ @${jidUser(sender)}:\n${msgBody}`,
+          mentions: [sender]
+        });
+      } catch {}
+    }, Math.min(parsed.delayMs, 24 * 60 * 60 * 1000));
+    await sock.sendMessage(jid, { text: `تم ضبط التذكير (${parsed.label}) ✅` }, { quoted: m });
+    return done(jid, ".زكرني");
+  }
+
+  if (cmd === ".استرجاع فيديو" || cmd === ".استرجاع_فيديو") {
+    if (!installerOwner) {
+      await sock.sendMessage(jid, { text: "الأمر ده للمطورين فقط 🔒" }, { quoted: m });
+      return done(jid, ".استرجاع فيديو");
+    }
+    const list = data.videos[jid] || [];
+    const chosen =
+      (quoted.stanzaId ? list.find((x) => x.id === quoted.stanzaId) : null) ||
+      list.find((x) => x.deleted && x.seconds <= MAX_VIDEO_DURATION_SEC) ||
+      list.find((x) => x.seconds <= MAX_VIDEO_DURATION_SEC);
+    if (!chosen || !chosen.filePath || !fs.existsSync(chosen.filePath)) {
+      await sock.sendMessage(jid, { text: "مفيش فيديو محفوظ أقل من دقيقتين في الكاش." }, { quoted: m });
+      return done(jid, ".استرجاع فيديو");
+    }
+    await sock.sendMessage(
+      jid,
+      {
+        video: fs.readFileSync(chosen.filePath),
+        caption: "تم استرجاع الفيديو بواسطه عمك زينو 😋"
+      },
+      { quoted: m }
+    );
+    return done(jid, ".استرجاع فيديو");
+  }
+
+  if (cmd === ".استرجاع_صوره" || cmd === ".استرجاع صوره") {
+    if (!installerOwner) {
+      await sock.sendMessage(jid, { text: "الأمر ده للمطورين فقط 🔒" }, { quoted: m });
+      return done(jid, ".استرجاع_صوره");
     }
     const imgs = data.images[jid] || [];
     const chosen = (quoted.stanzaId ? imgs.find((x) => x.id === quoted.stanzaId) : null) || imgs[0];
     if (!chosen || !chosen.filePath || !fs.existsSync(chosen.filePath)) {
-      return await sock.sendMessage(jid, { text: "مفيش صور في الكاش لهذا الشات." }, { quoted: m }), done(jid, ".استرجاع_صوره");
+      await sock.sendMessage(jid, { text: "مفيش صور في الكاش لهذا الشات." }, { quoted: m });
+      return done(jid, ".استرجاع_صوره");
     }
-    return await sock.sendMessage(jid, { image: fs.readFileSync(chosen.filePath), caption: "تم استرجاع آخر صورة ✅" }, { quoted: m }), done(jid, ".استرجاع_صوره");
+    await sock.sendMessage(jid, { image: fs.readFileSync(chosen.filePath), caption: "تم استرجاع آخر صورة ✅" }, { quoted: m });
+    return done(jid, ".استرجاع_صوره");
   }
 
-  // .ai
   if (cmd === ".ai" || cmd.startsWith(".ai ")) {
     const question = raw.replace(/^\.ai\s*/i, "").trim();
-    if (!question) return await sock.sendMessage(jid, { text: "اكتب سؤالك بعد .ai" }, { quoted: m }), done(jid, ".ai");
+    if (!question) {
+      await sock.sendMessage(jid, { text: "اكتب سؤالك بعد .ai" }, { quoted: m });
+      return done(jid, ".ai");
+    }
     try {
       const reply = await askGroq(question);
       for (let i = 0; i < reply.length; i += 2600) {
@@ -1774,107 +1877,204 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     return done(jid, ".ai");
   }
 
-  // الألعاب الجماعية + 1 ضد 1
   if (cmd === ".ممنوع") {
     const letter = pick(FORBIDDEN_LETTERS);
     forbiddenGames.set(jid, { letter, expiresAt: Date.now() + 60_000, strikes: {} });
-    return await sock.sendMessage(jid, { text: `🚫 تحدي الحرف الممنوع (60 ثانية): ممنوع تكتب حرف *(${letter})*!` }, { quoted: m }), done(jid, ".ممنوع");
+    await sock.sendMessage(jid, { text: `🚫 تحدي الحرف الممنوع (60 ثانية): ممنوع تكتب حرف *(${letter})*!` }, { quoted: m });
+    return done(jid, ".ممنوع");
   }
+
   const fg = forbiddenGames.get(jid);
   if (fg && !raw.startsWith(".") && !senderIsDev) {
-    if (fg.expiresAt <= Date.now()) forbiddenGames.delete(jid);
-    else if (raw.includes(fg.letter)) {
+    if (fg.expiresAt <= Date.now()) {
+      forbiddenGames.delete(jid);
+    } else if (raw.includes(fg.letter)) {
       fg.strikes[sender] = (fg.strikes[sender] || 0) + 1;
       data.points[sender] = Math.max(0, (data.points[sender] || 0) - 2);
       saveData(data);
-      return await sock.sendMessage(jid, { text: `💥 فاول! @${jidUser(sender)} كتب *(${fg.letter})* (-2 نقط)`, mentions: [sender] }, { quoted: m }), done(jid, "forbidden_strike");
+      await sock.sendMessage(
+        jid,
+        { text: `💥 فاول! @${jidUser(sender)} كتب *(${fg.letter})* (-2 نقط)`, mentions: [sender] },
+        { quoted: m }
+      );
+      return done(jid, "forbidden_strike");
     }
   }
 
   if (cmd === ".فيلم" || cmd === ".مين_قالها") {
     const item = pick(MOVIE_BANK);
     movieGames.set(jid, { answer: item.answer, expiresAt: Date.now() + 60_000 });
-    return await sock.sendMessage(jid, { text: `🎬 خمن الاسم خلال 60 ثانية:\n"${item.clue}"` }, { quoted: m }), done(jid, ".فيلم");
+    await sock.sendMessage(jid, { text: `🎬 خمن الاسم خلال 60 ثانية:\n"${item.clue}"` }, { quoted: m });
+    return done(jid, ".فيلم");
   }
+
   const mv = movieGames.get(jid);
   if (mv && mv.expiresAt > Date.now() && raw.includes(mv.answer)) {
     movieGames.delete(jid);
     data.points[sender] = (data.points[sender] || 0) + 6;
     saveData(data);
-    return await sock.sendMessage(jid, { text: `🔥 صح يا @${jidUser(sender)}! الإجابة *${mv.answer}* (+6 نقط)`, mentions: [sender] }, { quoted: m }), done(jid, "movie_win");
+    await sock.sendMessage(
+      jid,
+      { text: `🔥 صح يا @${jidUser(sender)}! الإجابة *${mv.answer}* (+6 نقط)`, mentions: [sender] },
+      { quoted: m }
+    );
+    return done(jid, "movie_win");
   }
 
   if (cmd === ".مافيا" && isGroup) {
     const meta = senderMeta || (await sock.groupMetadata(jid).catch(() => null));
-    const pool = (meta?.participants || []).map((p) => jidStr(p.id || p)).filter((id) => id && !isProtectedDeveloper(id, cleanPhone, meta) && id !== jidStr(sock.user?.id));
-    if (pool.length < 3) return await sock.sendMessage(jid, { text: "محتاج 3 أعضاء على الأقل." }, { quoted: m }), done(jid, ".مافيا");
+    const pool = (meta?.participants || [])
+      .map((p) => jidStr(p.id || p))
+      .filter((id) => id && !isProtectedDeveloper(id, cleanPhone, meta) && id !== jidStr(sock.user?.id));
+    if (pool.length < 3) {
+      await sock.sendMessage(jid, { text: "محتاج 3 أعضاء على الأقل." }, { quoted: m });
+      return done(jid, ".مافيا");
+    }
     const suspects = pool.sort(() => Math.random() - 0.5).slice(0, Math.min(4, pool.length));
     const killer = pick(suspects);
     mafiaGames.set(jid, { suspects, killer, votes: {}, expiresAt: Date.now() + 60_000 });
-    return await sock.sendMessage(jid, { text: `🕵️‍♂️ *مافيا الجروب* — صوّت بـ \`.تصويت 1..${suspects.length}\`:\n${suspects.map((id, i) => `${i + 1}. @${jidUser(id)}`).join("\n")}`, mentions: suspects }, { quoted: m }), done(jid, ".مافيا");
+    await sock.sendMessage(
+      jid,
+      {
+        text: `🕵️‍♂️ *مافيا الجروب* — صوّت بـ \`.تصويت 1..${suspects.length}\`:\n${suspects.map((id, i) => `${i + 1}. @${jidUser(id)}`).join("\n")}`,
+        mentions: suspects
+      },
+      { quoted: m }
+    );
+    return done(jid, ".مافيا");
   }
+
   const voteMatch = raw.match(/^\.تصويت\s+([1-9])$/);
   if (voteMatch && mafiaGames.has(jid)) {
     const mg = mafiaGames.get(jid);
-    if (mg.expiresAt <= Date.now()) { mafiaGames.delete(jid); return await sock.sendMessage(jid, { text: "انتهى وقت التصويت." }, { quoted: m }), done(jid, "mafia_exp"); }
+    if (mg.expiresAt <= Date.now()) {
+      mafiaGames.delete(jid);
+      await sock.sendMessage(jid, { text: "انتهى وقت التصويت." }, { quoted: m });
+      return done(jid, "mafia_exp");
+    }
     const picked = mg.suspects[Number(voteMatch[1]) - 1];
-    if (!picked) return await sock.sendMessage(jid, { text: "رقم غلط." }, { quoted: m }), done(jid, "mafia_bad");
+    if (!picked) {
+      await sock.sendMessage(jid, { text: "رقم غلط." }, { quoted: m });
+      return done(jid, "mafia_bad");
+    }
     mg.votes[sender] = picked;
     const tally = {};
-    for (const v of Object.values(mg.votes)) tally[v] = (tally[v] || 0) + 1;
+    for (const v of Object.values(mg.votes)) {
+      tally[v] = (tally[v] || 0) + 1;
+    }
     const topTarget = Object.entries(tally).sort((a, b) => b[1] - a[1])[0]?.[0];
     if (Object.keys(mg.votes).length >= Math.min(3, mg.suspects.length)) {
       mafiaGames.delete(jid);
       if (topTarget === mg.killer) {
-        data.points[sender] = (data.points[sender] || 0) + 8; saveData(data);
-        return await sock.sendMessage(jid, { text: `🎯 كشفتوا القاتل! @${jidUser(mg.killer)} (+8 نقط)`, mentions: [mg.killer, sender] }, { quoted: m }), done(jid, "mafia_caught");
+        data.points[sender] = (data.points[sender] || 0) + 8;
+        saveData(data);
+        await sock.sendMessage(jid, { text: `🎯 كشفتوا القاتل! @${jidUser(mg.killer)} (+8 نقط)`, mentions: [mg.killer, sender] }, { quoted: m });
+        return done(jid, "mafia_caught");
       }
-      data.points[mg.killer] = (data.points[mg.killer] || 0) + 10; saveData(data);
-      return await sock.sendMessage(jid, { text: `😈 المافيا كسبت! القاتل @${jidUser(mg.killer)} (+10 نقط)`, mentions: [mg.killer] }, { quoted: m }), done(jid, "mafia_won");
+      data.points[mg.killer] = (data.points[mg.killer] || 0) + 10;
+      saveData(data);
+      await sock.sendMessage(jid, { text: `😈 المافيا كسبت! القاتل @${jidUser(mg.killer)} (+10 نقط)`, mentions: [mg.killer] }, { quoted: m });
+      return done(jid, "mafia_won");
     }
-    return await sock.sendMessage(jid, { text: "تم تسجيل صوتك ✅" }, { quoted: m }), done(jid, "mafia_voted");
+    await sock.sendMessage(jid, { text: "تم تسجيل صوتك ✅" }, { quoted: m });
+    return done(jid, "mafia_voted");
   }
 
   if (cmd.startsWith(".غاره")) {
-    if (!quotedTarget || quotedTarget === sender) return await sock.sendMessage(jid, { text: "منشن أو ريبلاي على حد." }, { quoted: m }), done(jid, ".غاره");
-    if (isProtectedDeveloper(quotedTarget, cleanPhone, senderMeta)) return await sock.sendMessage(jid, { text: "مينفعش غارة على المطورين 🛡️" }, { quoted: m }), done(jid, ".غاره_dev");
+    if (!quotedTarget || quotedTarget === sender) {
+      await sock.sendMessage(jid, { text: "منشن أو ريبلاي على حد." }, { quoted: m });
+      return done(jid, ".غاره");
+    }
+    if (isProtectedDeveloper(quotedTarget, cleanPhone, senderMeta)) {
+      await sock.sendMessage(jid, { text: "مينفعش غارة على المطورين 🛡️" }, { quoted: m });
+      return done(jid, ".غاره_dev");
+    }
     const win = Math.random() < 0.5;
     const targetBank = data.bank[quotedTarget] || 0;
     if (win && targetBank > 0) {
       const loot = Math.max(1, Math.min(15, Math.floor(targetBank * 0.2)));
-      data.bank[quotedTarget] -= loot; data.points[sender] = (data.points[sender] || 0) + loot; saveData(data);
-      return await sock.sendMessage(jid, { text: `⚔️ غارة ناجحة! سحبت ${loot} من بنك @${jidUser(quotedTarget)}`, mentions: [quotedTarget] }, { quoted: m }), done(jid, ".غاره_win");
+      data.bank[quotedTarget] -= loot;
+      data.points[sender] = (data.points[sender] || 0) + loot;
+      saveData(data);
+      await sock.sendMessage(jid, { text: `⚔️ غارة ناجحة! سحبت ${loot} من بنك @${jidUser(quotedTarget)}`, mentions: [quotedTarget] }, { quoted: m });
+      return done(jid, ".غاره_win");
     }
     const fine = Math.min(data.points[sender] || 0, 6);
-    data.points[sender] = (data.points[sender] || 0) - fine; saveData(data);
-    return await sock.sendMessage(jid, { text: `🚨 اتقفشت! خسرت ${fine} نقط.`, mentions: [sender] }, { quoted: m }), done(jid, ".غاره_fail");
+    data.points[sender] = (data.points[sender] || 0) - fine;
+    saveData(data);
+    await sock.sendMessage(jid, { text: `🚨 اتقفشت! خسرت ${fine} نقط.`, mentions: [sender] }, { quoted: m });
+    return done(jid, ".غاره_fail");
   }
 
   if (cmd.startsWith(".مبارزه") || cmd.startsWith(".مبارزة")) {
-    if (!quotedTarget || quotedTarget === sender) return await sock.sendMessage(jid, { text: "منشن خصمك: .مبارزه @شخص 10" }, { quoted: m }), done(jid, ".مبارزه");
+    if (!quotedTarget || quotedTarget === sender) {
+      await sock.sendMessage(jid, { text: "منشن خصمك: .مبارزه @شخص 10" }, { quoted: m });
+      return done(jid, ".مبارزه");
+    }
     const bet = Math.max(0, Math.min(50, Number((raw.match(/\d+/) || [])[0] || 5)));
-    if ((data.points[sender] || 0) < bet) return await sock.sendMessage(jid, { text: "نقطك مش كافية." }, { quoted: m }), done(jid, ".مبارزه_low");
-    duels.set(`${jid}:${quotedTarget}`, { jid, challenger: sender, opponent: quotedTarget, bet, state: "pending", hp: { [sender]: 100, [quotedTarget]: 100 }, expiresAt: Date.now() + 60_000 });
-    return await sock.sendMessage(jid, { text: `⚔️ @${jidUser(sender)} تحدى @${jidUser(quotedTarget)} (رهان: ${bet})! اكتب \`.قبول\` أو \`.رفض\``, mentions: [sender, quotedTarget] }, { quoted: m }), done(jid, ".مبارزه_sent");
+    if ((data.points[sender] || 0) < bet) {
+      await sock.sendMessage(jid, { text: "نقطك مش كافية." }, { quoted: m });
+      return done(jid, ".مبارزه_low");
+    }
+    duels.set(`${jid}:${quotedTarget}`, {
+      jid,
+      challenger: sender,
+      opponent: quotedTarget,
+      bet,
+      state: "pending",
+      hp: { [sender]: 100, [quotedTarget]: 100 },
+      expiresAt: Date.now() + 60_000
+    });
+    await sock.sendMessage(
+      jid,
+      { text: `⚔️ @${jidUser(sender)} تحدى @${jidUser(quotedTarget)} (رهان: ${bet})! اكتب \`.قبول\` أو \`.رفض\``, mentions: [sender, quotedTarget] },
+      { quoted: m }
+    );
+    return done(jid, ".مبارزه_sent");
   }
-  if (cmd === ".رفض" && duels.has(`${jid}:${sender}`)) { duels.delete(`${jid}:${sender}`); return await sock.sendMessage(jid, { text: "تم رفض التحدي ❌" }, { quoted: m }), done(jid, ".رفض"); }
+
+  if (cmd === ".رفض" && duels.has(`${jid}:${sender}`)) {
+    duels.delete(`${jid}:${sender}`);
+    await sock.sendMessage(jid, { text: "تم رفض التحدي ❌" }, { quoted: m });
+    return done(jid, ".رفض");
+  }
+
   if (cmd === ".قبول" && duels.has(`${jid}:${sender}`)) {
     const d = duels.get(`${jid}:${sender}`);
-    if (d.expiresAt <= Date.now()) { duels.delete(`${jid}:${sender}`); return await sock.sendMessage(jid, { text: "انتهى الوقت." }, { quoted: m }), done(jid, ".قبول_exp"); }
-    d.state = "active"; d.turn = d.challenger;
-    return await sock.sendMessage(jid, { text: `🔥 بدأت المبارزة! دور @${jidUser(d.turn)} — \`.ضرب\` أو \`.مراوغه\``, mentions: [d.challenger, d.opponent] }, { quoted: m }), done(jid, ".قبول");
+    if (d.expiresAt <= Date.now()) {
+      duels.delete(`${jid}:${sender}`);
+      await sock.sendMessage(jid, { text: "انتهى الوقت." }, { quoted: m });
+      return done(jid, ".قبول_exp");
+    }
+    d.state = "active";
+    d.turn = d.challenger;
+    await sock.sendMessage(
+      jid,
+      { text: `🔥 بدأت المبارزة! دور @${jidUser(d.turn)} — \`.ضرب\` أو \`.مراوغه\``, mentions: [d.challenger, d.opponent] },
+      { quoted: m }
+    );
+    return done(jid, ".قبول");
   }
-  const activeDuel = Array.from(duels.values()).find((d) => d.jid === jid && d.state === "active" && (d.challenger === sender || d.opponent === sender));
+
+  const activeDuel = Array.from(duels.values()).find(
+    (d) => d.jid === jid && d.state === "active" && (d.challenger === sender || d.opponent === sender)
+  );
   if (activeDuel && (cmd === ".ضرب" || cmd === ".مراوغه")) {
-    if (activeDuel.turn !== sender) return await sock.sendMessage(jid, { text: "مش دورك ⏳" }, { quoted: m }), done(jid, "duel_turn");
+    if (activeDuel.turn !== sender) {
+      await sock.sendMessage(jid, { text: "مش دورك ⏳" }, { quoted: m });
+      return done(jid, "duel_turn");
+    }
     const defender = sender === activeDuel.challenger ? activeDuel.opponent : activeDuel.challenger;
     let line = "";
-    if (cmd === ".مراوغه") { activeDuel.dodging = sender; line = `🛡️ @${jidUser(sender)} راوغ!`; }
-    else {
+    if (cmd === ".مراوغه") {
+      activeDuel.dodging = sender;
+      line = `🛡️ @${jidUser(sender)} راوغ!`;
+    } else {
       const dodged = activeDuel.dodging === defender && Math.random() < 0.65;
       activeDuel.dodging = null;
-      if (dodged) line = `💨 @${jidUser(defender)} راوغ الضربة!`;
-      else {
+      if (dodged) {
+        line = `💨 @${jidUser(defender)} راوغ الضربة!`;
+      } else {
         const dmg = 20 + Math.floor(Math.random() * 25);
         activeDuel.hp[defender] = Math.max(0, activeDuel.hp[defender] - dmg);
         line = `💥 @${jidUser(sender)} ضرب @${jidUser(defender)} (-${dmg} HP)`;
@@ -1882,139 +2082,268 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     }
     if (activeDuel.hp[defender] <= 0) {
       duels.delete(`${jid}:${activeDuel.opponent}`);
-      if (activeDuel.bet > 0) { data.points[defender] = Math.max(0, (data.points[defender] || 0) - activeDuel.bet); data.points[sender] = (data.points[sender] || 0) + activeDuel.bet; saveData(data); }
-      return await sock.sendMessage(jid, { text: `${line}\n🏆 الفائز: @${jidUser(sender)} (+${activeDuel.bet} نقط)!`, mentions: [sender, defender] }, { quoted: m }), done(jid, "duel_win");
+      if (activeDuel.bet > 0) {
+        data.points[defender] = Math.max(0, (data.points[defender] || 0) - activeDuel.bet);
+        data.points[sender] = (data.points[sender] || 0) + activeDuel.bet;
+        saveData(data);
+      }
+      await sock.sendMessage(
+        jid,
+        { text: `${line}\n🏆 الفائز: @${jidUser(sender)} (+${activeDuel.bet} نقط)!`, mentions: [sender, defender] },
+        { quoted: m }
+      );
+      return done(jid, "duel_win");
     }
     activeDuel.turn = defender;
-    return await sock.sendMessage(jid, { text: `${line}\nHP: ${activeDuel.hp[activeDuel.challenger]} | ${activeDuel.hp[activeDuel.opponent]} — دور @${jidUser(defender)}`, mentions: [defender] }, { quoted: m }), done(jid, "duel_hit");
-  }
-  if (cmd.startsWith(".روليت_روسي")) {
-    if (!quotedTarget || quotedTarget === sender) return await sock.sendMessage(jid, { text: "منشن خصمك: .روليت_روسي @شخص" }, { quoted: m }), done(jid, ".روليت_روسي");
-    const loser = Math.random() < 0.5 ? sender : quotedTarget;
-    const winner = loser === sender ? quotedTarget : sender;
-    data.points[winner] = (data.points[winner] || 0) + 5; data.points[loser] = Math.max(0, (data.points[loser] || 0) - 5); saveData(data);
-    return await sock.sendMessage(jid, { text: `🔫 @${jidUser(loser)} خسر 5 نقط — مبروك @${jidUser(winner)} (+5)`, mentions: [loser, winner] }, { quoted: m }), done(jid, ".روليت_روسي");
-  }
-  if (cmd.startsWith(".رهان_نرد")) {
-    if (!quotedTarget || quotedTarget === sender) return await sock.sendMessage(jid, { text: "منشن خصمك: .رهان_نرد @شخص 10" }, { quoted: m }), done(jid, ".رهان_نرد");
-    const bet = Math.max(1, Math.min(50, Number((raw.match(/\d+/) || [])[0] || 5)));
-    const r1 = 1 + Math.floor(Math.random() * 6), r2 = 1 + Math.floor(Math.random() * 6);
-    if (r1 === r2) return await sock.sendMessage(jid, { text: `🎲 تعادل (${r1} - ${r2})` }, { quoted: m }), done(jid, ".رهان_نرد_draw");
-    const winner = r1 > r2 ? sender : quotedTarget, loser = winner === sender ? quotedTarget : sender;
-    data.points[winner] = (data.points[winner] || 0) + bet; data.points[loser] = Math.max(0, (data.points[loser] || 0) - bet); saveData(data);
-    return await sock.sendMessage(jid, { text: `🎲 (${r1}) vs (${r2}) — كسب @${jidUser(winner)} (+${bet})`, mentions: [winner] }, { quoted: m }), done(jid, ".رهان_نرد");
+    await sock.sendMessage(
+      jid,
+      { text: `${line}\nHP: ${activeDuel.hp[activeDuel.challenger]} | ${activeDuel.hp[activeDuel.opponent]} — دور @${jidUser(defender)}`, mentions: [defender] },
+      { quoted: m }
+    );
+    return done(jid, "duel_hit");
   }
 
-  // اقتصاد ونقاط
-  if (cmd === ".بروفايلي" || cmd === ".نظام") {
-    return await sock.sendMessage(jid, { text: `نقطك: ${data.points[sender] || 0} | البنك: ${data.bank[sender] || 0}` }, { quoted: m }), done(jid, cmd);
+  if (cmd.startsWith(".روليت_روسي")) {
+    if (!quotedTarget || quotedTarget === sender) {
+      await sock.sendMessage(jid, { text: "منشن خصمك: .روليت_روسي @شخص" }, { quoted: m });
+      return done(jid, ".روليت_روسي");
+    }
+    const loser = Math.random() < 0.5 ? sender : quotedTarget;
+    const winner = loser === sender ? quotedTarget : sender;
+    data.points[winner] = (data.points[winner] || 0) + 5;
+    data.points[loser] = Math.max(0, (data.points[loser] || 0) - 5);
+    saveData(data);
+    await sock.sendMessage(
+      jid,
+      { text: `🔫 @${jidUser(loser)} خسر 5 نقط — مبروك @${jidUser(winner)} (+5)`, mentions: [loser, winner] },
+      { quoted: m }
+    );
+    return done(jid, ".روليت_روسي");
   }
+
+  if (cmd.startsWith(".رهان_نرد")) {
+    if (!quotedTarget || quotedTarget === sender) {
+      await sock.sendMessage(jid, { text: "منشن خصمك: .رهان_نرد @شخص 10" }, { quoted: m });
+      return done(jid, ".رهان_نرد");
+    }
+    const bet = Math.max(1, Math.min(50, Number((raw.match(/\d+/) || [])[0] || 5)));
+    const r1 = 1 + Math.floor(Math.random() * 6);
+    const r2 = 1 + Math.floor(Math.random() * 6);
+    if (r1 === r2) {
+      await sock.sendMessage(jid, { text: `🎲 تعادل (${r1} vs ${r2})` }, { quoted: m });
+      return done(jid, ".رهان_نرد_draw");
+    }
+    const win = r1 > r2 ? sender : quotedTarget;
+    const lose = r1 > r2 ? quotedTarget : sender;
+    data.points[win] = (data.points[win] || 0) + bet;
+    data.points[lose] = Math.max(0, (data.points[lose] || 0) - bet);
+    saveData(data);
+    await sock.sendMessage(
+      jid,
+      { text: `🎲 (${r1} vs ${r2}) — كسب @${jidUser(win)} (+${bet})`, mentions: [win, lose] },
+      { quoted: m }
+    );
+    return done(jid, ".رهان_نرد");
+  }
+
+  if (cmd === ".بروفايلي" || cmd === ".نظام") {
+    await sock.sendMessage(
+      jid,
+      { text: `👤 *بروفايلك*\n• النقاط: ${data.points[sender] || 0}\n• البنك: ${data.bank[sender] || 0}\n• الدرع: ${data.shields[sender] ? "مفعّل 🛡️" : "غير مفعّل"}` },
+      { quoted: m }
+    );
+    return done(jid, cmd);
+  }
+
   if (cmd === ".مكافاه") {
     data.points[sender] = (data.points[sender] || 0) + 5;
     saveData(data);
-    return await sock.sendMessage(jid, { text: `مكافأتك +5 نقط! إجمالي نقطك: ${data.points[sender]}` }, { quoted: m }), done(jid, cmd);
+    await sock.sendMessage(jid, { text: `🎁 +5 نقط! رصيدك: ${data.points[sender]}` }, { quoted: m });
+    return done(jid, ".مكافاه");
   }
+
   if (cmd === ".بنك") {
-    const pts = data.points[sender] || 0;
-    data.bank[sender] = (data.bank[sender] || 0) + pts;
+    const p = data.points[sender] || 0;
+    data.bank[sender] = (data.bank[sender] || 0) + p;
     data.points[sender] = 0;
     saveData(data);
-    return await sock.sendMessage(jid, { text: `تم إيداع ${pts} في البنك. رصيدك: ${data.bank[sender]}` }, { quoted: m }), done(jid, cmd);
+    await sock.sendMessage(jid, { text: `🏦 تم الإيداع! البنك: ${data.bank[sender]}` }, { quoted: m });
+    return done(jid, ".بنك");
   }
+
   if (cmd.startsWith(".تحويل")) {
-    const amt = Number((raw.match(/\d+/) || [])[0] || 0);
-    if (!quotedTarget || amt <= 0) return await sock.sendMessage(jid, { text: "منشن/ريبلاي + عدد النقط، مثال: .تحويل 10" }, { quoted: m }), done(jid, cmd);
-    if ((data.points[sender] || 0) < amt) return await sock.sendMessage(jid, { text: "نقطك مش كافية." }, { quoted: m }), done(jid, cmd);
-    data.points[sender] -= amt;
-    data.points[quotedTarget] = (data.points[quotedTarget] || 0) + amt;
+    const amount = Number((raw.match(/\d+/) || [])[0] || 0);
+    if (!quotedTarget || amount <= 0 || (data.points[sender] || 0) < amount) {
+      await sock.sendMessage(jid, { text: "مثال: .تحويل @شخص 5 وتأكد إن معاك الرصيد." }, { quoted: m });
+      return done(jid, ".تحويل");
+    }
+    data.points[sender] -= amount;
+    data.points[quotedTarget] = (data.points[quotedTarget] || 0) + amount;
     saveData(data);
-    return await sock.sendMessage(jid, { text: `تم تحويل ${amt} نقطة إلى @${jidUser(quotedTarget)} ✅`, mentions: [quotedTarget] }, { quoted: m }), done(jid, cmd);
+    await sock.sendMessage(
+      jid,
+      { text: `✅ تم تحويل ${amount} نقطة إلى @${jidUser(quotedTarget)}`, mentions: [quotedTarget] },
+      { quoted: m }
+    );
+    return done(jid, ".تحويل");
   }
+
   if (cmd === ".توب") {
     const top = Object.entries(data.points).sort((a, b) => b[1] - a[1]).slice(0, 5);
-    const txtTop = top.length ? top.map(([u, p], i) => `${i + 1}. @${jidUser(u)} — ${p}`).join("\n") : "مفيش نقاط مسجلة بعد.";
-    return await sock.sendMessage(jid, { text: `🏆 التوب:\n${txtTop}`, mentions: top.map(([u]) => u) }, { quoted: m }), done(jid, cmd);
+    await sock.sendMessage(
+      jid,
+      { text: `🏆 التوب:\n${top.map(([u, p], i) => `${i + 1}. @${jidUser(u)} — ${p}`).join("\n") || "لا يوجد بعد"}`, mentions: top.map(([u]) => u) },
+      { quoted: m }
+    );
+    return done(jid, ".توب");
   }
+
   if (cmd === ".درع") {
     data.shields[sender] = true;
     saveData(data);
-    return await sock.sendMessage(jid, { text: "تم تفعيل الدرع 🛡️" }, { quoted: m }), done(jid, cmd);
+    await sock.sendMessage(jid, { text: "🛡️ تم تفعيل الدرع." }, { quoted: m });
+    return done(jid, ".درع");
   }
+
   if (cmd === ".سرقه") {
-    if (!quotedTarget || quotedTarget === sender) return await sock.sendMessage(jid, { text: "منشن/ريبلاي على حد." }, { quoted: m }), done(jid, cmd);
-    if (isProtectedDeveloper(quotedTarget, cleanPhone, senderMeta)) return await sock.sendMessage(jid, { text: "مينفعش تسرق المطورين 🛡️" }, { quoted: m }), done(jid, cmd);
+    if (!quotedTarget || quotedTarget === sender) {
+      await sock.sendMessage(jid, { text: "منشن أو ريبلاي على الشخص." }, { quoted: m });
+      return done(jid, ".سرقه");
+    }
+    if (isProtectedDeveloper(quotedTarget, cleanPhone, senderMeta)) {
+      await sock.sendMessage(jid, { text: "مينفعش تسرق من المطورين 🛡️" }, { quoted: m });
+      return done(jid, ".سرقه_dev");
+    }
     if (data.shields[quotedTarget]) {
       data.shields[quotedTarget] = false;
       saveData(data);
-      return await sock.sendMessage(jid, { text: "الهدف كان معاه درع 🛡️ والدرع انكسر!" }, { quoted: m }), done(jid, cmd);
+      await sock.sendMessage(jid, { text: "الدرع صد السرقة واتكسر 🛡️" }, { quoted: m });
+      return done(jid, ".سرقه_shield");
     }
     const stolen = Math.min(data.points[quotedTarget] || 0, 5);
-    data.points[quotedTarget] = Math.max(0, (data.points[quotedTarget] || 0) - stolen);
+    data.points[quotedTarget] = (data.points[quotedTarget] || 0) - stolen;
     data.points[sender] = (data.points[sender] || 0) + stolen;
     saveData(data);
-    return await sock.sendMessage(jid, { text: `سرقت ${stolen} نقطة من @${jidUser(quotedTarget)} 😂`, mentions: [quotedTarget] }, { quoted: m }), done(jid, cmd);
+    await sock.sendMessage(
+      jid,
+      { text: `🕵️ سرقت ${stolen} نقط من @${jidUser(quotedTarget)} 😂`, mentions: [quotedTarget] },
+      { quoted: m }
+    );
+    return done(jid, ".سرقه");
   }
 
-  // أوامر الجروبات
   if (["منشن", ".منشن"].includes(cmd)) {
-    const meta = await sock.groupMetadata(jid);
-    const mentions = (meta.participants || []).map((p) => jidStr(p.id || p)).filter(Boolean);
-    return await sock.sendMessage(jid, { text: mentions.map((id, i) => `${i + 1}. @${jidUser(id)}`).join("\n"), mentions }, { quoted: m }), done(jid, cmd);
-  }
-  if ([".برا", "برا", ".طرد", "طرد"].includes(cmd)) {
-    if (!quotedTarget) return await sock.sendMessage(jid, { text: "منشن أو ريبلاي." }, { quoted: m }), done(jid, cmd);
-    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "kick")) return true;
-    await sock.groupParticipantsUpdate(jid, [quotedTarget], "remove");
-    return await sock.sendMessage(jid, { text: "تم الطرد." }, { quoted: m }), done(jid, cmd);
-  }
-  if ([".كتم", "كتم"].includes(cmd)) {
-    if (!quotedTarget) return await sock.sendMessage(jid, { text: "منشن أو ريبلاي." }, { quoted: m }), done(jid, cmd);
-    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "mute")) return true;
-    mutedSet.add(`${jid}:${quotedTarget}`); data.muted = Array.from(mutedSet); saveData(data);
-    return await sock.sendMessage(jid, { text: "تم الكتم." }, { quoted: m }), done(jid, cmd);
-  }
-  if ([".الغاء_كتم", "فك الكتم", ".فك الكتم"].includes(cmd)) {
-    if (!quotedTarget) return await sock.sendMessage(jid, { text: "منشن أو ريبلاي." }, { quoted: m }), done(jid, cmd);
-    mutedSet.delete(`${jid}:${quotedTarget}`); data.muted = Array.from(mutedSet); saveData(data);
-    return await sock.sendMessage(jid, { text: "تم إلغاء الكتم." }, { quoted: m }), done(jid, cmd);
-  }
-  if ([".رول", "ترقية", ".ترقية"].includes(cmd)) {
-    if (!quotedTarget) return await sock.sendMessage(jid, { text: "منشن أو ريبلاي." }, { quoted: m }), done(jid, cmd);
-    await sock.groupParticipantsUpdate(jid, [quotedTarget], "promote");
-    return await sock.sendMessage(jid, { text: "تمت الترقية." }, { quoted: m }), done(jid, cmd);
-  }
-  if ([".خفض", "خفض", ".تنزيل", "تنزيل"].includes(cmd)) {
-    if (!isGroup) return await sock.sendMessage(jid, { text: "الأمر ده للجروبات فقط." }, { quoted: m }), done(jid, cmd);
-    if (!quotedTarget) return await sock.sendMessage(jid, { text: "منشن أو ريبلاي على المشرف." }, { quoted: m }), done(jid, cmd);
-    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "demote")) return true;
-    try {
-      await sock.groupParticipantsUpdate(jid, [quotedTarget], "demote");
-      await sock.sendMessage(jid, { text: `تم تنزيل @${jidUser(quotedTarget)} من الإشراف ✅`, mentions: [quotedTarget] }, { quoted: m });
-    } catch {
-      await sock.sendMessage(jid, { text: "مقدرتش أنزله — اتأكد إن البوت مشرف." }, { quoted: m });
+    if (!isGroup) {
+      await sock.sendMessage(jid, { text: "الأمر ده للجروبات فقط." }, { quoted: m });
+      return done(jid, "منشن");
     }
-    return done(jid, cmd);
+    const meta = senderMeta || (await sock.groupMetadata(jid));
+    const mentions = meta.participants.map((p) => jidStr(p.id || p)).filter(Boolean);
+    const listText = mentions.map((id, i) => `${i + 1}. @${jidUser(id)}`).join("\n");
+    await sock.sendMessage(jid, { text: `📢 منشن جماعي:\n\n${listText}`, mentions }, { quoted: m });
+    return done(jid, "منشن");
   }
+
+  if ([".برا", "برا", ".طرد", "طرد"].includes(cmd)) {
+    if (!isGroup || !quotedTarget) {
+      await sock.sendMessage(jid, { text: "ريبلاي على الشخص." }, { quoted: m });
+      return done(jid, ".برا");
+    }
+    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "kick")) {
+      return true;
+    }
+    await sock.groupParticipantsUpdate(jid, [quotedTarget], "remove");
+    await sock.sendMessage(jid, { text: "تم الطرد ✅" }, { quoted: m });
+    return done(jid, ".برا");
+  }
+
+  if ([".كتم", "كتم"].includes(cmd)) {
+    if (!isGroup || !quotedTarget) {
+      await sock.sendMessage(jid, { text: "ريبلاي على الشخص." }, { quoted: m });
+      return done(jid, ".كتم");
+    }
+    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "mute")) {
+      return true;
+    }
+    mutedSet.add(`${jid}:${quotedTarget}`);
+    data.muted = Array.from(mutedSet);
+    saveData(data);
+    await sock.sendMessage(jid, { text: `تم كتم @${jidUser(quotedTarget)} 🔇`, mentions: [quotedTarget] }, { quoted: m });
+    return done(jid, ".كتم");
+  }
+
+  if ([".الغاء_كتم", "فك الكتم", ".فك الكتم"].includes(cmd)) {
+    if (!isGroup || !quotedTarget) {
+      return done(jid, ".الغاء_كتم");
+    }
+    mutedSet.delete(`${jid}:${quotedTarget}`);
+    data.muted = Array.from(mutedSet);
+    saveData(data);
+    await sock.sendMessage(jid, { text: `تم فك الكتم عن @${jidUser(quotedTarget)} 🔊`, mentions: [quotedTarget] }, { quoted: m });
+    return done(jid, ".الغاء_كتم");
+  }
+
+  if ([".رول", "ترقية", ".ترقية"].includes(cmd)) {
+    if (!isGroup || !quotedTarget) {
+      return done(jid, ".رول");
+    }
+    await sock.groupParticipantsUpdate(jid, [quotedTarget], "promote");
+    await sock.sendMessage(jid, { text: "تمت الترقية ✅" }, { quoted: m });
+    return done(jid, ".رول");
+  }
+
+  if ([".خفض", "خفض", ".تنزيل", "تنزيل"].includes(cmd)) {
+    if (!isGroup || !quotedTarget) {
+      return done(jid, ".خفض");
+    }
+    if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "demote")) {
+      return true;
+    }
+    await sock.groupParticipantsUpdate(jid, [quotedTarget], "demote");
+    await sock.sendMessage(jid, { text: "تم خفض الرتبة ✅" }, { quoted: m });
+    return done(jid, ".خفض");
+  }
+
   if ([".قفل_الجروب", "قفل الجروب"].includes(cmd)) {
+    if (!isGroup) {
+      return done(jid, ".قفل_الجروب");
+    }
     await sock.groupSettingUpdate(jid, "announcement");
-    return await sock.sendMessage(jid, { text: "تم قفل الجروب." }, { quoted: m }), done(jid, cmd);
+    await sock.sendMessage(jid, { text: "تم قفل الجروب 🔒" }, { quoted: m });
+    return done(jid, ".قفل_الجروب");
   }
+
   if ([".فتح_الجروب", "فتح الجروب"].includes(cmd)) {
+    if (!isGroup) {
+      return done(jid, ".فتح_الجروب");
+    }
     await sock.groupSettingUpdate(jid, "not_announcement");
-    return await sock.sendMessage(jid, { text: "تم فتح الجروب." }, { quoted: m }), done(jid, cmd);
+    await sock.sendMessage(jid, { text: "تم فتح الجروب 🔓" }, { quoted: m });
+    return done(jid, ".فتح_الجروب");
   }
+
   if ([".ترحيب", "ترحيب"].includes(cmd)) {
-    data.welcome[jid] = { ...(data.welcome[jid] || {}), welcome: true }; saveData(data);
-    return await sock.sendMessage(jid, { text: "تم الترحيب." }, { quoted: m }), done(jid, cmd);
+    data.welcome[jid] = { ...(data.welcome[jid] || {}), welcome: true };
+    saveData(data);
+    await sock.sendMessage(jid, { text: "تم تفعيل الترحيب ✅" }, { quoted: m });
+    return done(jid, ".ترحيب");
   }
+
   if ([".وداع", "وداع"].includes(cmd)) {
-    data.welcome[jid] = { ...(data.welcome[jid] || {}), goodbye: true }; saveData(data);
-    return await sock.sendMessage(jid, { text: "تم الوداع." }, { quoted: m }), done(jid, cmd);
+    data.welcome[jid] = { ...(data.welcome[jid] || {}), goodbye: true };
+    saveData(data);
+    await sock.sendMessage(jid, { text: "تم تفعيل الوداع ✅" }, { quoted: m });
+    return done(jid, ".وداع");
   }
+
   if ([".زرف", "زرف"].includes(cmd)) {
-    const meta = await sock.groupMetadata(jid);
+    if (!isGroup) {
+      await sock.sendMessage(jid, { text: "الأمر ده للجروبات فقط." }, { quoted: m });
+      return done(jid, ".زرف");
+    }
+    const meta = senderMeta || (await sock.groupMetadata(jid));
     const botId = jidUser(sock.user?.id) || cleanPhone;
-    const members = (meta.participants || [])
+    const toRemove = meta.participants
       .map((p) => jidStr(p.id || p))
       .filter(
         (id) =>
@@ -2023,169 +2352,427 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
           !isSelfUser(m, id, cleanPhone) &&
           !isProtectedDeveloper(id, cleanPhone, meta)
       );
-    for (let i = 0; i < members.length; i += 10) {
+    for (let i = 0; i < toRemove.length; i += 10) {
       await Promise.allSettled(
-        members.slice(i, i + 10).map((id) => sock.groupParticipantsUpdate(jid, [id], "remove"))
+        toRemove.slice(i, i + 10).map((id) => sock.groupParticipantsUpdate(jid, [id], "remove"))
       );
+    }
+    await sock.sendMessage(jid, { text: "تم تنظيف الجروب ✅ (أنت والبوت والمطورون محميون)" }, { quoted: m });
+    return done(jid, ".زرف");
+  }
+
+  const inqKey = `${jid}:${sender}`;
+  if (inquiryWaiting.get(inqKey)) {
+    inquiryWaiting.delete(inqKey);
+    await sock.sendMessage(jid, { text: "معرفش والله عيط بعيد 😂" }, { quoted: m });
+    return done(jid, "inq_reply");
+  }
+
+  if ([".استفسار", "استفسار"].includes(cmd)) {
+    inquiryWaiting.set(inqKey, true);
+    await sock.sendMessage(jid, { text: "عايز إيه يا حيلتها؟" }, { quoted: m });
+    return done(jid, ".استفسار");
+  }
+
+  if ([".بوت", "بوت"].includes(cmd)) {
+    const idx = Number(data.botCycleIdx[inqKey] || 0) % BOT_CYCLE_REPLIES.length;
+    data.botCycleIdx[inqKey] = (idx + 1) % BOT_CYCLE_REPLIES.length;
+    saveData(data);
+    await sock.sendMessage(jid, { text: BOT_CYCLE_REPLIES[idx] }, { quoted: m });
+    return done(jid, ".بوت");
+  }
+
+  if ([".رشقق", "رشقق"].includes(cmd)) {
+    await Promise.allSettled(
+      Array(10).fill("❤️").map((e) => sock.sendMessage(jid, { react: { text: e, key: m.key } }))
+    );
+    return done(jid, ".رشقق");
+  }
+
+  if ([".رشق", "رشق"].includes(cmd)) {
+    const emojis = ["❤️", "😂", "😭", "👍", "🔥", "🤣", "💔", "👏", "😍", "⚡"];
+    await Promise.allSettled(
+      emojis.map((e) => sock.sendMessage(jid, { react: { text: e, key: m.key } }))
+    );
+    return done(jid, ".رشق");
+  }
+
+  if (cmd === "ping") {
+    await sock.sendMessage(jid, { text: "شغال ✅" }, { quoted: m });
+    return done(jid, "ping");
+  }
+
+  if (cmd === "معلومات") {
+    await sock.sendMessage(jid, { text: "البوت شغال على " + cleanPhone }, { quoted: m });
+    return done(jid, "معلومات");
+  }
+
+  if ([".نور_عيوني", "نور_عيوني", "نور عيني", ".نور عيني"].includes(cmd)) {
+    await sock.sendMessage(jid, { text: "يا أجمل حاجة في الدنيا، بيحبك أوي يا رينو ❤️✨" }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if ([".زين_بيحب_رينو", "زين_بيحب_رينو"].includes(cmd)) {
+    await sock.sendMessage(jid, { text: "رسالة حب وغرام.. زين بيحبك أوي يا رينو ❤️💍" }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if (cmd === ".بحبك_اوي_يرنودتي") {
+    await sock.sendMessage(jid, { text: "رسالة حب وغرام... قلبك ده جنة ❤️✨" }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if ([".بحبك", "بحبك"].includes(cmd)) {
+    await sock.sendMessage(jid, { text: "وأنا كمان مش بحبك 😂" }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if ([".مش_بحبك", "مش بحبك"].includes(cmd)) {
+    await sock.sendMessage(jid, { text: "حد قالك تحبني 😂" }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if ([".زهقان", "زهقان"].includes(cmd)) {
+    await sock.sendMessage(jid, { text: "عايز إيه وأسليك؟" }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if ([".مجال", "مجال"].includes(cmd)) {
+    await sock.sendMessage(jid, { text: "عايز تتعلم ليه بقى؟" }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if ([".زينو", "زينو"].includes(cmd)) {
+    await sock.sendMessage(jid, { text: "صاحب البوت ده خط أحمر 🔥" }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if ([".عمك", "عمك"].includes(cmd)) {
+    await sock.sendMessage(jid, { text: "عمك زينو صاحب البوت ده خط أحمر 👑" }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if ([".نكته", "نكته"].includes(cmd)) {
+    await sock.sendMessage(jid, { text: pick(JOKES) }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if ([".انصحني", "انصحني"].includes(cmd)) {
+    await sock.sendMessage(jid, { text: pick(ADVICE) }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if ([".ديني", "ديني"].includes(cmd)) {
+    await sock.sendMessage(jid, { text: pick(RELIGIOUS) }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if ([".رعب", "رعب"].includes(cmd)) {
+    await sock.sendMessage(jid, { text: pick(HORROR) }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if ([".لو_خيروك", "لو_خيروك"].includes(cmd)) {
+    await sock.sendMessage(jid, { text: pick(WOULD_YOU_RATHER) }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if ([".لعبه_اسئله", "لعبه_اسئله"].includes(cmd)) {
+    await sock.sendMessage(jid, { text: pick(TRUTH_QUESTIONS) }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if ([".فضيحه", "فضيحه"].includes(cmd)) {
+    await sock.sendMessage(jid, { text: `فضيحة @${jidUser(target)}: ${pick(SCANDALS)}`, mentions: [target] }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if ([".تحقيق", "تحقيق"].includes(cmd)) {
+    await sock.sendMessage(jid, { text: `تحقيق مع @${jidUser(target)}`, mentions: [target] }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if ([".تنبؤ", "تنبؤ"].includes(cmd)) {
+    await sock.sendMessage(jid, { text: "هتكسب حاجة حلوة قريب 🔮" }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if ([".خمن_عمري", "خمن_عمري"].includes(cmd)) {
+    await sock.sendMessage(jid, { text: `تخميني: ${18 + Math.floor(Math.random() * 12)} سنة.` }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if ([".حظك", "حظك"].includes(cmd)) {
+    await sock.sendMessage(jid, { text: `حظك: ${Math.floor(Math.random() * 101)}% 🍀` }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if ([".حب", "حب"].includes(cmd)) {
+    await sock.sendMessage(jid, { text: `نسبة الحب: ${Math.floor(Math.random() * 101)}% ❤️` }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if ([".تعاف", "تعاف"].includes(cmd)) {
+    await sock.sendMessage(jid, { text: "تعارفكم 7/20." }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if ([".لوح", "لوح"].includes(cmd)) {
+    await sock.sendMessage(jid, { text: "🪵 لوح خشب معتمد." }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if ([".جلسات", "جلسات"].includes(cmd)) {
+    await sock.sendMessage(jid, { text: "الجلسات: " + (Array.from(activeSessions).join(", ") || cleanPhone || "-") }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if ([".صوت", "صوت"].includes(cmd)) {
+    if (fs.existsSync(AUDIO_LAUGH)) {
+      await sock.sendMessage(jid, { audio: fs.readFileSync(AUDIO_LAUGH), mimetype: "audio/ogg; codecs=opus", ptt: true }, { quoted: m });
+    } else {
+      await sock.sendMessage(jid, { text: "ههههههه 😂" }, { quoted: m });
     }
     return done(jid, cmd);
   }
 
-  // باقي الأوامر السريعة والتسلية
-  const inqKey = `${jid}:${sender}`;
-  if (inquiryWaiting.get(inqKey)) {
-    inquiryWaiting.delete(inqKey);
-    return await sock.sendMessage(jid, { text: "معرفش والله عيط بعيد 😂" }, { quoted: m }), done(jid, "استفسار_رد");
-  }
-  if (cmd === "ping") return await sock.sendMessage(jid, { text: "شغال ✅" }, { quoted: m }), done(jid, cmd);
-  if (cmd === "معلومات") return await sock.sendMessage(jid, { text: "البوت شغال على " + cleanPhone }, { quoted: m }), done(jid, cmd);
-  if ([".نور_عيوني", "نور_عيوني", "نور عيني", ".نور عيني"].includes(cmd)) return await sock.sendMessage(jid, { text: "يا أجمل حاجة في الدنيا، بيحبك أوي يا رينو وهيتجوزك وإن شاء الله تكملوا طول العمر ❤️✨" }, { quoted: m }), done(jid, cmd);
-  if ([".زين_بيحب_رينو", "زين_بيحب_رينو"].includes(cmd)) return await sock.sendMessage(jid, { text: "رسالة حب وغرام.. زين بيحبك أوي يا رينو وهيتجوزك والله ❤️💍" }, { quoted: m }), done(jid, cmd);
-  if (cmd === ".بحبك_اوي_يرنودتي") return await sock.sendMessage(jid, { text: "رسالة حب وغرام... قلبك ده جنة واللي يلمسه يتمنى العمر يقف عنده ❤️✨\n\nزين بيحبك أوي يا رينو وبيعشقك وبيموت فيكي ارقصيلو والنبي عشان خاطري أنا 💃🔥" }, { quoted: m }), done(jid, cmd);
-  if ([".بحبك", "بحبك"].includes(cmd)) return await sock.sendMessage(jid, { text: "وأنا كمان مش بحبك 😂" }, { quoted: m }), done(jid, cmd);
-  if ([".مش_بحبك", "مش بحبك"].includes(cmd)) return await sock.sendMessage(jid, { text: "حد قالك تحبني 😂" }, { quoted: m }), done(jid, cmd);
-  if ([".زهقان", "زهقان"].includes(cmd)) return await sock.sendMessage(jid, { text: "عايز إيه وأسليك؟" }, { quoted: m }), done(jid, cmd);
-  if ([".مجال", "مجال"].includes(cmd)) return await sock.sendMessage(jid, { text: "عايز تتعلم ليه بقى؟" }, { quoted: m }), done(jid, cmd);
-  if ([".زينو", "زينو"].includes(cmd)) return await sock.sendMessage(jid, { text: "صاحب البوت ده خط أحمر، عم مجالكو من أيام فلكس 🔥" }, { quoted: m }), done(jid, cmd);
-  if ([".عمك", "عمك"].includes(cmd)) return await sock.sendMessage(jid, { text: "عمك زينو صاحب البوت ده خط أحمر 👑" }, { quoted: m }), done(jid, cmd);
-  if ([".استفسار", "استفسار"].includes(cmd)) return inquiryWaiting.set(inqKey, true), await sock.sendMessage(jid, { text: "عايز إيه يا حيلتها؟" }, { quoted: m }), done(jid, cmd);
-  if ([".بوت", "بوت"].includes(cmd)) {
-    const now = Date.now();
-    if ((botLock.get(inqKey) || 0) > now) return true;
-    botLock.set(inqKey, now + 1200);
-    const c = (botSpamCount.get(inqKey) || 0) + 1;
-    let msg;
-    if (c === 1) msg = "اتفضل عايز إيه؟";
-    else if (c === 2) msg = "عايز إيه يعم مني هو مفيش غيري؟";
-    else if (c === 3) msg = "بطل رخامة شوية 😂";
-    else {
-      botSpamCount.set(inqKey, 0);
-      msg = "خلاص يا عم فهمنا 😂";
-    }
-    if (c < 4) botSpamCount.set(inqKey, c);
-    return await sock.sendMessage(jid, { text: msg }, { quoted: m }), done(jid, cmd);
-  }
-  if ([".رشقق", "رشقق"].includes(cmd)) {
-    data.points[sender] = (data.points[sender] || 0) + 1;
-    saveData(data);
-    await Promise.allSettled(Array(10).fill("❤️").map((e) => sock.sendMessage(jid, { react: { text: e, key: m.key } })));
+  if ([".طلقي", "طلقي"].includes(cmd)) {
+    marriageMap.delete(sender);
+    await sock.sendMessage(jid, { text: "تم الطلاق 😂" }, { quoted: m });
     return done(jid, cmd);
   }
-  if ([".رشق", "رشق"].includes(cmd)) {
-    data.points[sender] = (data.points[sender] || 0) + 1;
-    saveData(data);
-    await Promise.allSettled(["❤️","😂","😭","👍","🔥","🤣","💔","👏","😍","⚡"].map((e) => sock.sendMessage(jid, { react: { text: e, key: m.key } })));
-    return done(jid, cmd);
-  }
-  if ([".نكته", "نكته"].includes(cmd)) return await sock.sendMessage(jid, { text: pick(JOKES) }, { quoted: m }), done(jid, cmd);
-  if ([".انصحني", "انصحني"].includes(cmd)) return await sock.sendMessage(jid, { text: pick(ADVICE) }, { quoted: m }), done(jid, cmd);
-  if ([".ديني", "ديني"].includes(cmd)) return await sock.sendMessage(jid, { text: pick(RELIGIOUS) }, { quoted: m }), done(jid, cmd);
-  if ([".رعب", "رعب"].includes(cmd)) return await sock.sendMessage(jid, { text: pick(HORROR) }, { quoted: m }), done(jid, cmd);
-  if ([".لو_خيروك", "لو_خيروك"].includes(cmd)) return await sock.sendMessage(jid, { text: pick(WOULD_YOU_RATHER) }, { quoted: m }), done(jid, cmd);
-  if ([".لعبه_اسئله", "لعبه_اسئله"].includes(cmd)) return await sock.sendMessage(jid, { text: pick(TRUTH_QUESTIONS) }, { quoted: m }), done(jid, cmd);
-  if ([".فضيحه", "فضيحه"].includes(cmd)) return await sock.sendMessage(jid, { text: `فضيحة @${jidUser(target)}: ${pick(SCANDALS)}`, mentions: [target] }, { quoted: m }), done(jid, cmd);
-  if ([".تحقيق", "تحقيق"].includes(cmd)) return await sock.sendMessage(jid, { text: `تحقيق مع @${jidUser(target)}: كنت فين الساعة 3 الفجر؟`, mentions: [target] }, { quoted: m }), done(jid, cmd);
-  if ([".تنبؤ", "تنبؤ"].includes(cmd)) return await sock.sendMessage(jid, { text: "هتكسب حاجة حلوة قريب 🔮" }, { quoted: m }), done(jid, cmd);
-  if ([".خمن_عمري", "خمن_عمري"].includes(cmd)) return await sock.sendMessage(jid, { text: `تخميني: ${18 + Math.floor(Math.random() * 12)} سنة.` }, { quoted: m }), done(jid, cmd);
-  if ([".حظك", "حظك"].includes(cmd)) return await sock.sendMessage(jid, { text: `حظك اليوم: ${Math.floor(Math.random() * 101)}% 🍀` }, { quoted: m }), done(jid, cmd);
-  if ([".حب", "حب"].includes(cmd)) return await sock.sendMessage(jid, { text: `نسبة الحب: ${Math.floor(Math.random() * 101)}% ❤️` }, { quoted: m }), done(jid, cmd);
-  if ([".تعاف", "تعاف"].includes(cmd)) return await sock.sendMessage(jid, { text: "تعارفكم 7/20 وهتكملوا لحد ما تموتوا إن شاء الله." }, { quoted: m }), done(jid, cmd);
-  if ([".لوح", "لوح"].includes(cmd)) return await sock.sendMessage(jid, { text: "🪵 لوح خشب معتمد." }, { quoted: m }), done(jid, cmd);
-  if ([".جلسات", "جلسات"].includes(cmd)) return await sock.sendMessage(jid, { text: "الجلسات: " + (Array.from(activeSessions).join(", ") || cleanPhone || "-") }, { quoted: m }), done(jid, cmd);
-  if ([".صوت", "صوت"].includes(cmd)) {
-    if (fs.existsSync(AUDIO_LAUGH)) await sock.sendMessage(jid, { audio: fs.readFileSync(AUDIO_LAUGH), mimetype: "audio/ogg; codecs=opus", ptt: true }, { quoted: m });
-    else await sock.sendMessage(jid, { text: "ههههههه 😂 (حط laugh.ogg لفويس حقيقي)" }, { quoted: m });
-    return done(jid, cmd);
-  }
-  if ([".طلقي", "طلقي"].includes(cmd)) return marriageMap.delete(sender), await sock.sendMessage(jid, { text: "تم الطلاق 😂" }, { quoted: m }), done(jid, cmd);
+
   if ([".مراتي", "مراتي"].includes(cmd)) {
     const p = jidStr(marriageMap.get(sender));
-    return await sock.sendMessage(jid, { text: p ? `شريكك: @${jidUser(p)}` : "لسه متجوزتش.", mentions: p ? [p] : [] }, { quoted: m }), done(jid, cmd);
+    await sock.sendMessage(jid, { text: p ? `شريكك: @${jidUser(p)}` : "لسه متجوزتش.", mentions: p ? [p] : [] }, { quoted: m });
+    return done(jid, cmd);
   }
-  if ([".اظهار_رقم", "اظهار_رقم"].includes(cmd)) return await sock.sendMessage(jid, { text: `الرقم: ${jidUser(target)}` }, { quoted: m }), done(jid, cmd);
+
+  if ([".اظهار_رقم", "اظهار_رقم"].includes(cmd)) {
+    await sock.sendMessage(jid, { text: `الرقم: ${jidUser(target)}` }, { quoted: m });
+    return done(jid, cmd);
+  }
+
   if ([".سحب_صوره", "سحب صورة", ".سحب صورة"].includes(cmd)) {
     for (const c of [target, sender, jid].filter(Boolean)) {
       try {
         const url = await sock.profilePictureUrl(c, "image");
-        if (url) return await sock.sendMessage(jid, { image: { url }, caption: `صورة @${jidUser(target)}`, mentions: [target] }, { quoted: m }), done(jid, cmd);
+        if (url) {
+          await sock.sendMessage(jid, { image: { url }, caption: `صورة @${jidUser(target)}`, mentions: [target] }, { quoted: m });
+          return done(jid, cmd);
+        }
       } catch {}
     }
-    return await sock.sendMessage(jid, { text: "مش متاحة صورة بروفايل." }, { quoted: m }), done(jid, cmd);
+    await sock.sendMessage(jid, { text: "مش متاحة." }, { quoted: m });
+    return done(jid, cmd);
   }
+
   if ([".عرض", "عرض"].includes(cmd)) {
     const imgs = data.images[jid] || [];
     const chosen = (quoted.stanzaId ? imgs.find((x) => x.id === quoted.stanzaId) : null) || imgs[0];
-    if (chosen?.filePath && fs.existsSync(chosen.filePath)) return await sock.sendMessage(jid, { image: fs.readFileSync(chosen.filePath), caption: "عرض صورة" }, { quoted: m }), done(jid, cmd);
-    return await sock.sendMessage(jid, { text: "اعمل ريبلاي على صورة أو ابعت صورة الأول." }, { quoted: m }), done(jid, cmd);
+    if (chosen?.filePath && fs.existsSync(chosen.filePath)) {
+      await sock.sendMessage(jid, { image: fs.readFileSync(chosen.filePath), caption: "عرض صورة" }, { quoted: m });
+    } else {
+      await sock.sendMessage(jid, { text: "مفيش صورة." }, { quoted: m });
+    }
+    return done(jid, cmd);
   }
+
   if ([".استرجاع_رسائل", "استرجاع الرسائل", "استرجاع"].includes(cmd)) {
     const list = data.messages[jid] || [];
     const del = list.filter((x) => x.deleted && x.id !== m.key.id);
     const pool = (del.length ? del : list.filter((x) => x.id !== m.key.id)).slice(0, 5);
-    if (!pool.length) return await sock.sendMessage(jid, { text: "مفيش رسايل محفوظة." }, { quoted: m }), done(jid, cmd);
-    const mentions = [...new Set(pool.map((x) => jidStr(x.sender)).filter(Boolean))];
-    return await sock.sendMessage(jid, { text: pool.map((x, i) => `${i + 1}. ${x.deleted ? "[محذوفة]" : "[محفوظة]"} @${jidUser(x.sender)}: ${x.text}`).join("\n"), mentions }, { quoted: m }), done(jid, cmd);
-  }
-  const pct = () => Math.floor(Math.random() * 101);
-  if ([".نسبه_غباء", "نسبه_غباء"].includes(cmd)) { const n = pct(); return await sock.sendMessage(jid, { text: `نسبة الغباء: ${n}%${n >= 70 ? " — غبي درجة أولى" : ""}` }, { quoted: m }), done(jid, cmd); }
-  if ([".نسبه_ذكاء", "نسبه_ذكاء"].includes(cmd)) { const n = pct(); return await sock.sendMessage(jid, { text: `نسبة الذكاء: ${n}%${n >= 70 ? " — ذكي درجة أولى" : ""}` }, { quoted: m }), done(jid, cmd); }
-  if ([".نسبه_هبد", "نسبه_هبد"].includes(cmd)) { const n = pct(); return await sock.sendMessage(jid, { text: `نسبة الهبد: ${n}%${n >= 70 ? " — هبيد فشخخ يلا" : ""}` }, { quoted: m }), done(jid, cmd); }
-  if (cmd === "xo") { const board = Array(9).fill(null); xoGames.set(jid, { board, turn: "X" }); return await sock.sendMessage(jid, { text: "XO! دور ❌\n\n" + renderBoard(board) }, { quoted: m }), done(jid, cmd); }
-  if (/^[1-9]$/.test(cmd) && xoGames.has(jid)) {
-    const game = xoGames.get(jid); const idx = Number(cmd) - 1;
-    if (game.board[idx]) return await sock.sendMessage(jid, { text: "محجوزة." }, { quoted: m }), done(jid, cmd);
-    game.board[idx] = game.turn; const res = checkWinner(game.board);
-    if (res) { xoGames.delete(jid); return await sock.sendMessage(jid, { text: `${res === "DRAW" ? "تعادل!" : `الفائز: ${res}`}\n\n${renderBoard(game.board)}` }, { quoted: m }), done(jid, cmd); }
-    game.turn = game.turn === "X" ? "O" : "X";
-    return await sock.sendMessage(jid, { text: `دور ${game.turn}\n\n${renderBoard(game.board)}` }, { quoted: m }), done(jid, cmd);
-  }
-  if (cmd.startsWith(".ترجمه")) {
-    const qText = raw.replace(/^\.ترجمه\s*/i, "").trim();
-    if (!qText) return await sock.sendMessage(jid, { text: "اكتب: .ترجمه <نص>" }, { quoted: m }), done(jid, cmd);
-    return await sock.sendMessage(jid, { text: await askGroq(`ترجم النص ده للعربية أو الإنجليزية بدقة: ${qText}`) }, { quoted: m }), done(jid, cmd);
-  }
-  if (cmd.startsWith(".عكس")) return await sock.sendMessage(jid, { text: raw.slice(5).split("").reverse().join("") || "اكتب نص بعد .عكس" }, { quoted: m }), done(jid, cmd);
-  if (cmd.startsWith(".اختار")) { const parts = raw.slice(6).split(/،|,| أو /).map((x) => x.trim()).filter(Boolean); return await sock.sendMessage(jid, { text: parts.length ? pick(parts) : "اكتب اختيارات مفصولة بـ ," }, { quoted: m }), done(jid, cmd); }
-  if (cmd === ".نرد") return await sock.sendMessage(jid, { text: "🎲 " + (1 + Math.floor(Math.random() * 6)) }, { quoted: m }), done(jid, cmd);
-  if (cmd === ".عمله") return await sock.sendMessage(jid, { text: Math.random() < 0.5 ? "ملك 👑" : "كتابة ✍️" }, { quoted: m }), done(jid, cmd);
-  if (cmd === ".وقت") return await sock.sendMessage(jid, { text: new Date().toLocaleTimeString("ar-EG") }, { quoted: m }), done(jid, cmd);
-  if (cmd === ".تاريخ") return await sock.sendMessage(jid, { text: new Date().toLocaleDateString("ar-EG") }, { quoted: m }), done(jid, cmd);
-  if (cmd === ".حاله_السيرفر") return await sock.sendMessage(jid, { text: "السيرفر مستقر ✅" }, { quoted: m }), done(jid, cmd);
-  if (cmd === ".المطور") return await sock.sendMessage(jid, { text: "زينو — صاحب البوت." }, { quoted: m }), done(jid, cmd);
-  if (cmd === ".فزوره") return await sock.sendMessage(jid, { text: "إيه اللي يمشي بلا رجلين ويدخل في الأذنين؟ الصوت." }, { quoted: m }), done(jid, cmd);
-  if (cmd === ".لغز") return await sock.sendMessage(jid, { text: "كلما زاد نقص، فما هو؟ العمر." }, { quoted: m }), done(jid, cmd);
-  if (cmd === ".دعاء") return await sock.sendMessage(jid, { text: "اللهم بارك لنا في أوقاتنا وأهلنا." }, { quoted: m }), done(jid, cmd);
-  if (cmd === ".اذكار") return await sock.sendMessage(jid, { text: "أستغفر الله العظيم وأتوب إليه." }, { quoted: m }), done(jid, cmd);
-  if (cmd === ".حقيقه") return await sock.sendMessage(jid, { text: "الاستمرارية أهم من السرعة." }, { quoted: m }), done(jid, cmd);
-  if (cmd === ".صراحه") return await sock.sendMessage(jid, { text: "إيه أكتر عادة بتعملها وأنت سهران؟" }, { quoted: m }), done(jid, cmd);
-  if (cmd === ".تحدي") return await sock.sendMessage(jid, { text: "تحدي: اكتب 3 كلمات تبدأ بحرف الميم في رسالة واحدة." }, { quoted: m }), done(jid, cmd);
-  if (cmd === ".مقارنه") return await sock.sendMessage(jid, { text: "القهوة الصبح vs السهر بالليل." }, { quoted: m }), done(jid, cmd);
-  if (cmd === ".مزاج") return await sock.sendMessage(jid, { text: "مزاجك اليوم: رايق 😎" }, { quoted: m }), done(jid, cmd);
-  if (cmd === ".طاقه") return await sock.sendMessage(jid, { text: "طاقتك: " + (40 + Math.floor(Math.random() * 61)) + "%" }, { quoted: m }), done(jid, cmd);
-  if (cmd === ".بطاريه") return await sock.sendMessage(jid, { text: "بطارية البوت: 100% 🔋" }, { quoted: m }), done(jid, cmd);
-  if (cmd === ".شحن") return await sock.sendMessage(jid, { text: "تم شحن الحماس ⚡" }, { quoted: m }), done(jid, cmd);
-  if (cmd === ".تذكيرات") return await sock.sendMessage(jid, { text: "التذكيرات بتشتغل لحظيًا مع .زكرني." }, { quoted: m }), done(jid, cmd);
-  if (cmd === ".ملخص") return await sock.sendMessage(jid, { text: "ملخص الجروب: نشاط عادي وهادئ." }, { quoted: m }), done(jid, cmd);
-  if (cmd === ".قوانين") return await sock.sendMessage(jid, { text: "احترام المتواجدين ومنع السبام." }, { quoted: m }), done(jid, cmd);
-  if (cmd === ".معلومات_الجروب") return await sock.sendMessage(jid, { text: isGroup ? "ده جروب واتساب مفعّل عليه البوت." : "الأمر ده للجروبات." }, { quoted: m }), done(jid, cmd);
-  if (cmd === ".نسخه") return await sock.sendMessage(jid, { text: "نسخة موحدة + ألعاب 1v1 وجماعية + حماية مطورين + yt-dlp" }, { quoted: m }), done(jid, cmd);
-  if (cmd === ".سؤال_عشوائي") return await sock.sendMessage(jid, { text: "لو معاك تذكرة سفر لأي مكان دلوقتي هتروح فين؟" }, { quoted: m }), done(jid, cmd);
-  if ([".مين_حبيبي", "مين_حبيبي"].includes(cmd)) {
-    const meta = await sock.groupMetadata(jid);
-    const list = (meta.participants || []).map((p) => jidStr(p.id || p)).filter(Boolean);
-    if (list.length) { const chosen = pick(list); marriageMap.set(sender, chosen); await sock.sendMessage(jid, { text: `هو ده @${jidUser(chosen)} ❤️`, mentions: [chosen] }, { quoted: m }); }
+    await sock.sendMessage(
+      jid,
+      {
+        text: pool.map((x, i) => `${i + 1}. @${jidUser(x.sender)}: ${x.text}`).join("\n") || "مفيش رسايل.",
+        mentions: [...new Set(pool.map((x) => jidStr(x.sender)).filter(Boolean))]
+      },
+      { quoted: m }
+    );
     return done(jid, cmd);
   }
 
-  const looksLikeCommand =
-    raw.startsWith(".") ||
-    raw.startsWith("!") ||
-    (raw.length <= 28 && !raw.includes(" ") && !/^[1-9]$/.test(raw));
+  if ([".نسبه_غباء", ".نسبه_ذكاء", ".نسبه_هبد"].includes(cmd)) {
+    await sock.sendMessage(jid, { text: `${cmd.slice(1)}: ${Math.floor(Math.random() * 101)}%` }, { quoted: m });
+    return done(jid, cmd);
+  }
 
-  if (looksLikeCommand) {
+  if (cmd === "xo") {
+    const b = Array(9).fill(null);
+    xoGames.set(jid, { board: b, turn: "X" });
+    await sock.sendMessage(jid, { text: "XO! دور ❌\n\n" + renderBoard(b) }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if (/^[1-9]$/.test(cmd) && xoGames.has(jid)) {
+    const g = xoGames.get(jid);
+    const idx = Number(cmd) - 1;
+    if (g.board[idx]) {
+      return true;
+    }
+    g.board[idx] = g.turn;
+    const r = checkWinner(g.board);
+    if (r) {
+      xoGames.delete(jid);
+      await sock.sendMessage(jid, { text: `${r === "DRAW" ? "تعادل!" : `الفائز: ${r}`}\n\n${renderBoard(g.board)}` }, { quoted: m });
+      return done(jid, cmd);
+    }
+    g.turn = g.turn === "X" ? "O" : "X";
+    await sock.sendMessage(jid, { text: `دور ${g.turn}\n\n${renderBoard(g.board)}` }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if (cmd.startsWith(".ترجمه")) {
+    const res = await askGroq(`ترجم: ${raw.replace(/^\.ترجمه\s*/i, "").trim()}`);
+    await sock.sendMessage(jid, { text: res }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if (cmd.startsWith(".عكس")) {
+    await sock.sendMessage(jid, { text: raw.slice(5).split("").reverse().join("") || "-" }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if (cmd.startsWith(".اختار")) {
+    const p = raw.slice(6).split(/،|,| أو /).map((x) => x.trim()).filter(Boolean);
+    await sock.sendMessage(jid, { text: pick(p) || "-" }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if (cmd === ".نرد") {
+    await sock.sendMessage(jid, { text: "🎲 " + (1 + Math.floor(Math.random() * 6)) }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if (cmd === ".عمله") {
+    await sock.sendMessage(jid, { text: Math.random() < 0.5 ? "ملك 👑" : "كتابة ✍️" }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if (cmd === ".وقت") {
+    await sock.sendMessage(jid, { text: new Date().toLocaleTimeString("ar-EG") }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if (cmd === ".تاريخ") {
+    await sock.sendMessage(jid, { text: new Date().toLocaleDateString("ar-EG") }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if (cmd === ".حاله_السيرفر") {
+    await sock.sendMessage(jid, { text: "السيرفر مستقر ✅" }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if (cmd === ".المطور") {
+    await sock.sendMessage(jid, { text: "زينو — صاحب البوت." }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if (cmd === ".فزوره") {
+    await sock.sendMessage(jid, { text: "الصوت." }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if (cmd === ".لغز") {
+    await sock.sendMessage(jid, { text: "العمر." }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if (cmd === ".دعاء") {
+    await sock.sendMessage(jid, { text: "اللهم بارك لنا في أوقاتنا." }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if (cmd === ".اذكار") {
+    await sock.sendMessage(jid, { text: "أستغفر الله العظيم." }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if (cmd === ".حقيقه") {
+    await sock.sendMessage(jid, { text: "الاستمرارية أهم من السرعة." }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if (cmd === ".صراحه") {
+    await sock.sendMessage(jid, { text: "إيه أكتر عادة بتعملها وأنت سهران؟" }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if (cmd === ".تحدي") {
+    await sock.sendMessage(jid, { text: "اكتب 3 كلمات تبدأ بحرف الميم." }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if (cmd === ".مقارنه") {
+    await sock.sendMessage(jid, { text: "القهوة الصبح vs السهر بالليل." }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if (cmd === ".مزاج") {
+    await sock.sendMessage(jid, { text: "مزاجك اليوم: رايق 😎" }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if (cmd === ".طاقه") {
+    await sock.sendMessage(jid, { text: `طاقتك: ${40 + Math.floor(Math.random() * 61)}%` }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if (cmd === ".بطاريه") {
+    await sock.sendMessage(jid, { text: "بطارية البوت: 100% 🔋" }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if (cmd === ".شحن") {
+    await sock.sendMessage(jid, { text: "تم شحن الحماس ⚡" }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if (cmd === ".تذكيرات") {
+    await sock.sendMessage(jid, { text: "التذكيرات شغالة مع .زكرني." }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if (cmd === ".ملخص") {
+    await sock.sendMessage(jid, { text: "نشاط عادي وهادئ." }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if (cmd === ".قوانين") {
+    await sock.sendMessage(jid, { text: "احترام المتواجدين ومنع السبام." }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if (cmd === ".معلومات_الجروب") {
+    await sock.sendMessage(jid, { text: isGroup ? "جروب واتساب مفعّل عليه البوت." : "للجروبات فقط." }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if (cmd === ".نسخه") {
+    await sock.sendMessage(jid, { text: "نسخة موحدة 𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻 🔋" }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if (cmd === ".سؤال_عشوائي") {
+    await sock.sendMessage(jid, { text: "لو معاك تذكرة سفر دلوقتي هتروح فين؟" }, { quoted: m });
+    return done(jid, cmd);
+  }
+
+  if ([".مين_حبيبي", "مين_حبيبي"].includes(cmd) && senderMeta) {
+    const list = senderMeta.participants.map((p) => jidStr(p.id || p)).filter(Boolean);
+    if (list.length) {
+      const ch = pick(list);
+      marriageMap.set(sender, ch);
+      await sock.sendMessage(jid, { text: `هو ده @${jidUser(ch)} ❤️`, mentions: [ch] }, { quoted: m });
+    }
+    return done(jid, cmd);
+  }
+
+  if (raw.startsWith(".") || raw.startsWith("!")) {
     const { bestScore } = findSimilarCommands(raw, 4);
-    const maxAllowedScore = raw.startsWith(".") || raw.startsWith("!") ? 7 : 3;
-    if (bestScore <= maxAllowedScore) {
+    if (bestScore <= 7) {
       await sendWrongCommandPrompt(sock, jid, m, sender, raw);
       return done(jid, "did_you_mean");
     }
