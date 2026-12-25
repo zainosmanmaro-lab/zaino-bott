@@ -80,8 +80,10 @@ app.get('/assets/banner.jpg', (_req, res) => {
 
 const sessions = new Map(); // cleanPhone -> { sock, status, code, updatedAt }
 const pairCooldown = new Map(); // cleanPhone -> timestamp
-const aiChatSessions = new Map(); // `${cleanPhone}:${jid}` -> { active, history }
-const recentBotTexts = new Map(); // `${cleanPhone}:${jid}` -> Set/Array of recent normalized bot texts
+const ipRateMap = new Map(); // ip -> { count, resetAt }
+const restartTimers = new Map(); // cleanPhone -> Timeout
+const aiChatSessions = new Map(); // `${cleanPhone}:${jid}` -> { active, history, lastTouch }
+const recentBotTexts = new Map(); // `${cleanPhone}:${jid}` -> { list, lastTouch }
 const runtimeOwners = new Set(
   String(process.env.BOT_OWNERS || '')
     .split(',')
@@ -93,6 +95,7 @@ const sessionsDir = path.resolve('./sessions');
 fs.mkdirSync(sessionsDir, { recursive: true });
 
 const MAX_ACTIVE_SESSIONS = Number(process.env.MAX_SESSIONS || 25);
+const SERVER_BOOT_AT = Date.now();
 
 let cachedGroqModels = { list: [], expiresAt: 0 };
 
@@ -101,6 +104,12 @@ function normalizePhoneInput(raw) {
   if (digits.startsWith('00')) digits = digits.slice(2);
   if (/^01\d{9}$/.test(digits)) digits = '2' + digits;
   return digits;
+}
+
+function writeJsonAtomic(filePath, data) {
+  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2));
+  fs.renameSync(tmpPath, filePath);
 }
 
 function syncRuntimeOwnersEnv() {
@@ -121,10 +130,42 @@ function registerInstallerOwner(phone, privateMode = null) {
         ? JSON.parse(fs.readFileSync(extraDataPath, 'utf8'))
         : {};
       current.privateMode = privateMode;
-      fs.writeFileSync(extraDataPath, JSON.stringify(current));
+      writeJsonAtomic(extraDataPath, current);
     } catch {}
   }
 }
+
+function getClientIp(req) {
+  const xf = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  return xf || req.socket?.remoteAddress || 'unknown';
+}
+
+function checkPairIpRateLimit(ip) {
+  const now = Date.now();
+  const entry = ipRateMap.get(ip);
+  if (!entry || now > entry.resetAt) {
+    ipRateMap.set(ip, { count: 1, resetAt: now + 60 * 1000 });
+    return true;
+  }
+  if (entry.count >= 12) return false;
+  entry.count += 1;
+  return true;
+}
+
+// تنظيف دوري لذاكرة الشات والـ Rate Limit لمنع تضخم الـ RAM
+setInterval(() => {
+  const now = Date.now();
+  const maxIdle = 6 * 60 * 60 * 1000;
+  for (const [k, v] of aiChatSessions.entries()) {
+    if (now - (v?.lastTouch || 0) > maxIdle) aiChatSessions.delete(k);
+  }
+  for (const [k, v] of recentBotTexts.entries()) {
+    if (now - (v?.lastTouch || 0) > maxIdle) recentBotTexts.delete(k);
+  }
+  for (const [ip, v] of ipRateMap.entries()) {
+    if (now > (v?.resetAt || 0)) ipRateMap.delete(ip);
+  }
+}, 15 * 60 * 1000).unref();
 
 function countSavedSessions() {
   try {
@@ -165,9 +206,9 @@ function normalizeCmdText(str) {
 function rememberBotText(key, text) {
   const clean = normalizeCmdText(text).slice(0, 300);
   if (!clean) return;
-  const arr = recentBotTexts.get(key) || [];
-  arr.push(clean);
-  recentBotTexts.set(key, arr.slice(-25));
+  const prev = recentBotTexts.get(key) || { list: [], lastTouch: Date.now() };
+  const arr = [...prev.list, clean].slice(-25);
+  recentBotTexts.set(key, { list: arr, lastTouch: Date.now() });
 }
 
 function isEchoFromBot(key, m, txt) {
@@ -175,8 +216,8 @@ function isEchoFromBot(key, m, txt) {
   if (txt.includes(BOT_HEADER) || txt.includes(BOT_FOOTER)) return true;
   if (txt.startsWith('DIRECT_OK')) return true;
   const norm = normalizeCmdText(txt).slice(0, 300);
-  const arr = recentBotTexts.get(key) || [];
-  return arr.includes(norm);
+  const entry = recentBotTexts.get(key);
+  return Boolean(entry?.list?.includes(norm));
 }
 
 async function sendBotReply(sock, cleanPhone, jid, text, quoted) {
@@ -185,8 +226,17 @@ async function sendBotReply(sock, cleanPhone, jid, text, quoted) {
 }
 
 // تحويل النص لصوت (TTS) لإرساله كفويس PTT في واتساب
+function sanitizeTtsText(text) {
+  return String(text || '')
+    .replace(/https?:\/\/\S+/gi, ' ')
+    .replace(/[^\p{L}\p{N}\s،.؟!؟-]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 260);
+}
+
 async function fetchTtsAudioBuffer(text) {
-  const clean = String(text || '').trim().slice(0, 260);
+  const clean = sanitizeTtsText(text);
   if (!clean) return null;
 
   const chunks = [];
@@ -196,15 +246,24 @@ async function fetchTtsAudioBuffer(text) {
 
   const buffers = [];
   for (const part of chunks) {
-    const url =
+    const googleUrl =
       'https://translate.google.com/translate_tts?ie=UTF-8&tl=ar&client=tw-ob&q=' +
       encodeURIComponent(part);
-    const r = await fetch(url, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0',
-      },
+    const fallbackUrl =
+      'https://translate.googleapis.com/translate_tts?ie=UTF-8&tl=ar&client=gtx&q=' +
+      encodeURIComponent(part);
+
+    let r = await fetch(googleUrl, {
+      headers: { 'User-Agent': 'Mozilla/5.0' },
       signal: AbortSignal.timeout(10000),
-    });
+    }).catch(() => null);
+
+    if (!r || !r.ok) {
+      r = await fetch(fallbackUrl, {
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+        signal: AbortSignal.timeout(10000),
+      });
+    }
     if (!r.ok) throw new Error(`TTS_HTTP_${r.status}`);
     buffers.push(Buffer.from(await r.arrayBuffer()));
   }
@@ -214,9 +273,11 @@ async function fetchTtsAudioBuffer(text) {
 
 function getAiSession(key) {
   if (!aiChatSessions.has(key)) {
-    aiChatSessions.set(key, { active: false, history: [] });
+    aiChatSessions.set(key, { active: false, history: [], lastTouch: Date.now() });
   }
-  return aiChatSessions.get(key);
+  const s = aiChatSessions.get(key);
+  s.lastTouch = Date.now();
+  return s;
 }
 
 async function fetchAvailableGroqModels(apiKey) {
@@ -342,8 +403,22 @@ async function askGroqChat(history) {
   }
 }
 
+function scheduleSessionRestart(cleanPhone, delayMs = 3500) {
+  if (restartTimers.has(cleanPhone)) clearTimeout(restartTimers.get(cleanPhone));
+  const timer = setTimeout(() => {
+    restartTimers.delete(cleanPhone);
+    startUserSession(cleanPhone).catch(() => {});
+  }, delayMs);
+  restartTimers.set(cleanPhone, timer);
+}
+
 async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
   const cleanPhone = normalizePhoneInput(phone);
+  if (restartTimers.has(cleanPhone)) {
+    clearTimeout(restartTimers.get(cleanPhone));
+    restartTimers.delete(cleanPhone);
+  }
+
   const existing = sessions.get(cleanPhone);
 
   if (existing && !forceRestart) {
@@ -559,6 +634,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
         const formatted = String(rawCode || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
         entry.code = formatted;
         entry.status = 'pairing';
+        entry.updatedAt = Date.now();
         onCode(formatted, null, 'pairing');
       } catch (e) {
         onCode(null, e?.message || 'فشل طلب كود الربط', 'error');
@@ -569,6 +645,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
   sock.ev.on('connection.update', ({ connection, lastDisconnect }) => {
     const statusCode = lastDisconnect?.error?.output?.statusCode || '';
     console.log('CONN_UPDATE:', cleanPhone, connection, statusCode);
+    entry.updatedAt = Date.now();
 
     if (connection === 'open') {
       entry.status = 'open';
@@ -579,7 +656,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
       if (statusCode === DisconnectReason.loggedOut) {
         fs.rmSync(authDir, { recursive: true, force: true });
       } else {
-        setTimeout(() => startUserSession(cleanPhone), 3500);
+        scheduleSessionRestart(cleanPhone, 3500);
       }
     }
   });
@@ -588,7 +665,16 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
 }
 
 app.get('/health', (_req, res) => {
-  res.json({ ok: true, activeSessions: sessions.size, maxSessions: MAX_ACTIVE_SESSIONS });
+  res.json({
+    ok: true,
+    activeSessions: sessions.size,
+    maxSessions: MAX_ACTIVE_SESSIONS,
+    uptimeSec: Math.floor((Date.now() - SERVER_BOOT_AT) / 1000),
+  });
+});
+
+app.get('/api/ping', (_req, res) => {
+  res.json({ ok: true, ts: Date.now() });
 });
 
 app.get('/api/stats', (_req, res) => {
@@ -597,9 +683,50 @@ app.get('/api/stats', (_req, res) => {
     activeSessions: sessions.size,
     maxSessions: MAX_ACTIVE_SESSIONS,
     ownersCount: runtimeOwners.size,
+    uptimeSec: Math.floor((Date.now() - SERVER_BOOT_AT) / 1000),
     uptimeLabel: '24/7',
     pairTimeLabel: '~10s',
   });
+});
+
+app.get('/api/session-status', (req, res) => {
+  const cleanPhone = normalizePhoneInput(req.query?.phone);
+  if (!cleanPhone) return res.status(400).json({ error: 'رقم غير صالح' });
+  const entry = sessions.get(cleanPhone);
+  if (!entry) return res.json({ phone: cleanPhone, status: 'offline', code: null });
+  return res.json({
+    phone: cleanPhone,
+    status: entry.status,
+    code: entry.code,
+    updatedAt: entry.updatedAt,
+  });
+});
+
+app.post('/api/session/action', async (req, res) => {
+  const cleanPhone = normalizePhoneInput(req.body?.phone);
+  const action = String(req.body?.action || '');
+  if (!cleanPhone) return res.status(400).json({ error: 'رقم غير صالح' });
+
+  const existing = sessions.get(cleanPhone);
+  const authDir = path.join(sessionsDir, cleanPhone);
+
+  if (action === 'restart') {
+    await startUserSession(cleanPhone, { forceRestart: true }).catch(() => {});
+    return res.json({ ok: true, status: 'restarting' });
+  }
+  if (action === 'logout') {
+    if (restartTimers.has(cleanPhone)) {
+      clearTimeout(restartTimers.get(cleanPhone));
+      restartTimers.delete(cleanPhone);
+    }
+    if (existing?.sock) {
+      try { existing.sock.end(undefined); } catch {}
+    }
+    sessions.delete(cleanPhone);
+    fs.rmSync(authDir, { recursive: true, force: true });
+    return res.json({ ok: true, status: 'logged_out' });
+  }
+  return res.status(400).json({ error: 'إجراء غير معروف' });
 });
 
 // بحث الأغاني (iTunes Search API)
@@ -808,14 +935,14 @@ app.get('/', (_req, res) => {
       box-shadow:0 6px 18px rgba(0,0,0,0.45);
     }
 
-    .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px}
+    .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px}
     .stat{
       background:var(--panel);border:1px solid rgba(245,208,97,0.48);border-radius:18px;
-      padding:13px 8px;text-align:center;
+      padding:12px 6px;text-align:center;
       box-shadow:0 12px 28px rgba(0,0,0,0.75), 0 0 18px rgba(34,211,238,0.1);
     }
-    .stat .val{font-size:20px;font-weight:900;color:#67e8f9;direction:ltr;text-shadow:0 0 12px rgba(34,211,238,0.4)}
-    .stat .lbl{font-size:11.5px;color:var(--muted);margin-top:3px}
+    .stat .val{font-size:17px;font-weight:900;color:#67e8f9;direction:ltr;text-shadow:0 0 12px rgba(34,211,238,0.4)}
+    .stat .lbl{font-size:10.5px;color:var(--muted);margin-top:3px}
 
     .section-title{
       display:flex;align-items:center;justify-content:space-between;gap:8px;
@@ -879,11 +1006,17 @@ app.get('/', (_req, res) => {
       font-size:12px;font-weight:800;color:#e0f2fe;cursor:pointer;
     }
     .toggle-pill input{width:auto;margin:0}
+    .session-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+    .sess-btn{
+      padding:9px 10px;border-radius:12px;border:1px solid rgba(245,208,97,0.48);
+      background:rgba(20,7,18,0.92);color:#fef08a;font-family:inherit;font-size:12px;font-weight:800;cursor:pointer;
+    }
+    .sess-btn.danger{border-color:rgba(255,46,76,0.72);color:#fecaca}
     .terminal-box{
       margin-top:12px;padding:10px 12px;border-radius:14px;
       background:#050207;border:1px solid rgba(168,85,247,0.48);
       font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;
-      color:#67e8f9;direction:ltr;text-align:left;max-height:110px;overflow:auto;
+      color:#67e8f9;direction:ltr;text-align:left;max-height:115px;overflow:auto;
       line-height:1.55;
     }
     .status{margin-top:12px;min-height:20px;text-align:center;font-size:13px;color:#fde047}
@@ -929,7 +1062,7 @@ app.get('/', (_req, res) => {
       background:linear-gradient(135deg,rgba(255,46,76,0.6),rgba(168,85,247,0.42));
       color:#fde047;border:1px solid rgba(34,211,238,0.6);
     }
-    @media (max-width:480px){.cmd-grid,.btn-row,.quick-opts{grid-template-columns:1fr}}
+    @media (max-width:480px){.cmd-grid,.btn-row,.quick-opts{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}}
   </style>
 </head>
 <body>
@@ -940,7 +1073,7 @@ app.get('/', (_req, res) => {
     </div>
 
     <div class="topbar">
-      <div class="live-pill"><span class="live-dot"></span><span id="pingPill">ONLINE • LED PRO MAX</span></div>
+      <div class="live-pill"><span class="live-dot"></span><span id="pingPill">ONLINE • --ms</span></div>
       <div class="brand-mini">
         <div class="avatar"><img src="/assets/banner.jpg" alt="ZAINO" onerror="this.onerror=null;this.src='/assets/bg.jpg';"></div>
         <div>
@@ -967,16 +1100,20 @@ app.get('/', (_req, res) => {
 
     <div class="stats">
       <div class="stat">
-        <div class="val">~10s</div>
-        <div class="lbl">وقت الربط</div>
+        <div id="pingStat" class="val">--ms</div>
+        <div class="lbl">سرعة البنج</div>
       </div>
       <div class="stat">
-        <div class="val">24/7</div>
-        <div class="lbl">شغال</div>
+        <div id="uptimeStat" class="val">24/7</div>
+        <div class="lbl">مدة التشغيل</div>
       </div>
       <div class="stat">
         <div id="linkedCount" class="val">${initialLinked}</div>
         <div class="lbl">حساب اتربط</div>
+      </div>
+      <div class="stat">
+        <div id="ownersCount" class="val">0</div>
+        <div class="lbl">المُلاّك</div>
       </div>
     </div>
 
@@ -995,6 +1132,10 @@ app.get('/', (_req, res) => {
         </div>
         <button id="btn" class="cta-main" style="margin-top:10px" type="submit">توليد كود الربط</button>
       </form>
+      <div class="session-actions">
+        <button id="restartSessBtn" class="sess-btn" type="button">🔄 إعادة تشغيل الجلسة</button>
+        <button id="logoutSessBtn" class="sess-btn danger" type="button">🗑️ فصل وحذف الجلسة</button>
+      </div>
       <div id="out" class="status"></div>
       <div id="codeBox" class="code-box">
         <div id="codeVal" class="code"></div>
@@ -1155,15 +1296,17 @@ Link with phone number instead
   </div>
 
   <nav class="dock">
-    <a href="#home" class="active">الرئيسية</a>
-    <a href="#pair">الربط</a>
-    <a href="#media">الأغاني</a>
-    <a href="#commands">الأوامر</a>
+    <a href="#home" data-nav="home" class="active">الرئيسية</a>
+    <a href="#pair" data-nav="pair">الربط</a>
+    <a href="#media" data-nav="media">الأغاني</a>
+    <a href="#commands" data-nav="commands">الأوامر</a>
     <button type="button" onclick="openGuide()">الشرح</button>
   </nav>
 
   <script>
     let ttlTimer = null;
+    let pollTimer = null;
+    let activePairPhone = '';
 
     function pushTermLog(line) {
       const el = document.getElementById('termLog');
@@ -1173,6 +1316,13 @@ Link with phone number instead
       rows.push('[' + stamp + '] ' + line);
       el.textContent = rows.join('\\n');
       el.scrollTop = el.scrollHeight;
+    }
+
+    function formatUptime(sec) {
+      if (typeof sec !== 'number' || sec < 60) return '24/7';
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      return h > 0 ? h + 'h' : m + 'm';
     }
 
     function goPair() {
@@ -1285,24 +1435,80 @@ Link with phone number instead
       ttlTimer = setInterval(tick, 1000);
     }
 
+    function stopSessionPolling() {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+
+    function startSessionPolling(phoneRaw) {
+      stopSessionPolling();
+      const target = String(phoneRaw || '').replace(/\\D/g, '');
+      if (!target) return;
+      let checks = 0;
+      pollTimer = setInterval(async () => {
+        checks += 1;
+        if (checks > 30) return stopSessionPolling();
+        try {
+          const r = await fetch('/api/session-status?phone=' + encodeURIComponent(target));
+          const d = await r.json();
+          if (d.status === 'open') {
+            stopSessionPolling();
+            clearInterval(ttlTimer);
+            out.textContent = 'تم الربط بنجاح ✅';
+            codeBox.style.display = 'none';
+            pushTermLog('Session OPEN for ' + d.phone);
+            refreshStats();
+          }
+        } catch {}
+      }, 3000);
+    }
+
     async function refreshStats() {
       const t0 = performance.now();
       try {
-        const r = await fetch('/api/stats');
-        const d = await r.json();
+        const [pingRes, statsRes] = await Promise.all([
+          fetch('/api/ping'),
+          fetch('/api/stats'),
+        ]);
+        await pingRes.json().catch(() => ({}));
+        const d = await statsRes.json();
         const ms = Math.max(1, Math.round(performance.now() - t0));
         const pill = document.getElementById('pingPill');
+        const pingStat = document.getElementById('pingStat');
+        const uptimeStat = document.getElementById('uptimeStat');
+        const ownersCount = document.getElementById('ownersCount');
         if (pill) pill.textContent = 'ONLINE • ' + ms + 'ms';
+        if (pingStat) pingStat.textContent = ms + 'ms';
+        if (uptimeStat) uptimeStat.textContent = formatUptime(d.uptimeSec);
+        if (ownersCount && typeof d.ownersCount === 'number') ownersCount.textContent = d.ownersCount;
         if (typeof d.linkedAccounts === 'number') {
           document.getElementById('linkedCount').textContent = d.linkedAccounts;
         }
         if (typeof d.activeSessions === 'number' && typeof d.maxSessions === 'number') {
           document.getElementById('slotBadge').textContent = d.activeSessions + ' / ' + d.maxSessions;
         }
-      } catch {}
+      } catch {
+        const pill = document.getElementById('pingPill');
+        if (pill) pill.textContent = 'DEGRADED';
+      }
     }
     refreshStats();
-    setInterval(refreshStats, 15000);
+    setInterval(refreshStats, 12000);
+
+    // مزامنة الـ Dock السفلي مع السكرول
+    const navLinks = [...document.querySelectorAll('.dock a[data-nav]')];
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          const id = entry.target.id;
+          navLinks.forEach((a) => a.classList.toggle('active', a.dataset.nav === id));
+        }
+      });
+    }, { threshold: 0.35 });
+    ['home', 'pair', 'media', 'commands'].forEach((id) => {
+      const sec = document.getElementById(id);
+      if (sec) observer.observe(sec);
+    });
 
     document.getElementById('cmdSearch')?.addEventListener('input', (e) => {
       const q = e.target.value.trim().toLowerCase();
@@ -1346,13 +1552,48 @@ Link with phone number instead
       } catch {}
     };
 
+    document.getElementById('restartSessBtn').onclick = async () => {
+      const target = (phone.value || activePairPhone).trim();
+      if (!target) return (out.textContent = 'اكتب الرقم أولاً');
+      out.textContent = 'جاري إعادة تشغيل الجلسة...';
+      pushTermLog('Restarting session for ' + target + '...');
+      const r = await fetch('/api/session/action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: target, action: 'restart' })
+      });
+      const d = await r.json().catch(() => ({}));
+      out.textContent = r.ok ? 'تم بدء إعادة التشغيل ✅' : (d.error || 'فشل الإجراء');
+      startSessionPolling(target);
+    };
+
+    document.getElementById('logoutSessBtn').onclick = async () => {
+      const target = (phone.value || activePairPhone).trim();
+      if (!target) return (out.textContent = 'اكتب الرقم أولاً');
+      stopSessionPolling();
+      clearInterval(ttlTimer);
+      codeBox.style.display = 'none';
+      out.textContent = 'جاري فصل وحذف الجلسة...';
+      pushTermLog('Logging out session ' + target + '...');
+      const r = await fetch('/api/session/action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: target, action: 'logout' })
+      });
+      const d = await r.json().catch(() => ({}));
+      out.textContent = r.ok ? 'تم فصل الجلسة وحذفها ✅' : (d.error || 'فشل الإجراء');
+      refreshStats();
+    };
+
     f.onsubmit = async (e) => {
       e.preventDefault();
       btn.disabled = true;
       codeBox.style.display = 'none';
       clearInterval(ttlTimer);
+      stopSessionPolling();
+      activePairPhone = phone.value.trim();
       out.textContent = 'جاري توليد كود الربط...';
-      pushTermLog('Requesting pairing code for ' + phone.value.trim() + '...');
+      pushTermLog('Requesting pairing code for ' + activePairPhone + '...');
       try {
         const r = await fetch('/api/pair', {
           method: 'POST',
@@ -1370,7 +1611,8 @@ Link with phone number instead
           codeVal.textContent = formatCode(d.code);
           codeBox.style.display = 'block';
           startCodeTtl(30);
-          pushTermLog('Code ready (' + d.state + ') • TTL 30s.');
+          startSessionPolling(activePairPhone);
+          pushTermLog('Code ready (' + d.state + ') • TTL 30s • Polling...');
           refreshStats();
         } else {
           out.textContent = d.error || 'تعذر التوليد';
@@ -1389,6 +1631,11 @@ Link with phone number instead
 });
 
 app.post('/api/pair', async (req, res) => {
+  const ip = getClientIp(req);
+  if (!checkPairIpRateLimit(ip)) {
+    return res.status(429).json({ error: 'طلبات كثيرة من نفس الشبكة، انتظر دقيقة' });
+  }
+
   const phone = normalizePhoneInput(req.body?.phone);
   const ownerPhone = normalizePhoneInput(req.body?.ownerPhone);
   const privateMode = typeof req.body?.privateMode === 'boolean' ? req.body.privateMode : null;
