@@ -4,7 +4,7 @@ nixPkgs = ["nodejs_20", "ffmpeg", "python3", "python3Packages.pip"]
 [phases.install]
 cmds = [
   "npm ci --omit=dev || npm install --omit=dev",
-  "python3 -m pip install --break-system-packages -U yt-dlp || true"
+  "python3 -m pip install --break-system-packages --no-cache-dir -U yt-dlp"
 ]
 
 [start]
