@@ -718,6 +718,7 @@ app.get('/', (_req, res) => {
       <p class="subtitle">اربط حسابك بكود واحد، وابدأ تستخدم البوت في ثواني.</p>
       <button class="cta-main" type="button" onclick="goPair()">👑 ابدأ التنصيب الآن</button>
       <button class="cta-sec" type="button" onclick="document.getElementById('commands').scrollIntoView({behavior:'smooth'})">📜 تصفح أقسام الأوامر</button>
+      <button class="cta-sec" type="button" onclick="document.getElementById('guide').scrollIntoView({behavior:'smooth'})">📖 شرح التنصيب</button>
     </section>
 
     <div class="stats">
@@ -837,6 +838,18 @@ app.get('/', (_req, res) => {
         </div>
       </div>
       <div id="cmdToast" class="status"></div>
+    </section>
+
+    <section id="guide" class="card">
+      <div class="section-title">
+        <span>📖 شرح التنصيب خطوة بخطوة</span>
+      </div>
+      <ol style="margin:0;padding-right:18px;line-height:1.85;font-size:13px;color:var(--muted)">
+        <li>اكتب رقمك بصيغة <b>01096593329</b> أو <b>201096593329</b> واضغط <b>توليد كود الربط</b>.</li>
+        <li>انسخ الكود اللي هيظهر (صلاحيته مؤقتة).</li>
+        <li>افتح واتساب ← <b>الأجهزة المرتبطة</b> ← <b>الربط برقم الهاتف</b> والصق الكود.</li>
+        <li>بعد الربط جرّب <b>.بوت</b> أو <b>.اوامر</b> أو <b>.ai</b> في الشات.</li>
+      </ol>
     </section>
 
     <div class="channel-box">
