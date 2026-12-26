@@ -172,11 +172,12 @@ function extractMediaNode(rawMsg) {
 }
 
 async function resolveTargetForFak(sock, jid, m) {
+  const unwrapped = deepUnwrapViewOnce(m?.message || {});
   const ctx =
     m?.message?.extendedTextMessage?.contextInfo ||
     m?.message?.imageMessage?.contextInfo ||
     m?.message?.videoMessage?.contextInfo ||
-    deepUnwrapViewOnce(m?.message)?.contextInfo ||
+    unwrapped?.contextInfo ||
     {};
   const stanzaId = ctx.stanzaId;
   const participant = ctx.participant;
@@ -196,11 +197,17 @@ async function resolveTargetForFak(sock, jid, m) {
     }
   }
 
+  const directMedia = extractMediaNode(m?.message || {});
   const combinedMsg = {
     ...(cachedEntry?.message || {}),
     ...(quotedMsg || {}),
   };
-  const media = extractMediaNode(combinedMsg);
+  let media = extractMediaNode(combinedMsg);
+  if (!media && directMedia) {
+    media = directMedia;
+    cachedEntry = cachedEntry || { key: m.key, message: m.message };
+  }
+
   const text =
     combinedMsg?.conversation ||
     combinedMsg?.extendedTextMessage?.text ||
@@ -943,7 +950,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
               sock,
               cleanPhone,
               jid,
-              '⚠️ الرسالة دي وصلت من واتساب بدون مفاتيح تشفير كاملة في الكاش؛ جرب ترد على رسالة كانت موجودة في الشات أو اتسجلت لحظة وصولها.',
+              '⚠️ الرسالة دي وصلت من واتساب بدون مفاتيح تشفير كاملة في الكاش أو اتبعتت قبل تشغيل السيرفر؛ جرب ترد على رسالة اتسجلت بعد الاتصال أو ابعت الميديا مع *.فك* مباشرة.',
               m
             );
           }
@@ -1503,6 +1510,9 @@ app.get('/', (_req, res) => {
       color:#ffffff;border:1px solid rgba(212,175,55,0.72);
       box-shadow:0 0 18px rgba(168,85,247,0.68);
     }
+
+    .gfx-sheen,.led-rail,.card,.topbar,.dock{will-change:transform;transform:translateZ(0)}
+    .card,.topbar,.dock,.ticker,.safe-marquee{contain:layout style}
     @media (max-width:480px){.cmd-grid,.btn-row,.session-actions{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}}
   </style>
 </head>
@@ -1516,7 +1526,7 @@ app.get('/', (_req, res) => {
     </div>
 
     <div class="topbar">
-      <div class="live-pill"><span class="live-dot"></span><span id="pingPill">ONLINE • --ms</span></div>
+      <div class="live-pill"><span class="live-dot"></span><span id="pingPill">ONLINE • -- FPS • --ms</span></div>
       <div class="brand-mini">
         <div class="avatar"><img src="/assets/banner.jpg" alt="ZAINO" onerror="this.onerror=null;this.src='/assets/bg.jpg';"></div>
         <div>
@@ -1548,12 +1558,12 @@ app.get('/', (_req, res) => {
 
     <div class="stats">
       <div class="stat">
-        <div id="pingStat" class="val">--ms</div>
-        <div class="lbl">سرعة البنج</div>
+        <div id="fpsStat" class="val">-- FPS</div>
+        <div id="fpsSub" class="lbl">120Hz Compositor</div>
       </div>
       <div class="stat">
-        <div id="uptimeStat" class="val">24/7</div>
-        <div class="lbl">مدة التشغيل</div>
+        <div id="pingStat" class="val">--ms</div>
+        <div class="lbl">سرعة البنج</div>
       </div>
       <div class="stat">
         <div id="linkedCount" class="val">${initialLinked}</div>
@@ -1757,6 +1767,26 @@ Link with phone number instead
 
   <script>
     let ttlTimer = null;
+
+    let currentFps = 0;
+    let frameCount = 0;
+    let lastFpsTs = performance.now();
+    function measureFps(now) {
+      frameCount += 1;
+      const elapsed = now - lastFpsTs;
+      if (elapsed >= 500) {
+        currentFps = Math.round((frameCount * 1000) / elapsed);
+        frameCount = 0;
+        lastFpsTs = now;
+        const fpsEl = document.getElementById('fpsStat');
+        const subEl = document.getElementById('fpsSub');
+        if (fpsEl) fpsEl.textContent = currentFps + ' FPS';
+        if (subEl) subEl.textContent = currentFps >= 100 ? 'Ultra 120Hz Lock' : (currentFps >= 58 ? 'Smooth 60Hz+' : 'Eco GPU');
+      }
+      requestAnimationFrame(measureFps);
+    }
+    requestAnimationFrame(measureFps);
+
     let pollTimer = null;
     let activePairPhone = '';
 
@@ -1919,7 +1949,7 @@ Link with phone number instead
         const uptimeStat = document.getElementById('uptimeStat');
         const ownersCount = document.getElementById('ownersCount');
         const openChip = document.getElementById('openChip');
-        if (pill) pill.textContent = 'ONLINE • ' + ms + 'ms';
+        if (pill) pill.textContent = 'ONLINE • ' + (currentFps || '--') + ' FPS • ' + ms + 'ms';
         if (pingStat) pingStat.textContent = ms + 'ms';
         if (uptimeStat) uptimeStat.textContent = formatUptime(d.uptimeSec);
         if (ownersCount && typeof d.ownersCount === 'number') ownersCount.textContent = d.ownersCount;
