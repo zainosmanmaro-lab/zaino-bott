@@ -11,7 +11,7 @@ import {
   recordIncomingMessage,
   markMessageDeleted,
   handleGroupParticipantsEvent,
-} from './extraCommands-v4.js';
+} from './extraCommands.js';
 
 const execFileAsync = promisify(execFile);
 const require = createRequire(import.meta.url);
@@ -92,6 +92,28 @@ app.get('/assets/banner.jpg', (_req, res) => {
   fs.createReadStream(found.file).pipe(res);
 });
 
+
+const MAX_MSG_STORE = 4000;
+const msgStoreMap = new Map();
+
+function storeMsgInCache(msg) {
+  const jid = msg?.key?.remoteJid;
+  const id = msg?.key?.id;
+  if (!jid || !id || !msg?.message) return;
+  const key = `${jid}:${id}`;
+  if (msgStoreMap.has(key)) msgStoreMap.delete(key);
+  msgStoreMap.set(key, msg);
+  if (msgStoreMap.size > MAX_MSG_STORE) {
+    const oldest = msgStoreMap.keys().next().value;
+    if (oldest) msgStoreMap.delete(oldest);
+  }
+}
+
+function getMsgFromCache(key) {
+  if (!key?.remoteJid || !key?.id) return undefined;
+  return msgStoreMap.get(`${key.remoteJid}:${key.id}`)?.message;
+}
+
 const sessions = new Map();
 const startingLocks = new Map();
 const pairCooldown = new Map();
@@ -100,7 +122,6 @@ const statusRateMap = new Map();
 const restartTimers = new Map();
 const aiChatSessions = new Map();
 const recentBotTexts = new Map();
-const msgStoreMap = new Map();
 const runtimeOwners = new Set(
   String(process.env.BOT_OWNERS || '')
     .split(',')
@@ -525,11 +546,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
       keepAliveIntervalMs: 25000,
       retryRequestDelayMs: 500,
       markOnlineOnConnect: false,
-      getMessage: async (key) => {
-        if (!key?.remoteJid || !key?.id) return undefined;
-        const cached = msgStoreMap.get(`${key.remoteJid}:${key.id}`);
-        return cached?.message || undefined;
-      },
+      getMessage: async (key) => getMsgFromCache(key),
     });
 
     attachChannelHook(sock);
@@ -559,22 +576,22 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
     sock.ev.on('messages.update', async (updates) => {
       try {
         for (const u of updates || []) {
+          if (u?.update?.message && u?.key?.remoteJid && u?.key?.id) {
+            const prev = msgStoreMap.get(`${u.key.remoteJid}:${u.key.id}`);
+            const merged = {
+              key: { ...(prev?.key || {}), ...u.key },
+              message: u.update.message,
+              messageTimestamp: prev?.messageTimestamp || Math.floor(Date.now() / 1000),
+            };
+            storeMsgInCache(merged);
+            if (typeof recordIncomingMessage === 'function') {
+              await recordIncomingMessage(sock, merged).catch(() => {});
+            }
+          }
           const stub = u?.update?.messageStubType;
           const revoked = stub === 1 || u?.update?.message === null;
           if (revoked && u?.key?.remoteJid && u?.key?.id) {
             await markMessageDeleted(u.key.remoteJid, u.key.id);
-          } else if (u?.update?.message && u?.key?.remoteJid && u?.key?.id) {
-            const storeKey = `${u.key.remoteJid}:${u.key.id}`;
-            const prev = msgStoreMap.get(storeKey) || { key: u.key };
-            const merged = { ...prev, message: u.update.message };
-            msgStoreMap.set(storeKey, merged);
-            if (msgStoreMap.size > 4000) {
-              const firstKey = msgStoreMap.keys().next().value;
-              msgStoreMap.delete(firstKey);
-            }
-            if (typeof recordIncomingMessage === 'function') {
-              await recordIncomingMessage(sock, merged).catch(() => {});
-            }
           }
         }
       } catch {}
@@ -595,13 +612,8 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
         const jid = m.key.remoteJid || '';
 
         // 1) تسجيل كل رسالة واردة (صور / فيديو / View Once / نصوص) قبل أي فلترة!
-        if (m.message && jid && m.key.id) {
-          const storeKey = `${jid}:${m.key.id}`;
-          msgStoreMap.set(storeKey, m);
-          if (msgStoreMap.size > 4000) {
-            const firstKey = msgStoreMap.keys().next().value;
-            msgStoreMap.delete(firstKey);
-          }
+        if (m.message) {
+          storeMsgInCache(m);
         }
         if (m.message && typeof recordIncomingMessage === 'function') {
           try {
