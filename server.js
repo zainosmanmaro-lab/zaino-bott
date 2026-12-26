@@ -96,6 +96,7 @@ app.get('/assets/banner.jpg', (_req, res) => {
 const MAX_MSG_STORE = Number(process.env.MAX_MSG_STORE || 6000);
 const MSG_TTL_MS = Number(process.env.MSG_TTL_MS || 24 * 60 * 60 * 1000);
 const msgStoreMap = new Map();
+const msgByIdMap = new Map();
 const mediaCacheDir = path.resolve('./media_cache');
 fs.mkdirSync(mediaCacheDir, { recursive: true });
 
@@ -117,7 +118,7 @@ function storeMsgInCache(msg) {
   const id = msg?.key?.id;
   if (!jid || !id || !msg?.message) return;
   const key = `${jid}:${id}`;
-  const prev = msgStoreMap.get(key);
+  const prev = msgStoreMap.get(key) || msgByIdMap.get(id);
   const mergedMsg = prev?.message ? { ...prev.message, ...msg.message } : msg.message;
   const entry = {
     key: { ...(prev?.key || {}), ...msg.key },
@@ -127,6 +128,11 @@ function storeMsgInCache(msg) {
   };
   if (msgStoreMap.has(key)) msgStoreMap.delete(key);
   msgStoreMap.set(key, entry);
+  msgByIdMap.set(id, entry);
+  if (msgByIdMap.size > MAX_MSG_STORE) {
+    const oldestId = msgByIdMap.keys().next().value;
+    if (oldestId) msgByIdMap.delete(oldestId);
+  }
   pruneMsgStore(entry.cachedAt);
 }
 
@@ -190,6 +196,7 @@ async function resolveTargetForFak(sock, jid, m) {
       const hit = msgStoreMap.get(`${cJid}:${stanzaId}`);
       if (hit) { cachedEntry = hit; break; }
     }
+    if (!cachedEntry) cachedEntry = msgByIdMap.get(stanzaId) || null;
     if (!cachedEntry) {
       for (const [k, v] of msgStoreMap.entries()) {
         if (k.endsWith(`:${stanzaId}`)) { cachedEntry = v; break; }
@@ -307,6 +314,7 @@ async function resolveTargetForFakPro(sock, jid, m) {
       const hit = msgStoreMap.get(`${cJid}:${stanzaId}`);
       if (hit) { cachedEntry = hit; break; }
     }
+    if (!cachedEntry) cachedEntry = msgByIdMap.get(stanzaId) || null;
     if (!cachedEntry) {
       for (const [k, v] of msgStoreMap.entries()) {
         if (k.endsWith(`:${stanzaId}`)) { cachedEntry = v; break; }
