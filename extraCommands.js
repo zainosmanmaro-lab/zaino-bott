@@ -4009,4 +4009,4 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       .filter(Boolean)
       .slice(-1)[0]
       .slice(0, 240);
-    await sendFailMessage(sock, jid, m, reason).
+    await sendFailMessage(sock, jid, m, reason).}
