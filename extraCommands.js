@@ -20,6 +20,9 @@ const KARTESH_DIR = path.join(__dirname, "تي");
 const KARTESH_PAYLOAD_PATH = path.join(__dirname, "kartesh_payload.txt");
 const CHANNEL_URL = "https://whatsapp.com/channel/0029VbEWC3v3bbV7m3HWq42R";
 
+const DEV_ONLY_DENY_MSG = "بس يحبيبي بطل لعب الاوامر دي للمطورين بس 😪";
+const BRAND_CROWN_LINE = "𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     👑";
+
 const MAX_MSG_CACHE = 400;
 const MAX_VIDEO_DURATION_SEC = 180;
 const MSG_DEDUP_TTL_MS = 20_000;
@@ -61,11 +64,21 @@ const LUX_EMOJIS = [
   "⌛️"
 ];
 
-const LUX_HEADER = "        𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻";
+const LUX_HEADER = `        ${BRAND_CROWN_LINE}`;
 const LUX_FOOTER = [
   "━━━━━━━━━━━━━━━━━━━━",
-  `🔗 ${CHANNEL_URL}`
+  `🔗 ${CHANNEL_URL}`,
+  "📢 View Channel: اضغط على الرابط بالأعلى"
 ].join("\n");
+
+const callSimulationAuditLog = [];
+
+function recordCallSimulation(entry) {
+  const rec = { ts: new Date().toISOString(), ...entry };
+  callSimulationAuditLog.unshift(rec);
+  if (callSimulationAuditLog.length > 200) callSimulationAuditLog.pop();
+  return rec;
+}
 
 function buildStatusHeader(mode = "success") {
   if (mode === "fail") {
@@ -88,6 +101,20 @@ function buildStatusHeader(mode = "success") {
   ].join("\n");
 }
 
+function buildSingleRecoveryMessage(labelArabic, bodyLines = []) {
+  const body = Array.isArray(bodyLines) && bodyLines.length ? bodyLines.join("\n") : "• لا توجد عناصر إضافية";
+  return [
+    centerLuxLine(LUX_HEADER),
+    "━━━━━━━━━━━━━━━━━━━━",
+    centerLuxLine(`جار استرجاع ${labelArabic} ⏳️`),
+    centerLuxLine("بواسطه زينـــو 😪"),
+    centerLuxLine("تم الاسترجاع ⚡"),
+    "━━━━━━━━━━━━━━━━━━━━",
+    body,
+    LUX_FOOTER
+  ].join("\n");
+}
+
 function centerLuxLine(line = "", width = 34) {
   const s = String(line || "").trim();
   if (!s) {
@@ -106,7 +133,7 @@ function decorateLuxuryText(raw = "", mode = "success") {
     return text;
   }
   if (
-    (text.includes("تم تنفيذ امرك") || text.includes("للاسف الامر متنفذش")) &&
+    (text.includes("تم تنفيذ امرك") || text.includes("للاسف الامر متنفذش") || text.includes("تم الاسترجاع")) &&
     text.includes(CHANNEL_URL)
   ) {
     return text;
@@ -149,17 +176,32 @@ async function sendLuxMessage(sock, jid, content, options = undefined, mode = "s
 }
 
 async function sendFailMessage(sock, jid, m, reason = "سبب غير محدد") {
+  const text = [
+    `⚠️ السبب: ${reason}`,
+    "💡 الحل المقترح: راجع المدخلات أو الصلاحيات ثم أعد المحاولة."
+  ].join("\n");
   return sendLuxMessage(
     sock,
     jid,
-    { text: `السبب: ${reason}` },
+    { text },
     m ? { quoted: m } : undefined,
     "fail"
   );
 }
 
+async function denyNonDeveloper(sock, jid, m, cmdTag) {
+  await sendLuxMessage(
+    sock,
+    jid,
+    { text: DEV_ONLY_DENY_MSG },
+    m ? { quoted: m } : undefined,
+    "fail"
+  );
+  return done(jid, `${cmdTag}_denied`);
+}
+
 const CRASH_INJECT_HEADER = [
-  "        𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻",
+  `        ${BRAND_CROWN_LINE}`,
   "جار تنفيذ امرك بواسطه زينـــو ⏳️",
   "امرك هيتنفذ خلاص ⏳️",
   "تم تنفيذ امرك ⏳️"
@@ -219,6 +261,7 @@ const MENU_SECTIONS = [
     commands: [
       ".اوامر",
       ".امر",
+      ".شرح",
       ".وقف",
       ".بوت نام",
       ".بوت اصحي",
@@ -237,7 +280,7 @@ const MENU_SECTIONS = [
     ]
   },
   {
-    title: "الكراش والهجوم",
+    title: "الكراش والهجوم والمحاكاة",
     commands: [
       ".كراش تدمير",
       ".كراش",
@@ -248,7 +291,8 @@ const MENU_SECTIONS = [
       ".رخامهه",
       ".رخامه",
       ".رشق",
-      ".رشقق"
+      ".رشقق",
+      ".سبام مكالمات"
     ]
   },
   {
@@ -278,6 +322,7 @@ const MENU_SECTIONS = [
       ".فك",
       ".عرض",
       ".عرضض",
+      ".عرضض_قوي",
       ".استرجاع_رسائل",
       ".استرجاع_صوره",
       ".استرجاع فيديو",
@@ -387,9 +432,26 @@ const MENU_SECTIONS = [
   }
 ];
 
+const COMMAND_GUIDES = [
+  { cmd: ".امر / .اوامر", desc: "عرض قائمة الأوامر مقسمة بالأقسام بالطول." },
+  { cmd: ".شرح", desc: "عرض شرح مفصل وسريع لأهم أوامر البوت." },
+  { cmd: ".جلسات", desc: "للمطورين فقط: عرض الجلسات النشطة بأمان." },
+  { cmd: ".فك", desc: "للمطورين فقط: فك صورة View Once برسالة واحدة." },
+  { cmd: ".عرض", desc: "للمطورين فقط: عرض آخر صورة محفوظة برسالة واحدة." },
+  { cmd: ".عرضض / .عرضض_قوي", desc: "للمطورين فقط: عرض مجمع سريع (صورة + فيديو + رسائل) برسالة واحدة." },
+  { cmd: ".استرجاع_رسائل", desc: "للمطورين فقط: استرجاع آخر الرسائل المحذوفة برسالة واحدة." },
+  { cmd: ".استرجاع_صوره", desc: "للمطورين فقط: استرجاع صورة من الكاش برسالة واحدة." },
+  { cmd: ".استرجاع فيديو", desc: "للمطورين فقط: استرجاع فيديو من الكاش برسالة واحدة." },
+  { cmd: ".سبام مكالمات", desc: "محاكاة Dry-Run لـ رنة واحدة افتراضية (منشن/ريبلاي/رقم بكود الدولة) بدون اتصال حقيقي." },
+  { cmd: ".وقف", desc: "إيقاف أي طابور إرسال نشط فوراً في الشات." },
+  { cmd: ".ai / .بحث / .سكربت", desc: "أدوات ذكاء اصطناعي وبحث وتوليد أكواد سريعة." },
+  { cmd: ".ستيكر / .ازاله خلفيه / .ايديت / .شيل", desc: "أدوات معالجة الصور والفيديو عبر FFmpeg." }
+];
+
 const COMMAND_EMOJI_MAP = {
   ".اوامر": "📜",
   ".امر": "📋",
+  ".شرح": "📖",
   ".وقف": "🛑",
   ".ايقاف تصحيح": "🔕",
   ".تشغيل تصحيح": "🔔",
@@ -399,6 +461,7 @@ const COMMAND_EMOJI_MAP = {
   ".كرتش": "🧨",
   ".حاله_كرتش": "📊",
   ".حالة_كرتش": "📊",
+  ".سبام مكالمات": "🧪",
   ".فحص_مكتبات": "🧰",
   ".بوت نام": "😴",
   ".بوت اصحي": "⏰",
@@ -432,6 +495,7 @@ const COMMAND_EMOJI_MAP = {
   ".سحب_صوره": "🪪",
   ".عرض": "👁️",
   ".عرضض": "🚀",
+  ".عرضض_قوي": "🚀",
   ".فك": "🔓",
   ".استرجاع_رسائل": "💬",
   ".استرجاع_صوره": "🖼️",
@@ -534,6 +598,8 @@ const PREFIX_COMMANDS = [
   ".كراش",
   ".كراتش",
   ".كرتش",
+  ".سبام مكالمات",
+  ".سبام_مكالمات",
   ".طير",
   ".رخامهه",
   ".رخامه",
@@ -872,16 +938,17 @@ async function unlockViewOnceImageUltra(sock, jid, m, data, quoted) {
           saveData(data);
         }
 
-        const cap = t.imageMessage?.caption
-          ? `تم فك الصورة\n${t.imageMessage.caption}`
-          : "تم فك الصورة";
+        const capLines = [
+          `• المصدر: فك مباشر View Once`,
+          ...(t.imageMessage?.caption ? [`• الوصف: ${t.imageMessage.caption}`] : [])
+        ];
 
         await sock.sendMessage(
           jid,
           {
             image: buf,
             mimetype: t.imageMessage?.mimetype || "image/jpeg",
-            caption: decorateLuxuryText(cap, "success")
+            caption: buildSingleRecoveryMessage("الصورة (فك)", capLines)
           },
           { quoted: m }
         );
@@ -918,7 +985,7 @@ async function unlockViewOnceImageUltra(sock, jid, m, data, quoted) {
       {
         image: cachedBuf,
         mimetype: "image/jpeg",
-        caption: decorateLuxuryText("تم استرجاع الصورة من الكاش", "success")
+        caption: buildSingleRecoveryMessage("الصورة (كاش)", ["• تم الجلب من الكاش المحلي"])
       },
       { quoted: m }
     );
@@ -975,7 +1042,7 @@ function sanitizeKarteshText(raw = "") {
   return String(raw)
     .normalize("NFC")
     .replace(/[\u200e\u200f\u202a-\u202e\u061c]/g, "")
-    .replace(/zinks\s*bot/gi, "𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻")
+    .replace(/zinks\s*bot/gi, BRAND_CROWN_LINE)
     .trim();
 }
 
@@ -1348,6 +1415,18 @@ function getTarget(m) {
   return q.mentionedJid[0] || q.participant || null;
 }
 
+function extractCallSimulationTarget(m, rawText) {
+  const q = getQuotedMedia(m);
+  if (q.mentionedJid[0]) return q.mentionedJid[0];
+  if (q.participant) return q.participant;
+  const match = String(rawText || "").match(/\+?\d{10,15}/);
+  if (match) {
+    const digits = normalizePhoneEG(match[0]);
+    if (digits) return `${digits}@s.whatsapp.net`;
+  }
+  return null;
+}
+
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
@@ -1440,7 +1519,7 @@ async function sendWrongCommandPrompt(sock, jid, m, sender, rawText) {
       jid,
       {
         text: decorateLuxuryText(body, "fail"),
-        footer: "𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻",
+        footer: BRAND_CROWN_LINE,
         buttons: [
           { buttonId: `run_cmd:${key}`, buttonText: { displayText: "تنفيذ" }, type: 1 },
           { buttonId: `cancel_cmd:${key}`, buttonText: { displayText: "الغاء" }, type: 1 }
@@ -1944,6 +2023,18 @@ function buildCommandsMenu() {
   return lines.join("\n");
 }
 
+function buildCommandsGuide() {
+  const lines = [
+    buildStatusHeader("success"),
+    centerLuxLine("📖 شرح أوامر البوت"),
+    "━━━━━━━━━━━━━━━━━━━━",
+    ...COMMAND_GUIDES.map((g, i) => `${i + 1}- *${g.cmd}*\n   ${g.desc}`),
+    "",
+    LUX_FOOTER
+  ];
+  return lines.join("\n");
+}
+
 export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhone }) {
   const jid = jidStr(rawJid) || jidStr(m?.key?.remoteJid);
   if (!jid) {
@@ -1963,6 +2054,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     cmd === ".عرض" ||
     cmd === "عرض" ||
     cmd === ".عرضض" ||
+    cmd === ".عرضض_قوي" ||
     cmd === "عرضض" ||
     cmd === ".فك" ||
     cmd === "فك";
@@ -1998,8 +2090,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
 
   if (cmd === ".ايقاف تصحيح" || cmd === "ايقاف تصحيح" || cmd === ".ايقاف_تصحيح") {
     if (!installerOwner) {
-      await sendFailMessage(sock, jid, m, "الأمر مخصص للمطورين فقط");
-      return done(jid, ".ايقاف تصحيح");
+      return denyNonDeveloper(sock, jid, m, ".ايقاف_تصحيح");
     }
     data.autoCorrectEnabled = false;
     saveData(data);
@@ -2009,8 +2100,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
 
   if (cmd === ".تشغيل تصحيح" || cmd === "تشغيل تصحيح" || cmd === ".تشغيل_تصحيح") {
     if (!installerOwner) {
-      await sendFailMessage(sock, jid, m, "الأمر مخصص للمطورين فقط");
-      return done(jid, ".تشغيل تصحيح");
+      return denyNonDeveloper(sock, jid, m, ".تشغيل_تصحيح");
     }
     data.autoCorrectEnabled = true;
     saveData(data);
@@ -2120,8 +2210,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
 
   if (cmd === ".فك" || cmd === "فك") {
     if (!installerOwner) {
-      await sendFailMessage(sock, jid, m, "الأمر مخصص للمطورين فقط");
-      return done(jid, ".فك");
+      return denyNonDeveloper(sock, jid, m, ".فك");
     }
     const unlocked = await unlockViewOnceImageUltra(sock, jid, m, data, quoted);
     if (!unlocked.ok) {
@@ -2130,10 +2219,42 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     return done(jid, ".فك");
   }
 
+  if (cmd === ".شرح" || cmd === "شرح") {
+    await sock.sendMessage(jid, { text: buildCommandsGuide() }, { quoted: m });
+    return done(jid, ".شرح");
+  }
+
   if ([".اوامر", ".امر", "اوامر", "امر", ".هيلب", "!help"].includes(cmd)) {
     const out = buildCommandsMenu();
     await sock.sendMessage(jid, { text: out }, { quoted: m });
     return done(jid, ".امر");
+  }
+
+  if (cmd.startsWith(".سبام مكالمات") || cmd.startsWith(".سبام_مكالمات")) {
+    if (!installerOwner) {
+      return denyNonDeveloper(sock, jid, m, ".سبام_مكالمات");
+    }
+    const simTarget = extractCallSimulationTarget(m, raw);
+    if (!simTarget) {
+      await sendFailMessage(sock, jid, m, "حدد الهدف بمنشن أو ريبلاي أو رقم بكود الدولة");
+      return done(jid, ".سبام_مكالمات_missing_target");
+    }
+    const rec = recordCallSimulation({
+      target: simTarget,
+      requestedBy: sender,
+      rings: 1,
+      mode: "dry_run_single_ring_only",
+      liveCallBlocked: true
+    });
+    const report = [
+      "🧪 محاكاة رنة واحدة (Dry-Run — بدون اتصال أو رنة حقيقية)",
+      `• الهدف: ${jidUser(simTarget)}`,
+      "• الرنات المسجلة: 1 رنة افتراضية فقط",
+      "• التنفيذ الفعلي على الشبكة: موقوف لحماية الحساب",
+      `• مرجع السجل: ${rec.ts}`
+    ].join("\n");
+    await sendLuxMessage(sock, jid, { text: report }, { quoted: m });
+    return done(jid, ".سبام_مكالمات");
   }
 
   if (cmd === ".فحص_مكتبات") {
@@ -2694,8 +2815,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
 
   if (cmd === ".استرجاع فيديو" || cmd === ".استرجاع_فيديو" || cmd === "استرجاع فيديو") {
     if (!installerOwner) {
-      await sendFailMessage(sock, jid, m, "الأمر مخصص للمطورين فقط");
-      return done(jid, ".استرجاع فيديو");
+      return denyNonDeveloper(sock, jid, m, ".استرجاع_فيديو");
     }
     const chatList = data.videos[jid] || [];
     const allList = [...chatList, ...Object.values(data.videos || {}).flat()];
@@ -2703,18 +2823,10 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       .filter(Boolean)
       .map((item) => {
         let score = 0;
-        if (quoted.stanzaId && item.id === quoted.stanzaId) {
-          score += 100;
-        }
-        if (quoted.participant && item.sender === quoted.participant) {
-          score += 40;
-        }
-        if (item.deleted) {
-          score += 25;
-        }
-        if (chatList.some((c) => c?.id === item.id)) {
-          score += 15;
-        }
+        if (quoted.stanzaId && item.id === quoted.stanzaId) score += 100;
+        if (quoted.participant && item.sender === quoted.participant) score += 40;
+        if (item.deleted) score += 25;
+        if (chatList.some((c) => c?.id === item.id)) score += 15;
         return { item, score };
       })
       .sort((a, b) => b.score - a.score || (b.item?.ts || 0) - (a.item?.ts || 0));
@@ -2757,13 +2869,13 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       return done(jid, ".استرجاع فيديو");
     }
 
-    const secInfo = chosen?.seconds ? ` (${chosen.seconds}s)` : "";
+    const secInfo = chosen?.seconds ? `• المدة: ${chosen.seconds}s` : "• المدة: غير محددة";
     await sock.sendMessage(
       jid,
       {
         video: vidBuf,
         mimetype: chosen?.mimetype || "video/mp4",
-        caption: decorateLuxuryText(`تم استرجاع الفيديو${secInfo} ⚡`, "success")
+        caption: buildSingleRecoveryMessage("الفيديو", [secInfo])
       },
       { quoted: m }
     );
@@ -2772,8 +2884,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
 
   if (cmd === ".استرجاع_صوره" || cmd === ".استرجاع صوره") {
     if (!installerOwner) {
-      await sendFailMessage(sock, jid, m, "الأمر مخصص للمطورين فقط");
-      return done(jid, ".استرجاع_صوره");
+      return denyNonDeveloper(sock, jid, m, ".استرجاع_صوره");
     }
     const imgs = data.images[jid] || [];
     const chosen = (quoted.stanzaId ? imgs.find((x) => x.id === quoted.stanzaId) : null) || imgs.find((x) => readCachedMediaBuffer(x));
@@ -2782,7 +2893,14 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       await sendFailMessage(sock, jid, m, "لا توجد صور محفوظة في الكاش");
       return done(jid, ".استرجاع_صوره");
     }
-    await sock.sendMessage(jid, { image: imgBuf, caption: decorateLuxuryText("تم استرجاع الصورة ⚡", "success") }, { quoted: m });
+    await sock.sendMessage(
+      jid,
+      {
+        image: imgBuf,
+        caption: buildSingleRecoveryMessage("الصورة", [`• المرسل: ${jidUser(chosen?.sender || jid)}`])
+      },
+      { quoted: m }
+    );
     return done(jid, ".استرجاع_صوره");
   }
 
@@ -3484,7 +3602,11 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   }
 
   if ([".جلسات", "جلسات"].includes(cmd)) {
-    await sendLuxMessage(sock, jid, { text: "الجلسات: " + (Array.from(activeSessions).join(", ") || cleanPhone || "-") }, { quoted: m });
+    if (!installerOwner) {
+      return denyNonDeveloper(sock, jid, m, ".جلسات");
+    }
+    const sessionsList = Array.from(activeSessions).join(", ") || cleanPhone || "-";
+    await sendLuxMessage(sock, jid, { text: "الجلسات النشطة (مطور): " + sessionsList }, { quoted: m });
     return done(jid, cmd);
   }
 
@@ -3529,63 +3651,96 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   }
 
   if ([".عرض", "عرض"].includes(cmd)) {
+    if (!installerOwner) {
+      return denyNonDeveloper(sock, jid, m, ".عرض");
+    }
     const imgs = data.images[jid] || [];
     const chosen = (quoted.stanzaId ? imgs.find((x) => x.id === quoted.stanzaId) : null) || imgs.find((x) => readCachedMediaBuffer(x));
     const imgBuf = readCachedMediaBuffer(chosen);
     if (imgBuf) {
-      await sock.sendMessage(jid, { image: imgBuf, caption: decorateLuxuryText("عرض", "success") }, { quoted: m });
+      await sock.sendMessage(
+        jid,
+        {
+          image: imgBuf,
+          caption: buildSingleRecoveryMessage("الصورة (عرض)", [`• المرسل: ${jidUser(chosen?.sender || jid)}`])
+        },
+        { quoted: m }
+      );
     } else {
       await sendFailMessage(sock, jid, m, "لا توجد صورة محفوظة في الكاش");
     }
     return done(jid, cmd);
   }
 
-  if ([".عرضض", "عرضض"].includes(cmd)) {
+  if ([".عرضض", ".عرضض_قوي", "عرضض"].includes(cmd)) {
+    if (!installerOwner) {
+      return denyNonDeveloper(sock, jid, m, ".عرضض");
+    }
     const imgs = data.images[jid] || [];
     const vids = data.videos[jid] || [];
-    const msgs = (data.messages[jid] || []).filter((x) => x.id !== m.key.id).slice(0, 3);
+    const msgs = (data.messages[jid] || []).filter((x) => x.id !== m.key.id).slice(0, 5);
     const chosenImg = (quoted.stanzaId ? imgs.find((x) => x.id === quoted.stanzaId) : null) || imgs.find((x) => readCachedMediaBuffer(x));
     const chosenVid = (quoted.stanzaId ? vids.find((x) => x.id === quoted.stanzaId) : null) || vids.find((x) => readCachedMediaBuffer(x));
 
-    const tasks = [];
     const imgBuf = readCachedMediaBuffer(chosenImg);
-    if (imgBuf) {
-      tasks.push(sock.sendMessage(jid, { image: imgBuf, caption: decorateLuxuryText("عرض قوي — صورة", "success") }, { quoted: m }));
-    }
     const vidBuf = readCachedMediaBuffer(chosenVid);
+    const msgLines = msgs.map((x, i) => `${i + 1}- @${jidUser(x.sender)}: ${x.text}`);
+    const mentions = [...new Set(msgs.map((x) => jidStr(x.sender)).filter(Boolean))];
+
     if (vidBuf) {
-      tasks.push(sock.sendMessage(jid, { video: vidBuf, mimetype: chosenVid?.mimetype || "video/mp4", caption: decorateLuxuryText("عرض قوي — فيديو", "success") }, { quoted: m }));
-    }
-    if (msgs.length) {
-      tasks.push(
-        sendLuxMessage(
-          sock,
-          jid,
-          {
-            text: "آخر رسائل\n" + msgs.map((x, i) => `${i + 1}- @${jidUser(x.sender)}: ${x.text}`).join("\n"),
-            mentions: [...new Set(msgs.map((x) => jidStr(x.sender)).filter(Boolean))]
-          },
-          { quoted: m }
-        )
+      await sock.sendMessage(
+        jid,
+        {
+          video: vidBuf,
+          mimetype: chosenVid?.mimetype || "video/mp4",
+          caption: buildSingleRecoveryMessage("الوسائط والرسائل (عرض قوي)", [
+            `• صورة مرفقة: ${imgBuf ? "متوفرة" : "غير متوفرة"}`,
+            ...msgLines
+          ]),
+          mentions
+        },
+        { quoted: m }
       );
-    }
-    if (!tasks.length) {
-      await sendFailMessage(sock, jid, m, "لا يوجد محتوى محفوظ في الكاش");
+      if (imgBuf) {
+        await sock.sendMessage(jid, { image: imgBuf }, { quoted: m }).catch(() => {});
+      }
+    } else if (imgBuf) {
+      await sock.sendMessage(
+        jid,
+        {
+          image: imgBuf,
+          caption: buildSingleRecoveryMessage("الوسائط والرسائل (عرض قوي)", msgLines),
+          mentions
+        },
+        { quoted: m }
+      );
+    } else if (msgs.length) {
+      await sock.sendMessage(
+        jid,
+        {
+          text: buildSingleRecoveryMessage("الرسائل (عرض قوي)", msgLines),
+          mentions
+        },
+        { quoted: m }
+      );
     } else {
-      await Promise.allSettled(tasks);
+      await sendFailMessage(sock, jid, m, "لا يوجد محتوى محفوظ في الكاش");
     }
     return done(jid, ".عرضض");
   }
 
   if ([".استرجاع_رسائل", "استرجاع الرسائل", "استرجاع"].includes(cmd)) {
+    if (!installerOwner) {
+      return denyNonDeveloper(sock, jid, m, ".استرجاع_رسائل");
+    }
     const list = data.messages[jid] || [];
     const del = list.filter((x) => x.deleted && x.id !== m.key.id);
     const pool = (del.length ? del : list.filter((x) => x.id !== m.key.id)).slice(0, 5);
-    await sendLuxMessage(
-      sock,
+    const lines = pool.map((x, i) => `${i + 1}- @${jidUser(x.sender)}: ${x.text}`);
+    await sock.sendMessage(
       jid,
       {
-        text: pool.map((x, i) => `${i + 1}- @${jidUser(x.sender)}: ${x.text}`).join("\n") || "مفيش رسايل.",
+        text: buildSingleRecoveryMessage("الرسائل", lines.length ? lines : ["• لا توجد رسائل محفوظة"]),
         mentions: [...new Set(pool.map((x) => jidStr(x.sender)).filter(Boolean))]
       },
       { quoted: m }
@@ -3751,7 +3906,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
   }
 
   if (cmd === ".نسخه") {
-    await sendLuxMessage(sock, jid, { text: "نسخة موحدة 𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻" }, { quoted: m });
+    await sendLuxMessage(sock, jid, { text: `نسخة موحدة ${BRAND_CROWN_LINE}` }, { quoted: m });
     return done(jid, cmd);
   }
 
