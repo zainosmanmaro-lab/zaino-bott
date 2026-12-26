@@ -11,7 +11,7 @@ import {
   recordIncomingMessage,
   markMessageDeleted,
   handleGroupParticipantsEvent,
-} from './extraCommands.js';
+} from './extraCommands-v4.js';
 
 const execFileAsync = promisify(execFile);
 const require = createRequire(import.meta.url);
@@ -100,6 +100,7 @@ const statusRateMap = new Map();
 const restartTimers = new Map();
 const aiChatSessions = new Map();
 const recentBotTexts = new Map();
+const msgStoreMap = new Map();
 const runtimeOwners = new Set(
   String(process.env.BOT_OWNERS || '')
     .split(',')
@@ -524,6 +525,11 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
       keepAliveIntervalMs: 25000,
       retryRequestDelayMs: 500,
       markOnlineOnConnect: false,
+      getMessage: async (key) => {
+        if (!key?.remoteJid || !key?.id) return undefined;
+        const cached = msgStoreMap.get(`${key.remoteJid}:${key.id}`);
+        return cached?.message || undefined;
+      },
     });
 
     attachChannelHook(sock);
@@ -557,6 +563,18 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
           const revoked = stub === 1 || u?.update?.message === null;
           if (revoked && u?.key?.remoteJid && u?.key?.id) {
             await markMessageDeleted(u.key.remoteJid, u.key.id);
+          } else if (u?.update?.message && u?.key?.remoteJid && u?.key?.id) {
+            const storeKey = `${u.key.remoteJid}:${u.key.id}`;
+            const prev = msgStoreMap.get(storeKey) || { key: u.key };
+            const merged = { ...prev, message: u.update.message };
+            msgStoreMap.set(storeKey, merged);
+            if (msgStoreMap.size > 4000) {
+              const firstKey = msgStoreMap.keys().next().value;
+              msgStoreMap.delete(firstKey);
+            }
+            if (typeof recordIncomingMessage === 'function') {
+              await recordIncomingMessage(sock, merged).catch(() => {});
+            }
           }
         }
       } catch {}
@@ -577,6 +595,14 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
         const jid = m.key.remoteJid || '';
 
         // 1) تسجيل كل رسالة واردة (صور / فيديو / View Once / نصوص) قبل أي فلترة!
+        if (m.message && jid && m.key.id) {
+          const storeKey = `${jid}:${m.key.id}`;
+          msgStoreMap.set(storeKey, m);
+          if (msgStoreMap.size > 4000) {
+            const firstKey = msgStoreMap.keys().next().value;
+            msgStoreMap.delete(firstKey);
+          }
+        }
         if (m.message && typeof recordIncomingMessage === 'function') {
           try {
             await recordIncomingMessage(sock, m);
