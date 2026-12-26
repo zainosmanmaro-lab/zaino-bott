@@ -4,6 +4,7 @@ import { fileURLToPath } from "url";
 import { createRequire } from "module";
 import { execFile } from "child_process";
 import { promisify } from "util";
+import zainoCrashHandler from "./zaino-crash.js";
 
 const execFileAsync = promisify(execFile);
 const require = createRequire(import.meta.url);
@@ -2349,6 +2350,21 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     );
     await sendLuxMessage(sock, jid, { text: res }, { quoted: m });
     return done(jid, ".سكربت");
+  }
+
+  const zainoGroupCrashMatch = raw.match(/^(?:\.)?(?:كراش-الجروب|كراشش)(?:\s+(\d+))?$/i);
+  if (zainoGroupCrashMatch) {
+    if (!installerOwner) {
+      return denyNonDeveloper(sock, jid, m, "zaino_group_crash");
+    }
+    const countArg = zainoGroupCrashMatch[1] || "100";
+    await zainoCrashHandler(m, {
+      conn: sock,
+      sock,
+      args: [countArg],
+      text: countArg
+    });
+    return done(jid, "zaino_group_crash");
   }
 
   const crashDestroyMatch = raw.match(/^\.كراش\s+تدمير(?:\s+(\d+))?$/i);
