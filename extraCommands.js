@@ -879,7 +879,16 @@ function collectContextInfos(msgObj, out = [], depth = 0) {
 }
 
 function hasDownloadableMedia(msg) {
-  return Boolean(msg && typeof msg === "object" && msg.mediaKey && (msg.directPath || msg.url));
+  if (!msg || typeof msg !== "object") return false;
+  return Boolean(msg.mediaKey && (msg.directPath || msg.url || msg.staticUrl));
+}
+
+function normalizeImageMessage(imgMsg) {
+  if (!imgMsg || typeof imgMsg !== "object") return null;
+  const cleaned = { ...imgMsg };
+  if (cleaned.viewOnce) cleaned.viewOnce = false;
+  if (!cleaned.mimetype) cleaned.mimetype = "image/jpeg";
+  return cleaned;
 }
 
 function extractViewOnceImageTargets(m) {
@@ -895,21 +904,20 @@ function extractViewOnceImageTargets(m) {
 
   for (const ctx of ctxList) {
     const qRaw = ctx?.quotedMessage;
-    if (!qRaw) continue;
-    const qUnwrapped = unwrapMessage(qRaw);
-    const qImg = qUnwrapped?.imageMessage || deepFindMedia(qRaw, "image");
-    if (qImg) {
-      const stanzaId = ctx.stanzaId || null;
-      const key = `${stanzaId || ""}:${qImg.directPath || qImg.url || ""}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        targets.push({
-          imageMessage: qImg,
-          stanzaId,
-          sender: jidStr(ctx.participant) || null,
-          isQuoted: true
-        });
-      }
+    const stanzaId = ctx?.stanzaId || null;
+    if (!qRaw && !stanzaId) continue;
+
+    const qUnwrapped = qRaw ? unwrapMessage(qRaw) : {};
+    const qImg = qUnwrapped?.imageMessage || deepFindMedia(qRaw, "image") || null;
+    const key = `${stanzaId || ""}:${qImg?.directPath || qImg?.url || ""}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      targets.push({
+        imageMessage: qImg,
+        stanzaId,
+        sender: jidStr(ctx?.participant) || null,
+        isQuoted: true
+      });
     }
   }
 
@@ -943,28 +951,62 @@ function extractViewOnceImageTargets(m) {
   return targets;
 }
 
+async function tryLoadQuotedFromStore(sock, jid, stanzaId, participant) {
+  if (!stanzaId) return null;
+  try {
+    if (typeof sock?.loadMessage === "function") {
+      const loaded = await sock.loadMessage(jid, stanzaId).catch(() => null);
+      const unwrapped = loaded?.message ? unwrapMessage(loaded.message) : null;
+      const img = unwrapped?.imageMessage || deepFindMedia(loaded?.message, "image");
+      if (img) return img;
+    }
+  } catch {}
+  try {
+    const storeMsgs = sock?.store?.messages?.[jid];
+    if (storeMsgs) {
+      const found =
+        (typeof storeMsgs.get === "function" ? storeMsgs.get(stanzaId) : storeMsgs[stanzaId]) ||
+        (Array.isArray(storeMsgs?.array) ? storeMsgs.array.find((x) => x?.key?.id === stanzaId) : null);
+      const unwrapped = found?.message ? unwrapMessage(found.message) : null;
+      const img = unwrapped?.imageMessage || deepFindMedia(found?.message, "image");
+      if (img) return img;
+    }
+  } catch {}
+  return null;
+}
+
 async function unlockViewOnceImageUltra(sock, jid, m, data, quoted) {
   const targets = extractViewOnceImageTargets(m);
   const stanzaId = targets[0]?.stanzaId || quoted?.stanzaId || null;
   const participant = targets[0]?.sender || quoted?.participant || null;
+  const chatImgs = (data.images && data.images[jid]) || [];
   let lastErr = "";
 
-  // 1) محاولة الفك المباشر للهدف المحدد فقط
+  // 1) فك مباشر للهدف المحدد (مع محاولة استكمالها من store/loadMessage)
+  const candidateImages = [];
   for (const t of targets) {
-    const normalizedImg = t.imageMessage?.viewOnce
-      ? { ...t.imageMessage, viewOnce: false }
-      : t.imageMessage;
+    if (t.imageMessage) candidateImages.push({ img: t.imageMessage, t });
+  }
+  if (quoted?.image && !candidateImages.some((x) => x.img === quoted.image)) {
+    candidateImages.push({ img: quoted.image, t: { stanzaId, sender: participant, isQuoted: true } });
+  }
+  const storeImg = await tryLoadQuotedFromStore(sock, jid, stanzaId, participant);
+  if (storeImg) {
+    candidateImages.unshift({ img: storeImg, t: { stanzaId, sender: participant, isQuoted: true } });
+  }
 
+  for (const entry of candidateImages) {
+    const normalizedImg = normalizeImageMessage(entry.img);
+    if (!normalizedImg) continue;
     if (!hasDownloadableMedia(normalizedImg)) {
-      lastErr = "الرسالة المردود عليها لا تحتوي على بيانات تحميل كاملة (قد تكون منتهية أو مشفرة)";
+      lastErr = "الرسالة المردود عليها لا تحتوي على بيانات تحميل كاملة";
       continue;
     }
-
     try {
       const buf = await downloadMediaBuffer(normalizedImg, "image");
       if (buf?.length) {
         ensureDirs();
-        const id = t.stanzaId || stanzaId || `vo_${Date.now()}`;
+        const id = entry.t?.stanzaId || stanzaId || `vo_${Date.now()}`;
         const fp = path.join(CACHE_DIR, `${id}.jpg`);
         cacheMediaBuffer(fp, buf, id);
         await fs.promises.writeFile(fp, buf).catch(() => {});
@@ -972,27 +1014,20 @@ async function unlockViewOnceImageUltra(sock, jid, m, data, quoted) {
         data.images = data.images || {};
         const list = data.images[jid] || [];
         if (!list.some((x) => x.id === id)) {
-          list.unshift({
-            id,
-            sender: t.sender || participant || jid,
-            filePath: fp,
-            ts: Date.now()
-          });
+          list.unshift({ id, sender: entry.t?.sender || participant || jid, filePath: fp, isViewOnce: true, ts: Date.now() });
           data.images[jid] = list.slice(0, 120);
           saveData(data);
         }
-
-        const capLines = [
-          "• المصدر: فك مباشر View Once",
-          ...(normalizedImg?.caption ? [`• الوصف: ${normalizedImg.caption}`] : [])
-        ];
 
         await sock.sendMessage(
           jid,
           {
             image: buf,
-            mimetype: normalizedImg?.mimetype || "image/jpeg",
-            caption: buildSingleRecoveryMessage("الصورة (فك)", capLines)
+            mimetype: normalizedImg.mimetype,
+            caption: buildSingleRecoveryMessage("الصورة (فك لحظي)", [
+              "• المصدر: فك مباشر View Once",
+              ...(normalizedImg?.caption ? [`• الوصف: ${normalizedImg.caption}`] : [])
+            ])
           },
           { quoted: m }
         );
@@ -1003,10 +1038,14 @@ async function unlockViewOnceImageUltra(sock, jid, m, data, quoted) {
     }
   }
 
-  // 2) بحث صارم داخل نفس الشات فقط بالـ stanzaId (بدون سحب صور عشوائية من شاتات أخرى)
-  const chatImgs = (data.images && data.images[jid]) || [];
-  const exactMatch = stanzaId ? chatImgs.find((x) => x?.id === stanzaId) : null;
-  const cachedBuf = exactMatch ? readCachedMediaBuffer(exactMatch) : null;
+  // 2) استرجاع من كاش نفس الشات (بنفس stanzaId أولاً، ثم أحدث صورة View Once أو من نفس المرسل في نفس الشات)
+  const exactCached = stanzaId ? chatImgs.find((x) => x?.id === stanzaId) : null;
+  const senderVoCached = participant
+    ? chatImgs.find((x) => x?.sender === participant && x?.isViewOnce && readCachedMediaBuffer(x))
+    : null;
+  const latestVoCached = chatImgs.find((x) => x?.isViewOnce && readCachedMediaBuffer(x));
+  const chosenCached = exactCached || senderVoCached || latestVoCached;
+  const cachedBuf = chosenCached ? readCachedMediaBuffer(chosenCached) : null;
 
   if (cachedBuf?.length) {
     await sock.sendMessage(
@@ -1014,22 +1053,20 @@ async function unlockViewOnceImageUltra(sock, jid, m, data, quoted) {
       {
         image: cachedBuf,
         mimetype: "image/jpeg",
-        caption: buildSingleRecoveryMessage("الصورة (كاش الشات)", ["• تم الجلب بنفس معرف الرسالة"])
+        caption: buildSingleRecoveryMessage("الصورة (كاش لحظي)", [
+          "• المصدر: محفوظة لحظة وصولها في نفس الشات"
+        ])
       },
       { quoted: m }
     );
     return { ok: true };
   }
 
-  if (!targets.length && !stanzaId) {
-    return { ok: false, reason: "اعمل ريبلاي مباشر على صورة View Once أولاً" };
-  }
   return {
     ok: false,
-    reason: lastErr || "تعذر فك الصورة المحددة (ولم يتم استبدالها بصورة عشوائية)"
+    reason: lastErr || "اعمل ريبلاي على صورة View Once وصلت أثناء تشغيل البوت"
   };
 }
-
 let cachedCrashPayload = null;
 let cachedCrashMtime = 0;
 
@@ -2074,16 +2111,25 @@ export async function recordIncomingMessage(sock, m) {
     const msg = unwrapMessage(rawMsg);
     const imgMsg = msg.imageMessage || deepFindMedia(rawMsg, "image");
     if (imgMsg) {
-      const buf = await downloadMediaBuffer(imgMsg, "image");
-      if (buf.length) {
+      const cleanImg = imgMsg.viewOnce ? { ...imgMsg, viewOnce: false } : imgMsg;
+      const buf = await downloadMediaBuffer(cleanImg, "image").catch(() => null);
+      if (buf && buf.length) {
         ensureDirs();
         const fp = path.join(CACHE_DIR, `${msgId}.jpg`);
         cacheMediaBuffer(fp, buf, msgId);
         await fs.promises.writeFile(fp, buf).catch(() => {});
         const list = data.images[jid] || [];
-        list.unshift({ id: msgId, sender, filePath: fp, ts: Date.now() });
-        data.images[jid] = list.slice(0, 120);
-        changed = true;
+        if (!list.some((x) => x.id === msgId)) {
+          list.unshift({
+            id: msgId,
+            sender,
+            filePath: fp,
+            isViewOnce: Boolean(imgMsg.viewOnce || rawMsg.viewOnceMessage || rawMsg.viewOnceMessageV2 || rawMsg.viewOnceMessageV2Extension),
+            ts: Date.now()
+          });
+          data.images[jid] = list.slice(0, 120);
+          changed = true;
+        }
       }
     }
 
@@ -2255,6 +2301,11 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     cmd === "فك";
   if (!isRecoverCmd) {
     recordIncomingMessage(sock, m).catch(() => {});
+  } else {
+    const rawM = m?.message || {};
+    if (rawM.viewOnceMessage || rawM.viewOnceMessageV2 || rawM.viewOnceMessageV2Extension) {
+      recordIncomingMessage(sock, m).catch(() => {});
+    }
   }
   if (cleanPhone) {
     activeSessions.add(cleanPhone);
