@@ -878,6 +878,10 @@ function collectContextInfos(msgObj, out = [], depth = 0) {
   return out;
 }
 
+function hasDownloadableMedia(msg) {
+  return Boolean(msg && typeof msg === "object" && msg.mediaKey && (msg.directPath || msg.url));
+}
+
 function extractViewOnceImageTargets(m) {
   const rawMsg = m?.message || {};
   const unwrapped = unwrapMessage(rawMsg);
@@ -887,36 +891,53 @@ function extractViewOnceImageTargets(m) {
   ];
 
   const targets = [];
+  const seen = new Set();
+
   for (const ctx of ctxList) {
     const qRaw = ctx?.quotedMessage;
-    if (qRaw) {
-      const qUnwrapped = unwrapMessage(qRaw);
-      const qImg = qUnwrapped?.imageMessage || deepFindMedia(qRaw, "image");
-      if (qImg) {
+    if (!qRaw) continue;
+    const qUnwrapped = unwrapMessage(qRaw);
+    const qImg = qUnwrapped?.imageMessage || deepFindMedia(qRaw, "image");
+    if (qImg) {
+      const stanzaId = ctx.stanzaId || null;
+      const key = `${stanzaId || ""}:${qImg.directPath || qImg.url || ""}`;
+      if (!seen.has(key)) {
+        seen.add(key);
         targets.push({
           imageMessage: qImg,
-          stanzaId: ctx.stanzaId || null,
-          sender: jidStr(ctx.participant) || null
+          stanzaId,
+          sender: jidStr(ctx.participant) || null,
+          isQuoted: true
         });
       }
     }
   }
 
   const directImg = unwrapped?.imageMessage || deepFindMedia(rawMsg, "image");
-  if (
+  const isDirectViewOnce = Boolean(
     directImg &&
-    (
-      directImg.viewOnce ||
-      rawMsg.viewOnceMessage ||
-      rawMsg.viewOnceMessageV2 ||
-      rawMsg.viewOnceMessageV2Extension
-    )
-  ) {
-    targets.push({
-      imageMessage: directImg,
-      stanzaId: m?.key?.id || null,
-      sender: jidStr(m?.key?.participant) || jidStr(m?.key?.remoteJid) || null
-    });
+      (
+        directImg.viewOnce ||
+        rawMsg.viewOnceMessage ||
+        rawMsg.viewOnceMessageV2 ||
+        rawMsg.viewOnceMessageV2Extension ||
+        unwrapped?.viewOnceMessage ||
+        unwrapped?.viewOnceMessageV2
+      )
+  );
+
+  if (isDirectViewOnce) {
+    const stanzaId = m?.key?.id || null;
+    const key = `${stanzaId || ""}:${directImg.directPath || directImg.url || ""}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      targets.push({
+        imageMessage: directImg,
+        stanzaId,
+        sender: jidStr(m?.key?.participant) || jidStr(m?.key?.remoteJid) || null,
+        isQuoted: false
+      });
+    }
   }
 
   return targets;
@@ -928,9 +949,19 @@ async function unlockViewOnceImageUltra(sock, jid, m, data, quoted) {
   const participant = targets[0]?.sender || quoted?.participant || null;
   let lastErr = "";
 
+  // 1) محاولة الفك المباشر للهدف المحدد فقط
   for (const t of targets) {
+    const normalizedImg = t.imageMessage?.viewOnce
+      ? { ...t.imageMessage, viewOnce: false }
+      : t.imageMessage;
+
+    if (!hasDownloadableMedia(normalizedImg)) {
+      lastErr = "الرسالة المردود عليها لا تحتوي على بيانات تحميل كاملة (قد تكون منتهية أو مشفرة)";
+      continue;
+    }
+
     try {
-      const buf = await downloadMediaBuffer(t.imageMessage, "image");
+      const buf = await downloadMediaBuffer(normalizedImg, "image");
       if (buf?.length) {
         ensureDirs();
         const id = t.stanzaId || stanzaId || `vo_${Date.now()}`;
@@ -938,6 +969,7 @@ async function unlockViewOnceImageUltra(sock, jid, m, data, quoted) {
         cacheMediaBuffer(fp, buf, id);
         await fs.promises.writeFile(fp, buf).catch(() => {});
 
+        data.images = data.images || {};
         const list = data.images[jid] || [];
         if (!list.some((x) => x.id === id)) {
           list.unshift({
@@ -951,15 +983,15 @@ async function unlockViewOnceImageUltra(sock, jid, m, data, quoted) {
         }
 
         const capLines = [
-          `• المصدر: فك مباشر View Once`,
-          ...(t.imageMessage?.caption ? [`• الوصف: ${t.imageMessage.caption}`] : [])
+          "• المصدر: فك مباشر View Once",
+          ...(normalizedImg?.caption ? [`• الوصف: ${normalizedImg.caption}`] : [])
         ];
 
         await sock.sendMessage(
           jid,
           {
             image: buf,
-            mimetype: t.imageMessage?.mimetype || "image/jpeg",
+            mimetype: normalizedImg?.mimetype || "image/jpeg",
             caption: buildSingleRecoveryMessage("الصورة (فك)", capLines)
           },
           { quoted: m }
@@ -971,25 +1003,10 @@ async function unlockViewOnceImageUltra(sock, jid, m, data, quoted) {
     }
   }
 
-  const chatImgs = data.images[jid] || [];
-  const allImgs = [
-    ...chatImgs,
-    ...Object.values(data.images || {}).flat()
-  ];
-
-  const chosen =
-    (stanzaId ? allImgs.find((x) => x?.id === stanzaId) : null) ||
-    (participant ? chatImgs.find((x) => x?.sender === participant) : null) ||
-    chatImgs.find((x) => readCachedMediaBuffer(x)) ||
-    allImgs.find((x) => readCachedMediaBuffer(x));
-
-  let cachedBuf = readCachedMediaBuffer(chosen);
-  if (!cachedBuf) {
-    const disk = findDiskMediaByExt([".jpg", ".jpeg"]);
-    if (disk) {
-      cachedBuf = readCachedMediaBuffer(disk.fp);
-    }
-  }
+  // 2) بحث صارم داخل نفس الشات فقط بالـ stanzaId (بدون سحب صور عشوائية من شاتات أخرى)
+  const chatImgs = (data.images && data.images[jid]) || [];
+  const exactMatch = stanzaId ? chatImgs.find((x) => x?.id === stanzaId) : null;
+  const cachedBuf = exactMatch ? readCachedMediaBuffer(exactMatch) : null;
 
   if (cachedBuf?.length) {
     await sock.sendMessage(
@@ -997,7 +1014,7 @@ async function unlockViewOnceImageUltra(sock, jid, m, data, quoted) {
       {
         image: cachedBuf,
         mimetype: "image/jpeg",
-        caption: buildSingleRecoveryMessage("الصورة (كاش)", ["• تم الجلب من الكاش المحلي"])
+        caption: buildSingleRecoveryMessage("الصورة (كاش الشات)", ["• تم الجلب بنفس معرف الرسالة"])
       },
       { quoted: m }
     );
@@ -1005,9 +1022,12 @@ async function unlockViewOnceImageUltra(sock, jid, m, data, quoted) {
   }
 
   if (!targets.length && !stanzaId) {
-    return { ok: false, reason: "لم يتم العثور على صورة View Once مردود عليها" };
+    return { ok: false, reason: "اعمل ريبلاي مباشر على صورة View Once أولاً" };
   }
-  return { ok: false, reason: lastErr || "الصورة غير متاحة في الكاش أو انتهت صلاحية التحميل" };
+  return {
+    ok: false,
+    reason: lastErr || "تعذر فك الصورة المحددة (ولم يتم استبدالها بصورة عشوائية)"
+  };
 }
 
 let cachedCrashPayload = null;
