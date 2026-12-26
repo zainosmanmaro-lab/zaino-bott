@@ -1039,11 +1039,18 @@ async function unlockViewOnceImageUltra(sock, jid, m, data, quoted) {
   }
 
   // 2) استرجاع من كاش نفس الشات (بنفس stanzaId أولاً، ثم أحدث صورة View Once أو من نفس المرسل في نفس الشات)
-  const exactCached = stanzaId ? chatImgs.find((x) => x?.id === stanzaId) : null;
+  const globalVo = (data.images && data.images["_global_vo"]) || [];
+  const exactCached =
+    (stanzaId ? chatImgs.find((x) => x?.id === stanzaId) : null) ||
+    (stanzaId ? globalVo.find((x) => x?.id === stanzaId) : null);
   const senderVoCached = participant
-    ? chatImgs.find((x) => x?.sender === participant && x?.isViewOnce && readCachedMediaBuffer(x))
+    ? (chatImgs.find((x) => x?.sender === participant && x?.isViewOnce && readCachedMediaBuffer(x)) ||
+       globalVo.find((x) => x?.sender === participant && x?.isViewOnce && readCachedMediaBuffer(x)))
     : null;
-  const latestVoCached = chatImgs.find((x) => x?.isViewOnce && readCachedMediaBuffer(x));
+  const latestVoCached =
+    chatImgs.find((x) => x?.isViewOnce && readCachedMediaBuffer(x)) ||
+    chatImgs.find((x) => readCachedMediaBuffer(x)) ||
+    globalVo.find((x) => x?.isViewOnce && readCachedMediaBuffer(x));
   const chosenCached = exactCached || senderVoCached || latestVoCached;
   const cachedBuf = chosenCached ? readCachedMediaBuffer(chosenCached) : null;
 
@@ -1430,12 +1437,14 @@ function norm(s = "") {
 
 function unwrapMessage(msg) {
   let curr = msg;
-  for (let i = 0; i < 6 && curr; i++) {
+  for (let i = 0; i < 8 && curr; i++) {
     if (curr.ephemeralMessage?.message) curr = curr.ephemeralMessage.message;
     else if (curr.viewOnceMessage?.message) curr = curr.viewOnceMessage.message;
     else if (curr.viewOnceMessageV2?.message) curr = curr.viewOnceMessageV2.message;
     else if (curr.viewOnceMessageV2Extension?.message) curr = curr.viewOnceMessageV2Extension.message;
     else if (curr.documentWithCaptionMessage?.message) curr = curr.documentWithCaptionMessage.message;
+    else if (curr.editedMessage?.message) curr = curr.editedMessage.message;
+    else if (curr.associatedChildMessage?.message) curr = curr.associatedChildMessage.message;
     else break;
   }
   return curr;
@@ -1763,13 +1772,32 @@ function runCountdownAndRocket(sock, jid, count, label, warningTitle, buildPaylo
   return runner;
 }
 
-async function downloadMediaBuffer(mediaMsg, type) {
-  const stream = await downloadContentFromMessage(mediaMsg, type);
-  const chunks = [];
-  for await (const chunk of stream) {
-    chunks.push(chunk);
+async function downloadMediaBuffer(mediaMsg, type = "image") {
+  if (!mediaMsg || typeof mediaMsg !== "object") {
+    throw new Error("EMPTY_MEDIA_MSG");
   }
-  return Buffer.concat(chunks);
+  const candidates = [];
+  const mime = String(mediaMsg.mimetype || "").toLowerCase();
+  if (type === "image" || mime.startsWith("image/")) candidates.push("image");
+  if (type === "video" || mime.startsWith("video/")) candidates.push("video");
+  for (const t of ["image", "video", "document"]) {
+    if (!candidates.includes(t)) candidates.push(t);
+  }
+  let lastErr = null;
+  for (const t of candidates) {
+    try {
+      const stream = await downloadContentFromMessage(mediaMsg, t);
+      const chunks = [];
+      for await (const chunk of stream) {
+        chunks.push(chunk);
+      }
+      const buf = Buffer.concat(chunks);
+      if (buf.length > 0) return buf;
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  throw lastErr || new Error("DOWNLOAD_FAILED");
 }
 
 async function runFfmpegTemp(args, inputBuf, inputExt, outputExt) {
@@ -2112,24 +2140,48 @@ export async function recordIncomingMessage(sock, m) {
     const imgMsg = msg.imageMessage || deepFindMedia(rawMsg, "image");
     if (imgMsg) {
       const cleanImg = imgMsg.viewOnce ? { ...imgMsg, viewOnce: false } : imgMsg;
-      const buf = await downloadMediaBuffer(cleanImg, "image").catch(() => null);
+      const isVO = Boolean(
+        imgMsg.viewOnce ||
+        rawMsg.viewOnceMessage ||
+        rawMsg.viewOnceMessageV2 ||
+        rawMsg.viewOnceMessageV2Extension ||
+        rawMsg.ephemeralMessage?.message?.viewOnceMessage ||
+        rawMsg.ephemeralMessage?.message?.viewOnceMessageV2 ||
+        rawMsg.ephemeralMessage?.message?.viewOnceMessageV2Extension
+      );
+      let buf = await downloadMediaBuffer(cleanImg, "image").catch(() => null);
+      if (!buf && isVO) {
+        buf = await downloadMediaBuffer(imgMsg, "image").catch(() => null);
+      }
       if (buf && buf.length) {
         ensureDirs();
         const fp = path.join(CACHE_DIR, `${msgId}.jpg`);
         cacheMediaBuffer(fp, buf, msgId);
         await fs.promises.writeFile(fp, buf).catch(() => {});
+        data.images = data.images || {};
         const list = data.images[jid] || [];
         if (!list.some((x) => x.id === msgId)) {
           list.unshift({
             id: msgId,
             sender,
             filePath: fp,
-            isViewOnce: Boolean(imgMsg.viewOnce || rawMsg.viewOnceMessage || rawMsg.viewOnceMessageV2 || rawMsg.viewOnceMessageV2Extension),
+            isViewOnce: isVO,
             ts: Date.now()
           });
           data.images[jid] = list.slice(0, 120);
           changed = true;
         }
+        if (isVO) {
+          const gList = data.images["_global_vo"] || [];
+          if (!gList.some((x) => x.id === msgId)) {
+            gList.unshift({ id: msgId, sender, chatJid: jid, filePath: fp, isViewOnce: true, ts: Date.now() });
+            data.images["_global_vo"] = gList.slice(0, 60);
+            changed = true;
+          }
+          console.log("VO_CAPTURED_OK:", jid, msgId, buf.length);
+        }
+      } else if (isVO) {
+        console.log("VO_CAPTURE_MISS:", jid, msgId, "hasKey=", Boolean(imgMsg.mediaKey), "hasPath=", Boolean(imgMsg.directPath || imgMsg.url));
       }
     }
 
