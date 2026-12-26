@@ -93,25 +93,152 @@ app.get('/assets/banner.jpg', (_req, res) => {
 });
 
 
-const MAX_MSG_STORE = 4000;
+const MAX_MSG_STORE = Number(process.env.MAX_MSG_STORE || 10000);
+const MSG_TTL_MS = Number(process.env.MSG_TTL_MS || 24 * 60 * 60 * 1000);
 const msgStoreMap = new Map();
+const mediaCacheDir = path.resolve('./media_cache');
+fs.mkdirSync(mediaCacheDir, { recursive: true });
+
+function pruneMsgStore(now = Date.now()) {
+  for (const [k, v] of msgStoreMap.entries()) {
+    if (now - (v?.cachedAt || 0) > MSG_TTL_MS) {
+      msgStoreMap.delete(k);
+    }
+  }
+  while (msgStoreMap.size > MAX_MSG_STORE) {
+    const oldest = msgStoreMap.keys().next().value;
+    if (!oldest) break;
+    msgStoreMap.delete(oldest);
+  }
+}
 
 function storeMsgInCache(msg) {
   const jid = msg?.key?.remoteJid;
   const id = msg?.key?.id;
   if (!jid || !id || !msg?.message) return;
   const key = `${jid}:${id}`;
+  const prev = msgStoreMap.get(key);
+  const mergedMsg = prev?.message ? { ...prev.message, ...msg.message } : msg.message;
+  const entry = {
+    key: { ...(prev?.key || {}), ...msg.key },
+    message: mergedMsg,
+    messageTimestamp: msg.messageTimestamp || prev?.messageTimestamp || Math.floor(Date.now() / 1000),
+    cachedAt: Date.now(),
+  };
   if (msgStoreMap.has(key)) msgStoreMap.delete(key);
-  msgStoreMap.set(key, msg);
-  if (msgStoreMap.size > MAX_MSG_STORE) {
-    const oldest = msgStoreMap.keys().next().value;
-    if (oldest) msgStoreMap.delete(oldest);
-  }
+  msgStoreMap.set(key, entry);
+  pruneMsgStore(entry.cachedAt);
 }
 
 function getMsgFromCache(key) {
   if (!key?.remoteJid || !key?.id) return undefined;
-  return msgStoreMap.get(`${key.remoteJid}:${key.id}`)?.message;
+  const entry = msgStoreMap.get(`${key.remoteJid}:${key.id}`);
+  if (!entry) return undefined;
+  if (Date.now() - (entry.cachedAt || 0) > MSG_TTL_MS) {
+    msgStoreMap.delete(`${key.remoteJid}:${key.id}`);
+    return undefined;
+  }
+  return entry.message;
+}
+
+function deepUnwrapViewOnce(msg) {
+  let curr = msg;
+  const seen = new Set();
+  for (let i = 0; i < 10 && curr && typeof curr === 'object'; i++) {
+    if (seen.has(curr)) break;
+    seen.add(curr);
+    if (curr.ephemeralMessage?.message) { curr = curr.ephemeralMessage.message; continue; }
+    if (curr.viewOnceMessage?.message) { curr = curr.viewOnceMessage.message; continue; }
+    if (curr.viewOnceMessageV2?.message) { curr = curr.viewOnceMessageV2.message; continue; }
+    if (curr.viewOnceMessageV2Extension?.message) { curr = curr.viewOnceMessageV2Extension.message; continue; }
+    if (curr.documentWithCaptionMessage?.message) { curr = curr.documentWithCaptionMessage.message; continue; }
+    if (curr.editedMessage?.message) { curr = curr.editedMessage.message; continue; }
+    if (curr.associatedChildMessage?.message) { curr = curr.associatedChildMessage.message; continue; }
+    if (curr.message) { curr = curr.message; continue; }
+    break;
+  }
+  return curr || {};
+}
+
+function extractMediaNode(rawMsg) {
+  const m = deepUnwrapViewOnce(rawMsg);
+  if (!m || typeof m !== 'object') return null;
+  if (m.imageMessage) return { kind: 'image', node: m.imageMessage };
+  if (m.videoMessage) return { kind: 'video', node: m.videoMessage };
+  if (m.audioMessage) return { kind: 'audio', node: m.audioMessage };
+  if (m.documentMessage) return { kind: 'document', node: m.documentMessage };
+  if (m.stickerMessage) return { kind: 'sticker', node: m.stickerMessage };
+  return null;
+}
+
+async function resolveTargetForFak(sock, jid, m) {
+  const ctx =
+    m?.message?.extendedTextMessage?.contextInfo ||
+    m?.message?.imageMessage?.contextInfo ||
+    m?.message?.videoMessage?.contextInfo ||
+    deepUnwrapViewOnce(m?.message)?.contextInfo ||
+    {};
+  const stanzaId = ctx.stanzaId;
+  const participant = ctx.participant;
+  const quotedMsg = ctx.quotedMessage;
+
+  let cachedEntry = null;
+  if (stanzaId) {
+    const candidates = [jid, participant].filter(Boolean);
+    for (const cJid of candidates) {
+      const hit = msgStoreMap.get(`${cJid}:${stanzaId}`);
+      if (hit) { cachedEntry = hit; break; }
+    }
+    if (!cachedEntry) {
+      for (const [k, v] of msgStoreMap.entries()) {
+        if (k.endsWith(`:${stanzaId}`)) { cachedEntry = v; break; }
+      }
+    }
+  }
+
+  const combinedMsg = {
+    ...(cachedEntry?.message || {}),
+    ...(quotedMsg || {}),
+  };
+  const media = extractMediaNode(combinedMsg);
+  const text =
+    combinedMsg?.conversation ||
+    combinedMsg?.extendedTextMessage?.text ||
+    deepUnwrapViewOnce(combinedMsg)?.conversation ||
+    deepUnwrapViewOnce(combinedMsg)?.extendedTextMessage?.text ||
+    media?.node?.caption ||
+    '';
+
+  return { stanzaId, participant, cachedEntry, combinedMsg, media, text };
+}
+
+async function downloadMediaWithFallback(sock, mediaInfo, fallbackKey) {
+  if (!mediaInfo?.node) return null;
+  const { kind, node } = mediaInfo;
+  const { downloadContentFromMessage } = await import('@whiskeysockets/baileys');
+
+  // 1) Direct Baileys stream decrypt
+  try {
+    const stream = await downloadContentFromMessage(node, kind);
+    const chunks = [];
+    for await (const chunk of stream) chunks.push(chunk);
+    const buf = Buffer.concat(chunks);
+    if (buf.length > 0) return buf;
+  } catch {}
+
+  // 2) sock.downloadMediaMessage fallback
+  try {
+    if (typeof sock.downloadMediaMessage === 'function') {
+      const buf = await sock.downloadMediaMessage(
+        { key: fallbackKey || {}, message: { [`${kind}Message`]: node } },
+        'buffer',
+        {}
+      );
+      if (buf && Buffer.isBuffer(buf) && buf.length > 0) return buf;
+    }
+  } catch {}
+
+  return null;
 }
 
 const sessions = new Map();
@@ -246,15 +373,7 @@ function summarizeSessionStates() {
 }
 
 function unwrapMsgContent(msg) {
-  let curr = msg;
-  for (let i = 0; i < 5 && curr; i++) {
-    if (curr.ephemeralMessage?.message) curr = curr.ephemeralMessage.message;
-    else if (curr.viewOnceMessage?.message) curr = curr.viewOnceMessage.message;
-    else if (curr.viewOnceMessageV2?.message) curr = curr.viewOnceMessageV2.message;
-    else if (curr.viewOnceMessageV2Extension?.message) curr = curr.viewOnceMessageV2Extension.message;
-    else break;
-  }
-  return curr;
+  return deepUnwrapViewOnce(msg);
 }
 
 function getTextFromMessage(m) {
@@ -756,6 +875,81 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
           await sendBotReply(sock, cleanPhone, jid, 'البوت شغال بأمان على حسابك ✅', m);
           continue;
         }
+        if (/^(\.فك|فك|\.فك_ميديا|\.فك_الكل)(?:\s|$)/i.test(normTxt)) {
+          const target = await resolveTargetForFak(sock, jid, m);
+          if (!target.media && !target.text) {
+            await sendBotReply(
+              sock,
+              cleanPhone,
+              jid,
+              '⚠️ رد (Reply) على صورة/فيديو/صوت/رسالة View Once أو محذوفة واكتب *.فك* عشان أفكها فوريًا.',
+              m
+            );
+            continue;
+          }
+
+          let sentSomething = false;
+          if (target.media) {
+            const buf = await downloadMediaWithFallback(sock, target.media, target.cachedEntry?.key);
+            if (buf && buf.length > 0) {
+              const caption =
+                '🔓 *تم الفك بنجاح (ZAINO ULTRA FAK)*\n' +
+                (target.media.node?.caption ? `📝 النص: ${target.media.node.caption}` : '');
+              if (target.media.kind === 'image') {
+                await sock.sendMessage(jid, { image: buf, caption }, { quoted: m });
+                sentSomething = true;
+              } else if (target.media.kind === 'video') {
+                await sock.sendMessage(jid, { video: buf, caption }, { quoted: m });
+                sentSomething = true;
+              } else if (target.media.kind === 'audio') {
+                await sock.sendMessage(
+                  jid,
+                  { audio: buf, mimetype: target.media.node?.mimetype || 'audio/mp4', ptt: Boolean(target.media.node?.ptt) },
+                  { quoted: m }
+                );
+                sentSomething = true;
+              } else if (target.media.kind === 'sticker') {
+                await sock.sendMessage(jid, { sticker: buf }, { quoted: m });
+                sentSomething = true;
+              } else {
+                await sock.sendMessage(
+                  jid,
+                  {
+                    document: buf,
+                    mimetype: target.media.node?.mimetype || 'application/octet-stream',
+                    fileName: target.media.node?.fileName || 'unlocked_file',
+                    caption,
+                  },
+                  { quoted: m }
+                );
+                sentSomething = true;
+              }
+            }
+          }
+
+          if (!sentSomething && target.text) {
+            await sendBotReply(
+              sock,
+              cleanPhone,
+              jid,
+              `🔓 *تم فك الرسالة:*\n${target.text}`,
+              m
+            );
+            sentSomething = true;
+          }
+
+          if (!sentSomething) {
+            await sendBotReply(
+              sock,
+              cleanPhone,
+              jid,
+              '⚠️ الرسالة دي وصلت من واتساب بدون مفاتيح تشفير كاملة في الكاش؛ جرب ترد على رسالة كانت موجودة في الشات أو اتسجلت لحظة وصولها.',
+              m
+            );
+          }
+          continue;
+        }
+
         try {
           if (await handleExtraCommands({ sock, m, jid, txt, cleanPhone })) continue;
         } catch (e) {
@@ -986,23 +1180,23 @@ app.get('/', (_req, res) => {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>𝒁𝑨𝑰𝑵𝑶 𝑨𝑳𝑴𝑨𝑮𝑨𝑳 — ULTRA LED</title>
+  <title>𝒁𝑨𝑰𝑵𝑶 𝑨𝑳𝑴𝑨𝑮𝑨𝑳 — CRIMSON VOID LED</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
   <style>
     :root{
-      --bg:#040108;
-      --panel:rgba(15, 6, 19, 0.84);
-      --glass:rgba(255, 255, 255, 0.06);
-      --border:rgba(255, 209, 102, 0.58);
-      --crimson:#ff2a54;
-      --gold:#ffd166;
-      --cyan:#22d3ee;
-      --violet:#a855f7;
+      --bg:#05010a;
+      --panel:rgba(18, 5, 28, 0.88);
+      --glass:rgba(192, 132, 252, 0.08);
+      --border:rgba(168, 85, 247, 0.68);
+      --crimson:#ff1e56;
+      --gold:#e879f9;
+      --cyan:#38bdf8;
+      --violet:#9333ea;
       --emerald:#10b981;
-      --text:#fff9f2;
-      --muted:#e8d3dc;
+      --text:#fdf4ff;
+      --muted:#e9d5ff;
     }
     *{box-sizing:border-box}
     html{scroll-behavior:smooth}
@@ -1035,11 +1229,11 @@ app.get('/', (_req, res) => {
     .wrap{position:relative;z-index:1;width:100%;max-width:576px;margin:0 auto}
 
     .led-rail{
-      height:5px;border-radius:999px;margin-bottom:12px;
-      background:linear-gradient(90deg, #ff2a54, #ffd166, #10b981, #22d3ee, #a855f7, #ff2a54);
-      background-size:280% 100%;
-      animation:ledFlow 3.8s linear infinite;
-      box-shadow:0 0 24px rgba(255,42,84,0.8), 0 0 36px rgba(34,211,238,0.5);
+      height:6px;border-radius:999px;margin-bottom:12px;
+      background:linear-gradient(90deg, #ff1e56, #9333ea, #05010a, #e879f9, #ff1e56);
+      background-size:300% 100%;
+      animation:ledFlow 3.2s linear infinite;
+      box-shadow:0 0 26px rgba(255,30,86,0.9), 0 0 38px rgba(147,51,234,0.75);
     }
     @keyframes ledFlow{0%{background-position:0% 50%}100%{background-position:280% 50%}}
 
