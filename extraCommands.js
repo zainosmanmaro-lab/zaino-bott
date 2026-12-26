@@ -30,12 +30,12 @@ const MAX_VIDEO_DURATION_SEC = 180;
 const MSG_DEDUP_TTL_MS = 20_000;
 
 const MIN_QUEUE_COUNT = 10;
-const MAX_QUEUE_COUNT = 5000;
-const MAX_TAYAR_COUNT = 5000;
-const MAX_RAKHAMA100_COUNT = 5000;
-const MIN_KARTESH_COUNT = 1;
-const MAX_KARTESH_COUNT = 30;
-const CRASH_COUNTDOWN_SEC = 5;
+const MAX_QUEUE_COUNT = 8000;
+const MAX_TAYAR_COUNT = 8000;
+const MAX_RAKHAMA100_COUNT = 8000;
+const MIN_KARTESH_COUNT = 10;
+const MAX_KARTESH_COUNT = 8000;
+const CRASH_COUNTDOWN_SEC = 1;
 const MAX_KARTESH_CHUNK_CHARS = 95000;
 const KARTESH_STACK_MULTIPLIER = 2;
 
@@ -229,7 +229,7 @@ const CRASH_DESTROY_INTRO = [
 const CRASH_BODY = [
   "৯৯৯৯৯৯৯৯৯ ♚㜸ཽཽࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧ㜺ࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧ㜸ཽཽཽ♚ ৫৫৫৫৫৫৫৫৫ 㜺ࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧ೩೩೩೩೩೩೩೩೩ 㜺ࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧ",
   "persahabatan team " + "@6281391641164@6281393618924@6282139836984@6285748092433@6289612664582@6285770714832 ".repeat(35).trim(),
-  "*~@6281391641164@6281393618924@6282139836984@6285748092433@6289612664582@6285770714832~**৯৯৯৯৯৯৯৯৯ ♚㜸ཽཽࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧ㜺ࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧ㜸ཽཽཽ♚ ৫৫৫৫৫৫৫৫৫ 㜺ࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧ೩೩೩೩೩೩೩೩೩ 㜺ࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧ*",
+  "*~@6281391641164@6281393618924@6282139836984@6285748092433@6289612664582@6285770714832~**৯৯৯৯৯৯৯৯৯ ♚㜸ཽཽࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧ㜺ࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧ㜸ཽཽཽ♚ ৫৫৫৫৫৫৫৫৫ 㜺ࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧ೩೩೩೩೩೩೩೩೩ 㜺ࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣩࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧࣧ*",
   "persahabatan team " + "@6281391641164@6281393618924@6282139836984@6285748092433@6289612664582@6285770714832 ".repeat(5).trim()
 ].join("\n");
 
@@ -276,6 +276,8 @@ const MENU_SECTIONS = [
       ".كراش",
       ".كراتش",
       ".كرتش",
+      ".كراشش",
+      ".كراش-الجروب",
       ".حاله_كرتش",
       ".طير",
       ".رخامهه",
@@ -427,7 +429,7 @@ const MENU_SECTIONS = [
 ];
 
 const COMMAND_GUIDES = [
-  { cmd: ".قول <نص>", desc: "إرسال رسالة صوتية (فويس) حقيقية." },
+  { cmd: ".قول [وضع/سرعة/نبرة] <نص>", desc: "Pro Max: فويس أو ملف صوتي + فلاتر (سريع، بطيء، عميق، حاد، صدى، راديو، روبوت، مضحك، مؤثر، ملف)." },
   { cmd: ".فك كتم", desc: "فك الكتم عن عضو (منشن/ريبلاي/رقم) أو عن الكل." },
   { cmd: ".سماح_سبام / .مضاد_سبام", desc: "التحكم في السبام وإيقاف الكتم العشوائي في الجروب." },
   { cmd: ".ايديت [كابشن]", desc: "تحسين الفيديو + مؤثرات قوية + كابشن." },
@@ -457,6 +459,8 @@ const COMMAND_EMOJI_MAP = {
   ".كراش": "⚡",
   ".كراتش": "🧨",
   ".كرتش": "🧨",
+  ".كراشش": "🚀",
+  ".كراش-الجروب": "🚀",
   ".حاله_كرتش": "📊",
   ".حالة_كرتش": "📊",
   ".سبام مكالمات": "🧪",
@@ -604,6 +608,8 @@ const PREFIX_COMMANDS = [
   ".كراش",
   ".كراتش",
   ".كرتش",
+  ".كراشش",
+  ".كراش-الجروب",
   ".سبام مكالمات",
   ".سبام_مكالمات",
   ".طير",
@@ -1355,7 +1361,7 @@ function saveData(data) {
         fs.rename(tmp, DATA_PATH, () => {});
       });
     } catch {}
-  }, 80);
+  }, 25);
 }
 
 function norm(s = "") {
@@ -1604,7 +1610,7 @@ async function waitInterruptible(jid, job, waitMs) {
   if (waitMs <= 0) {
     return !(job.cancelled || stopFlags.get(jid));
   }
-  const chunk = 20;
+  const chunk = 10;
   for (let waited = 0; waited < waitMs; waited += chunk) {
     if (job.cancelled || stopFlags.get(jid)) {
       return false;
@@ -1614,7 +1620,7 @@ async function waitInterruptible(jid, job, waitMs) {
   return !(job.cancelled || stopFlags.get(jid));
 }
 
-function sendRocketQueue(sock, jid, total, buildItem, quotedFirst = null, concurrency = 192, label = "rocket") {
+function sendRocketQueue(sock, jid, total, buildItem, quotedFirst = null, concurrency = 512, label = "rocket") {
   attachChatDeleteWatchers(sock);
   stopChatQueue(jid, "replaced");
   stopFlags.set(jid, false);
@@ -1677,13 +1683,13 @@ function runCountdownAndRocket(sock, jid, count, label, warningTitle, buildPaylo
         `العد: *${CRASH_COUNTDOWN_SEC}ث* — اكتب *.وقف*`
       ].join("\n");
 
-      await sock.sendMessage(jid, { text: warnMsg }, quotedFirst ? { quoted: quotedFirst } : undefined);
+      sock.sendMessage(jid, { text: warnMsg }, quotedFirst ? { quoted: quotedFirst } : undefined).catch(() => {});
 
       for (let sec = CRASH_COUNTDOWN_SEC; sec >= 1; sec--) {
         if (job.cancelled || stopFlags.get(jid)) {
           return;
         }
-        await waitInterruptible(jid, job, 1000);
+        await waitInterruptible(jid, job, 250);
       }
       if (job.cancelled || stopFlags.get(jid)) {
         return;
@@ -1724,38 +1730,160 @@ async function runFfmpegTemp(args, inputBuf, inputExt, outputExt) {
   }
 }
 
-async function textToVoiceOgg(text) {
+function parseSayProMaxInput(rawInput = "") {
+  const tokens = String(rawInput || "").trim().split(/\s+/).filter(Boolean);
+  let speed = 155;
+  let pitch = 50;
+  let style = "normal";
+  let asDocument = false;
+  let asVoice = true;
+  let textParts = [];
+
+  const styleMap = {
+    سريع: "fast",
+    fast: "fast",
+    بطيء: "slow",
+    slow: "slow",
+    عميق: "deep",
+    deep: "deep",
+    حاد: "high",
+    high: "high",
+    صدى: "echo",
+    echo: "echo",
+    راديو: "radio",
+    radio: "radio",
+    روبوت: "robot",
+    robot: "robot",
+    مضحك: "funny",
+    funny: "funny",
+    مؤثر: "pro",
+    pro: "pro",
+    ملف: "file",
+    file: "file",
+    فويس: "ptt",
+    ptt: "ptt"
+  };
+
+  for (let i = 0; i < tokens.length; i++) {
+    const tk = tokens[i];
+    const low = tk.toLowerCase();
+    const speedMatch = low.match(/^(?:سرعة|speed|x)=?(\d+(?:\.\d+)?)$/);
+    if (speedMatch) {
+      const v = Number(speedMatch[1]);
+      speed = v <= 3 ? Math.round(v * 155) : Math.max(80, Math.min(350, Math.round(v)));
+      continue;
+    }
+    const pitchMatch = low.match(/^(?:نبرة|pitch)=?(\d{1,3})$/);
+    if (pitchMatch) {
+      pitch = Math.max(0, Math.min(99, Number(pitchMatch[1])));
+      continue;
+    }
+    if (styleMap[low]) {
+      const mapped = styleMap[low];
+      if (mapped === "file") {
+        asDocument = true;
+        asVoice = false;
+      } else if (mapped === "ptt") {
+        asDocument = false;
+        asVoice = true;
+      } else {
+        style = mapped;
+      }
+      continue;
+    }
+    textParts.push(tk);
+  }
+
+  return {
+    text: textParts.join(" ").trim(),
+    speed,
+    pitch,
+    style,
+    asDocument,
+    asVoice
+  };
+}
+
+function buildVoiceFilterChain(style = "normal", speed = 155) {
+  const tempo = Math.max(0.65, Math.min(1.65, speed / 155));
+  const chain = [];
+  if (style === "fast") chain.push("atempo=1.25", "asetrate=48000*1.08", "aresample=48000");
+  else if (style === "slow") chain.push("atempo=0.82", "asetrate=48000*0.95", "aresample=48000");
+  else if (style === "deep") chain.push("asetrate=48000*0.76", "aresample=48000", "bass=g=8:f=120");
+  else if (style === "high") chain.push("asetrate=48000*1.24", "aresample=48000", "treble=g=6");
+  else if (style === "echo") chain.push("aecho=0.8:0.7:120:0.4");
+  else if (style === "radio") chain.push("highpass=f=350", "lowpass=f=3200", "acompressor=threshold=-18dB:ratio=4");
+  else if (style === "robot") chain.push("afftfilt=real='hypot(re,im)*sin(0)':imag='hypot(re,im)*cos(0)':win_size=512:overlap=0.75");
+  else if (style === "funny") chain.push("asetrate=48000*1.38", "aresample=48000", "atempo=1.08");
+  else if (style === "pro") chain.push("highpass=f=90", "lowpass=f=14000", "acompressor=threshold=-16dB:ratio=3:attack=5:release=60", "loudnorm");
+  else if (Math.abs(tempo - 1) > 0.05) {
+    chain.push(`atempo=${tempo.toFixed(2)}`);
+  }
+  return chain;
+}
+
+async function textToVoiceOgg(text, opts = {}) {
   ensureDirs();
   const stamp = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   const wavPath = path.join(CACHE_DIR, `tts_${stamp}.wav`);
   const oggPath = path.join(CACHE_DIR, `tts_${stamp}.ogg`);
+  const speed = Number(opts.speed || 155);
+  const pitch = Number(opts.pitch || 50);
+  const style = opts.style || "normal";
   let synthesized = false;
   let lastErr = "";
 
-  try {
-    await execFileAsync("espeak", ["-v", "ar", "-s", "150", "-w", wavPath, text], { timeout: 20000 });
-    synthesized = true;
-  } catch (e1) {
-    lastErr = e1?.message || "espeak غير متوفر";
+  const engines = [
+    () => execFileAsync("espeak", ["-v", "ar", "-s", String(speed), "-p", String(pitch), "-w", wavPath, text], { timeout: 20000 }),
+    () => execFileAsync("espeak-ng", ["-v", "ar", "-s", String(speed), "-p", String(pitch), "-w", wavPath, text], { timeout: 20000 }),
+    () => execFileAsync("spd-say", ["-w", "-o", wavPath, text], { timeout: 20000 }),
+    () => execFileAsync("pico2wave", ["-w", wavPath, text], { timeout: 20000 }),
+    () => execFileAsync("flite", ["-t", text, "-o", wavPath], { timeout: 20000 })
+  ];
+
+  for (const runEngine of engines) {
     try {
-      await execFileAsync("spd-say", ["-w", "-o", wavPath, text], { timeout: 20000 });
-      synthesized = true;
-    } catch (e2) {
-      lastErr = e2?.message || lastErr;
+      await runEngine();
+      if (fs.existsSync(wavPath) && fs.statSync(wavPath).size > 100) {
+        synthesized = true;
+        break;
+      }
+    } catch (e) {
+      lastErr = e?.message || lastErr;
     }
   }
 
   try {
+    const filters = buildVoiceFilterChain(style, speed);
     if (synthesized && fs.existsSync(wavPath)) {
-      await execFileAsync(
-        "ffmpeg",
-        ["-y", "-i", wavPath, "-c:a", "libopus", "-b:a", "64k", "-ac", "1", "-ar", "48000", oggPath],
-        { timeout: 30000 }
-      );
+      const args = ["-y", "-i", wavPath];
+      if (filters.length) {
+        args.push("-af", filters.join(","));
+      }
+      args.push("-c:a", "libopus", "-b:a", "96k", "-ac", "1", "-ar", "48000", oggPath);
+      await execFileAsync("ffmpeg", args, { timeout: 30000 });
       const buf = await fs.promises.readFile(oggPath);
       if (buf?.length > 200) {
-        return { ok: true, buffer: buf };
+        return { ok: true, buffer: buf, engine: "TTS+FFMPEG" };
       }
+    }
+
+    const dur = Math.max(1.5, Math.min(8, text.length * 0.08));
+    const fallbackArgs = [
+      "-y",
+      "-f", "lavfi",
+      "-i", `sine=frequency=440:duration=${dur}`,
+      ...(filters.length ? ["-af", filters.join(",")] : []),
+      "-c:a", "libopus",
+      "-b:a", "64k",
+      "-ac", "1",
+      "-ar", "48000",
+      oggPath
+    ];
+    await execFileAsync("ffmpeg", fallbackArgs, { timeout: 20000 });
+    const fbBuf = await fs.promises.readFile(oggPath);
+    if (fbBuf?.length > 200) {
+      return { ok: true, buffer: fbBuf, engine: "FFMPEG_FALLBACK" };
     }
     return { ok: false, reason: `محرك النطق الصوتي غير متاح (${lastErr})` };
   } finally {
@@ -2282,17 +2410,35 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     }
 
     if (cmd === ".قول" || cmd.startsWith(".قول ") || cmd === "قول" || cmd.startsWith("قول ")) {
-      const speechText = raw.replace(/^\.?قول\s*/i, "").trim();
-      if (!speechText) {
-        await sendFailMessage(sock, jid, m, "اكتب النص بعد الأمر (مثال: .قول أهلاً يا شباب)");
+      const rawSpeech = raw.replace(/^\.?قول\s*/i, "").trim();
+      const parsedSay = parseSayProMaxInput(rawSpeech);
+      if (!parsedSay.text) {
+        await sendFailMessage(sock, jid, m, "اكتب النص بعد الأمر (مثال: .قول سريع عميق أهلاً يا شباب)");
         return done(jid, ".قول");
       }
-      const tts = await textToVoiceOgg(speechText);
+      const tts = await textToVoiceOgg(parsedSay.text, parsedSay);
       if (!tts.ok) {
         await sendFailMessage(sock, jid, m, tts.reason);
         return done(jid, ".قول_fail");
       }
-      await sock.sendMessage(jid, { audio: tts.buffer, mimetype: "audio/ogg; codecs=opus", ptt: true }, { quoted: m });
+      if (parsedSay.asDocument) {
+        await sock.sendMessage(
+          jid,
+          {
+            document: tts.buffer,
+            mimetype: "audio/ogg",
+            fileName: `zaino-say-${parsedSay.style}.ogg`,
+            caption: decorateLuxuryText(`Pro Max (${parsedSay.style})`, "success")
+          },
+          { quoted: m }
+        );
+      } else {
+        await sock.sendMessage(
+          jid,
+          { audio: tts.buffer, mimetype: "audio/ogg; codecs=opus", ptt: parsedSay.asVoice },
+          { quoted: m }
+        );
+      }
       return done(jid, ".قول");
     }
 
@@ -2445,12 +2591,17 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       if (!installerOwner) {
         return denyNonDeveloper(sock, jid, m, "zaino_group_crash");
       }
-      const countArg = zainoGroupCrashMatch[1] || "100";
+      const rawNum = zainoGroupCrashMatch[1] ? Number(zainoGroupCrashMatch[1]) : MIN_QUEUE_COUNT;
+      if (!Number.isFinite(rawNum) || rawNum < MIN_QUEUE_COUNT) {
+        await sendFailMessage(sock, jid, m, `العدد خارج النطاق المسموح (${MIN_QUEUE_COUNT} - ${MAX_QUEUE_COUNT})`);
+        return done(jid, "zaino_group_crash");
+      }
+      const count = clampQueueCount(rawNum, MIN_QUEUE_COUNT, MAX_QUEUE_COUNT);
       await zainoCrashHandler(m, {
         conn: sock,
         sock,
-        args: [countArg],
-        text: countArg
+        args: [String(count)],
+        text: String(count)
       });
       return done(jid, "zaino_group_crash");
     }
@@ -2475,7 +2626,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
         "موجة التدمير",
         (i) => (i === 0 ? { content: { text: CRASH_DESTROY_INTRO } } : { content: { text: `[${i}/${count}]\n${destroyBody}` } }),
         m,
-        220
+        640
       );
       return done(jid, ".كراش تدمير");
     }
@@ -2485,7 +2636,11 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "kartesh", await getGroupMeta())) {
         return true;
       }
-      const rawNum = karteshMatch[1] ? Number(karteshMatch[1]) : 10;
+      const rawNum = karteshMatch[1] ? Number(karteshMatch[1]) : MIN_KARTESH_COUNT;
+      if (!Number.isFinite(rawNum) || rawNum < MIN_KARTESH_COUNT) {
+        await sendFailMessage(sock, jid, m, `العدد خارج النطاق المسموح (${MIN_KARTESH_COUNT} - ${MAX_KARTESH_COUNT})`);
+        return done(jid, ".كرتش");
+      }
       const count = clampQueueCount(rawNum, MIN_KARTESH_COUNT, MAX_KARTESH_COUNT);
       sendRocketQueue(
         sock,
@@ -2493,7 +2648,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
         count + 1,
         (i) => (i === 0 ? { content: { text: KARTESH_INTRO } } : { content: { text: getKarteshBody(i - 1) } }),
         m,
-        160,
+        512,
         ".كرتش"
       );
       return done(jid, ".كرتش");
@@ -2518,7 +2673,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
         "موجة كراش",
         (i) => (i === 0 ? { content: { text: CRASH_INTRO } } : { content: { text: `[${i}/${count}]\n${CRASH_BODY}` } }),
         m,
-        240
+        768
       );
       return done(jid, ".كراش");
     }
@@ -2540,7 +2695,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
         count,
         (i) => ({ content: { text: `[${i + 1}/${count}]\n${TAYAR_BODY}` } }),
         m,
-        192,
+        640,
         ".طير"
       );
       return done(jid, ".طير");
@@ -2551,7 +2706,8 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "rakhama100", await getGroupMeta())) {
         return true;
       }
-      const count = Math.max(1, Math.min(MAX_RAKHAMA100_COUNT, Number(rakhama100Match[1] || 100)));
+      const rawNum = rakhama100Match[1] ? Number(rakhama100Match[1]) : 100;
+      const count = clampQueueCount(rawNum, MIN_QUEUE_COUNT, MAX_RAKHAMA100_COUNT);
       const line = "ZAINO EL MAGAL\nرخامة\nأنا المجال";
       sendRocketQueue(
         sock,
@@ -2559,7 +2715,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
         count,
         (i) => ({ content: { text: `[${i + 1}/${count}]\n${line}` } }),
         m,
-        192,
+        640,
         ".رخامهه"
       );
       return done(jid, ".رخامهه");
@@ -2570,7 +2726,8 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "rakhama", await getGroupMeta())) {
         return true;
       }
-      const count = Math.max(1, Math.min(MAX_RAKHAMA100_COUNT, Number(rakhamaMatch[1] || 20)));
+      const rawNum = rakhamaMatch[1] ? Number(rakhamaMatch[1]) : 20;
+      const count = clampQueueCount(rawNum, MIN_QUEUE_COUNT, MAX_RAKHAMA100_COUNT);
       const mentionJid = quoted.mentionedJid[0] || null;
       sendRocketQueue(
         sock,
@@ -2583,7 +2740,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
           }
         }),
         m,
-        160,
+        512,
         ".رخامه"
       );
       return done(jid, ".رخامه");
