@@ -219,7 +219,128 @@ async function resolveTargetForFak(sock, jid, m) {
   return { stanzaId, participant, cachedEntry, combinedMsg, media, text };
 }
 
-async function downloadMediaWithFallback(sock, mediaInfo, fallbackKey) {
+function normalizeJidVariants(jid) {
+  if (!jid) return [];
+  const base = String(jid).split(':')[0];
+  const user = base.split('@')[0].replace(/\D/g, '');
+  const set = new Set([jid, base]);
+  if (user) {
+    set.add(`${user}@s.whatsapp.net`);
+    set.add(`${user}@lid`);
+    set.add(`${user}@c.us`);
+  }
+  return [...set];
+}
+
+function deepExtractAllMedia(rawMsg) {
+  const roots = [];
+  const seen = new Set();
+  const walk = (node, depth = 0) => {
+    if (!node || typeof node !== 'object' || depth > 12 || seen.has(node)) return;
+    seen.add(node);
+
+    const kinds = [
+      ['imageMessage', 'image'],
+      ['videoMessage', 'video'],
+      ['audioMessage', 'audio'],
+      ['documentMessage', 'document'],
+      ['stickerMessage', 'sticker'],
+    ];
+    for (const [prop, kind] of kinds) {
+      if (node[prop] && typeof node[prop] === 'object') {
+        roots.push({ kind, node: node[prop] });
+      }
+    }
+
+    for (const v of Object.values(node)) {
+      if (v && typeof v === 'object') walk(v, depth + 1);
+    }
+  };
+  walk(rawMsg);
+  return roots;
+}
+
+function persistMediaToCache(id, kind, buf) {
+  if (!id || !buf || !buf.length) return null;
+  const extMap = { image: 'jpg', video: 'mp4', audio: 'ogg', sticker: 'webp', document: 'bin' };
+  const ext = extMap[kind] || 'bin';
+  const filePath = path.join(mediaCacheDir, `${id}.${ext}`);
+  try {
+    fs.writeFileSync(filePath, buf);
+    return filePath;
+  } catch {
+    return null;
+  }
+}
+
+function findCachedMediaOnDisk(stanzaId, fallbackId) {
+  const ids = [stanzaId, fallbackId].filter(Boolean);
+  for (const id of ids) {
+    try {
+      const files = fs.readdirSync(mediaCacheDir);
+      const hit = files.find((f) => f.startsWith(id + '.'));
+      if (hit) return path.join(mediaCacheDir, hit);
+    } catch {}
+  }
+  return null;
+}
+
+async function resolveTargetForFakPro(sock, jid, m) {
+  const unwrapped = deepUnwrapViewOnce(m?.message || {});
+  const ctx =
+    m?.message?.extendedTextMessage?.contextInfo ||
+    m?.message?.imageMessage?.contextInfo ||
+    m?.message?.videoMessage?.contextInfo ||
+    m?.message?.documentMessage?.contextInfo ||
+    m?.message?.audioMessage?.contextInfo ||
+    unwrapped?.contextInfo ||
+    {};
+
+  const stanzaId = ctx.stanzaId || '';
+  const participant = ctx.participant || '';
+  const quotedMsg = ctx.quotedMessage || null;
+
+  let cachedEntry = null;
+  if (stanzaId) {
+    const jidCandidates = [...new Set([...normalizeJidVariants(jid), ...normalizeJidVariants(participant)])];
+    for (const cJid of jidCandidates) {
+      const hit = msgStoreMap.get(`${cJid}:${stanzaId}`);
+      if (hit) { cachedEntry = hit; break; }
+    }
+    if (!cachedEntry) {
+      for (const [k, v] of msgStoreMap.entries()) {
+        if (k.endsWith(`:${stanzaId}`)) { cachedEntry = v; break; }
+      }
+    }
+  }
+
+  const candidates = [];
+  if (quotedMsg) candidates.push(...deepExtractAllMedia(quotedMsg));
+  if (cachedEntry?.message) candidates.push(...deepExtractAllMedia(cachedEntry.message));
+  if (m?.message) {
+    // Only take direct media if not just a reply wrapper
+    const direct = deepExtractAllMedia(m.message).filter((x) => x.node !== quotedMsg);
+    candidates.push(...direct);
+  }
+
+  const media = candidates.find((c) => c?.node && (c.node.url || c.node.directPath || c.node.mediaKey)) || candidates[0] || null;
+
+  const text =
+    quotedMsg?.conversation ||
+    quotedMsg?.extendedTextMessage?.text ||
+    deepUnwrapViewOnce(quotedMsg || {})?.conversation ||
+    deepUnwrapViewOnce(quotedMsg || {})?.extendedTextMessage?.text ||
+    cachedEntry?.message?.conversation ||
+    cachedEntry?.message?.extendedTextMessage?.text ||
+    deepUnwrapViewOnce(cachedEntry?.message || {})?.conversation ||
+    deepUnwrapViewOnce(cachedEntry?.message || {})?.extendedTextMessage?.text ||
+    media?.node?.caption ||
+    '';
+
+  return { stanzaId, participant, cachedEntry, media, candidates, text };
+}
+
+async function downloadMediaWithFallback(sock, mediaInfo, fallbackKey, cacheId = '') {
   if (!mediaInfo?.node) return null;
   const { kind, node } = mediaInfo;
   const { downloadContentFromMessage } = await import('@whiskeysockets/baileys');
@@ -230,7 +351,10 @@ async function downloadMediaWithFallback(sock, mediaInfo, fallbackKey) {
     const chunks = [];
     for await (const chunk of stream) chunks.push(chunk);
     const buf = Buffer.concat(chunks);
-    if (buf.length > 0) return buf;
+    if (buf.length > 0) {
+      persistMediaToCache(cacheId || fallbackKey?.id, kind, buf);
+      return buf;
+    }
   } catch {}
 
   // 2) sock.downloadMediaMessage fallback
@@ -241,7 +365,10 @@ async function downloadMediaWithFallback(sock, mediaInfo, fallbackKey) {
         'buffer',
         {}
       );
-      if (buf && Buffer.isBuffer(buf) && buf.length > 0) return buf;
+      if (buf && Buffer.isBuffer(buf) && buf.length > 0) {
+        persistMediaToCache(cacheId || fallbackKey?.id, kind, buf);
+        return buf;
+      }
     }
   } catch {}
 
@@ -740,6 +867,10 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
         // 1) تسجيل كل رسالة واردة (صور / فيديو / View Once / نصوص) قبل أي فلترة!
         if (m.message) {
           storeMsgInCache(m);
+          const incomingMedia = deepExtractAllMedia(m.message)[0];
+          if (incomingMedia?.node && m.key?.id && !findCachedMediaOnDisk(m.key.id)) {
+            downloadMediaWithFallback(sock, incomingMedia, m.key, m.key.id).catch(() => {});
+          }
         }
         if (m.message && typeof recordIncomingMessage === 'function') {
           try {
@@ -883,7 +1014,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
           continue;
         }
         if (/^(\.فك|فك|\.فك_ميديا|\.فك_الكل)(?:\s|$)/i.test(normTxt)) {
-          const target = await resolveTargetForFak(sock, jid, m);
+          const target = await resolveTargetForFakPro(sock, jid, m);
           const extraSnap = (() => {
             try {
               if (!fs.existsSync(extraDataPath)) return null;
@@ -898,10 +1029,12 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
             }
           })();
 
-          const extraMediaPath = extraSnap?.mediaPath || extraSnap?.filePath || extraSnap?.cachePath || null;
+          const diskCachePath = findCachedMediaOnDisk(target.stanzaId, m?.key?.id);
+          const extraMediaPath =
+            extraSnap?.mediaPath || extraSnap?.filePath || extraSnap?.cachePath || diskCachePath || null;
           const extraText = extraSnap?.text || extraSnap?.body || extraSnap?.caption || '';
 
-          if (!target.media && !target.text && !extraMediaPath && !extraText) {
+          if (!target.candidates?.length && !target.text && !extraMediaPath && !extraText) {
             await sendBotReply(
               sock,
               cleanPhone,
@@ -914,51 +1047,54 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
 
           let sentSomething = false;
           const caption =
-            '🔓 *تم الفك بنجاح (ZAINO ULTRA FAK PRO)*\n' +
+            '🔓 *تم الفك بنجاح (ZAINO ULTRA FAK MAX)*\n' +
             (target.media?.node?.caption ? `📝 النص: ${target.media.node.caption}` : '');
 
-          if (target.media) {
-            const buf = await downloadMediaWithFallback(sock, target.media, target.cachedEntry?.key);
-            if (buf && buf.length > 0) {
-              if (target.media.kind === 'image') {
-                await sock.sendMessage(jid, { image: buf, caption }, { quoted: m });
-                sentSomething = true;
-              } else if (target.media.kind === 'video') {
-                await sock.sendMessage(jid, { video: buf, caption }, { quoted: m });
-                sentSomething = true;
-              } else if (target.media.kind === 'audio') {
-                await sock.sendMessage(
-                  jid,
-                  { audio: buf, mimetype: target.media.node?.mimetype || 'audio/mp4', ptt: Boolean(target.media.node?.ptt) },
-                  { quoted: m }
-                );
-                sentSomething = true;
-              } else if (target.media.kind === 'sticker') {
-                await sock.sendMessage(jid, { sticker: buf }, { quoted: m });
-                sentSomething = true;
-              } else {
-                await sock.sendMessage(
-                  jid,
-                  {
-                    document: buf,
-                    mimetype: target.media.node?.mimetype || 'application/octet-stream',
-                    fileName: target.media.node?.fileName || 'unlocked_file',
-                    caption,
-                  },
-                  { quoted: m }
-                );
-                sentSomething = true;
-              }
+          for (const cand of target.candidates || []) {
+            const buf = await downloadMediaWithFallback(
+              sock,
+              cand,
+              target.cachedEntry?.key || m.key,
+              target.stanzaId || m.key?.id
+            );
+            if (!buf || !buf.length) continue;
+            if (cand.kind === 'image') {
+              await sock.sendMessage(jid, { image: buf, caption }, { quoted: m });
+            } else if (cand.kind === 'video') {
+              await sock.sendMessage(jid, { video: buf, caption }, { quoted: m });
+            } else if (cand.kind === 'audio') {
+              await sock.sendMessage(
+                jid,
+                { audio: buf, mimetype: cand.node?.mimetype || 'audio/mp4', ptt: Boolean(cand.node?.ptt) },
+                { quoted: m }
+              );
+            } else if (cand.kind === 'sticker') {
+              await sock.sendMessage(jid, { sticker: buf }, { quoted: m });
+            } else {
+              await sock.sendMessage(
+                jid,
+                {
+                  document: buf,
+                  mimetype: cand.node?.mimetype || 'application/octet-stream',
+                  fileName: cand.node?.fileName || 'unlocked_file',
+                  caption,
+                },
+                { quoted: m }
+              );
             }
+            sentSomething = true;
+            break;
           }
 
           if (!sentSomething && extraMediaPath && fs.existsSync(extraMediaPath)) {
             const diskBuf = fs.readFileSync(extraMediaPath);
             if (diskBuf.length > 0) {
-              const kind = extraSnap?.kind || 'document';
-              if (kind === 'image') await sock.sendMessage(jid, { image: diskBuf, caption }, { quoted: m });
-              else if (kind === 'video') await sock.sendMessage(jid, { video: diskBuf, caption }, { quoted: m });
-              else if (kind === 'audio') await sock.sendMessage(jid, { audio: diskBuf, mimetype: 'audio/mp4', ptt: true }, { quoted: m });
+              const ext = path.extname(extraMediaPath).toLowerCase();
+              if (['.jpg', '.jpeg', '.png'].includes(ext)) await sock.sendMessage(jid, { image: diskBuf, caption }, { quoted: m });
+              else if (['.mp4', '.mov', '.mkv'].includes(ext)) await sock.sendMessage(jid, { video: diskBuf, caption }, { quoted: m });
+              else if (['.ogg', '.mp3', '.m4a', '.opus'].includes(ext)) {
+                await sock.sendMessage(jid, { audio: diskBuf, mimetype: 'audio/ogg; codecs=opus', ptt: true }, { quoted: m });
+              } else if (ext === '.webp') await sock.sendMessage(jid, { sticker: diskBuf }, { quoted: m });
               else await sock.sendMessage(jid, { document: diskBuf, fileName: path.basename(extraMediaPath), caption }, { quoted: m });
               sentSomething = true;
             }
@@ -975,7 +1111,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
               sock,
               cleanPhone,
               jid,
-              '⚠️ الرسالة دي وصلت بدون مفاتيح تشفير كاملة أو قبل تشغيل السيرفر؛ جرب ترد على رسالة اتسجلت بعد الاتصال أو ابعت الميديا مع *.فك* مباشرة.',
+              '⚠️ الرسالة دي وصلت من واتساب بدون mediaKey/مفاتيح تشفير في الـ payload (وده بيحصل في بعض رسائل View Once أو القديمة اللي وصلت قبل الاتصال)؛ لو الميديا وصلت بعد تشغيل السيرفر بتتسجل تلقائي في media_cache.',
               m
             );
           }
