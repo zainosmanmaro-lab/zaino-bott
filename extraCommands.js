@@ -256,6 +256,21 @@ const MENU_SECTIONS = [
       ".بوت نام",
       ".بوت اصحي",
       ".بوت خاص",
+  ".مود خاص",
+  ".مود عام",
+  ".خاصص",
+  ".عامم",
+  ".تحذير",
+  ".تحذيرات",
+  ".فك تحذير",
+  ".منع كلمه",
+  ".منع كلمة",
+  ".السماح بكلمه",
+  ".السماح بكلمة",
+      ".مود خاص",
+      ".مود عام",
+      ".خاصص",
+      ".عامم",
       ".ايقاف تصحيح",
       ".تشغيل تصحيح",
       ".فحص_مكتبات",
@@ -295,6 +310,12 @@ const MENU_SECTIONS = [
       ".طرد",
       ".كتم",
       ".فك كتم",
+      ".تحذير",
+      ".تحذيرات",
+      ".فك تحذير",
+      ".منع كلمه",
+      ".السماح بكلمه",
+      ".الكلمات الممنوعه",
       ".الغاء_كتم",
       ".سماح_سبام",
       ".مضاد_سبام",
@@ -468,6 +489,16 @@ const COMMAND_EMOJI_MAP = {
   ".بوت نام": "😴",
   ".بوت اصحي": "⏰",
   ".بوت خاص": "🔒",
+  ".مود خاص": "👤",
+  ".مود عام": "🌐",
+  ".خاصص": "🔐",
+  ".عامم": "🔓",
+  ".تحذير": "⚠️",
+  ".تحذيرات": "⚠️",
+  ".فك تحذير": "✅",
+  ".منع كلمه": "🚫",
+  ".السماح بكلمه": "✅",
+  ".الكلمات الممنوعه": "📋",
   ".طير": "🚀",
   ".رخامهه": "🔥",
   ".رخامه": "😈",
@@ -704,12 +735,23 @@ function execBanner(cmdName, desc) {
   ].join("\n");
 }
 
-function acquireGroupLeaderLock(jid, msgId) {
+const GROUP_LOCK_DIR = path.join(__dirname, ".group_locks");
+
+function ensureLockDir() {
+  try {
+    if (!fs.existsSync(GROUP_LOCK_DIR)) {
+      fs.mkdirSync(GROUP_LOCK_DIR, { recursive: true });
+    }
+  } catch {}
+}
+
+function acquireGroupLeaderLock(jid, msgId, cleanPhone = "") {
   if (!jid || !jid.endsWith("@g.us")) {
     return true;
   }
   const now = Date.now();
-  const key = msgId ? `${jid}:${msgId}` : `${jid}:anon_${now}`;
+  const safeId = String(msgId || `anon_${now}`).replace(/[^a-zA-Z0-9_-]/g, "_");
+  const key = `${jid}:${safeId}`;
   if (groupLeaderLocks.size > 400) {
     for (const [k, exp] of groupLeaderLocks.entries()) {
       if (exp <= now) {
@@ -720,7 +762,23 @@ function acquireGroupLeaderLock(jid, msgId) {
   if (groupLeaderLocks.has(key)) {
     return false;
   }
-  groupLeaderLocks.set(key, now + 4000);
+  groupLeaderLocks.set(key, now + 15000);
+  // Shared filesystem lock so multiple sessions/accounts on the same server only reply ONCE
+  try {
+    ensureLockDir();
+    const safeJid = String(jid).replace(/[^a-zA-Z0-9_-]/g, "_");
+    const lockFile = path.join(GROUP_LOCK_DIR, `${safeJid}__${safeId}.lock`);
+    const fd = fs.openSync(lockFile, "wx");
+    fs.writeSync(fd, `${cleanPhone || "bot"}:${now}`);
+    fs.closeSync(fd);
+    setTimeout(() => {
+      try { fs.unlinkSync(lockFile); } catch {}
+    }, 20000);
+  } catch (err) {
+    if (err?.code === "EEXIST") {
+      return false;
+    }
+  }
   return true;
 }
 
@@ -1377,6 +1435,11 @@ function loadData() {
         bank: d.bank || {},
         shields: d.shields || {},
         muted: d.muted || [],
+        warnings: d.warnings || {},
+        tempMuted: d.tempMuted || {},
+        bannedWords: d.bannedWords || {},
+        singleReplyChats: Array.isArray(d.singleReplyChats) ? d.singleReplyChats : [],
+        groupPrivateMode: d.groupPrivateMode || {},
         allowSpamChats: Array.isArray(d.allowSpamChats) ? d.allowSpamChats : [],
         messages: d.messages || {},
         images: d.images || {},
@@ -1397,6 +1460,11 @@ function loadData() {
     bank: {},
     shields: {},
     muted: [],
+    warnings: {},
+    tempMuted: {},
+    bannedWords: {},
+    singleReplyChats: [],
+    groupPrivateMode: {},
     allowSpamChats: [],
     messages: {},
     images: {},
@@ -1953,24 +2021,36 @@ async function textToVoiceOgg(text, opts = {}) {
       }
     }
 
-    const dur = Math.max(1.5, Math.min(8, text.length * 0.08));
-    const fallbackArgs = [
-      "-y",
-      "-f", "lavfi",
-      "-i", `sine=frequency=440:duration=${dur}`,
-      ...(filters.length ? ["-af", filters.join(",")] : []),
-      "-c:a", "libopus",
-      "-b:a", "64k",
-      "-ac", "1",
-      "-ar", "48000",
-      oggPath
-    ];
-    await execFileAsync("ffmpeg", fallbackArgs, { timeout: 20000 });
-    const fbBuf = await fs.promises.readFile(oggPath);
-    if (fbBuf?.length > 200) {
-      return { ok: true, buffer: fbBuf, engine: "FFMPEG_FALLBACK" };
+    // Real online Arabic TTS (Google Translate TTS) — no static/beep fallback
+    const ttsUrl = `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(text.slice(0, 200))}&tl=ar&client=tw-ob`;
+    const ttsRes = await fetch(ttsUrl, {
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+      },
+      signal: AbortSignal.timeout(20000)
+    });
+    if (ttsRes.ok) {
+      const mp3Buf = Buffer.from(await ttsRes.arrayBuffer());
+      if (mp3Buf.length > 500) {
+        const mp3Path = path.join(CACHE_DIR, `tts_${stamp}.mp3`);
+        await fs.promises.writeFile(mp3Path, mp3Buf);
+        try {
+          const args = ["-y", "-i", mp3Path];
+          if (filters.length) {
+            args.push("-af", filters.join(","));
+          }
+          args.push("-c:a", "libopus", "-b:a", "64k", "-ac", "1", "-ar", "48000", oggPath);
+          await execFileAsync("ffmpeg", args, { timeout: 30000 });
+          const oggBuf = await fs.promises.readFile(oggPath);
+          if (oggBuf?.length > 200) {
+            return { ok: true, buffer: oggBuf, engine: "GTTS+FFMPEG" };
+          }
+        } finally {
+          fs.promises.unlink(mp3Path).catch(() => {});
+        }
+      }
     }
-    return { ok: false, reason: `محرك النطق الصوتي غير متاح (${lastErr})` };
+    return { ok: false, reason: `محرك النطق الصوتي غير متاح حالياً (${lastErr || "TTS fetch failed"})` };
   } finally {
     fs.promises.unlink(wavPath).catch(() => {});
     fs.promises.unlink(oggPath).catch(() => {});
@@ -2245,6 +2325,10 @@ export async function handleGroupParticipantsEvent(sock, ev) {
     if (data.privateMode || (data.sleepingChats || []).includes(jid)) {
       return;
     }
+    const evKey = `${ev.action}_${(ev.participants || []).map(jidUser).sort().join("_")}_${Math.floor(Date.now() / 5000)}`;
+    if (!acquireGroupLeaderLock(jid, evKey)) {
+      return;
+    }
     const subject = (await sock.groupMetadata(jid).catch(() => null))?.subject || "الجروب";
     const cfg = data.welcome[jid] || { welcome: true, goodbye: true };
     for (const p of ev.participants) {
@@ -2334,6 +2418,11 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     return false;
   }
   if (isDuplicateMessage(m, jid)) {
+    return true;
+  }
+  // Ignore bot's own generated replies so it never talks to itself
+  const rawTxtCheck = norm(txt);
+  if (rawTxtCheck.includes(BRAND_CROWN_LINE) || rawTxtCheck.includes(EXEC_SUB_LINE)) {
     return true;
   }
 
@@ -2479,7 +2568,55 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       return done(jid, ".بوت اصحي");
     }
 
+    // .خاصص / .عامم (لكل جروب لوحده)
+    if (cmd === ".خاصص" || cmd === "خاصص") {
+      if (!installerOwner) {
+        return true;
+      }
+      data.groupPrivateMode = data.groupPrivateMode || {};
+      data.groupPrivateMode[jid] = true;
+      saveData(data);
+      await sendLuxMessage(sock, jid, { text: "🔐 تم تفعيل وضع (خاصص) — البوت هيشتغل مع صاحبه بس في الجروب ده." }, { quoted: m });
+      return done(jid, ".خاصص");
+    }
+
+    if (cmd === ".عامم" || cmd === "عامم") {
+      if (!installerOwner) {
+        return true;
+      }
+      data.groupPrivateMode = data.groupPrivateMode || {};
+      data.groupPrivateMode[jid] = false;
+      saveData(data);
+      await sendLuxMessage(sock, jid, { text: "🔓 تم تفعيل وضع (عامم) — البوت هيشتغل مع الكل عادي." }, { quoted: m });
+      return done(jid, ".عامم");
+    }
+
+    // .مود خاص / .مود عام
+    if (cmd === ".مود خاص" || cmd === "مود خاص") {
+      if (!installerOwner) {
+        return true;
+      }
+      data.privateMode = true;
+      saveData(data);
+      await sendLuxMessage(sock, jid, { text: "👤 تم تفعيل (مود خاص) — نسخة واحدة فقط تتكلم ولصاحب البوت." }, { quoted: m });
+      return done(jid, ".مود خاص");
+    }
+
+    if (cmd === ".مود عام" || cmd === "مود عام") {
+      if (!installerOwner) {
+        return true;
+      }
+      data.privateMode = false;
+      saveData(data);
+      await sendLuxMessage(sock, jid, { text: "🌐 تم تفعيل (مود عام) — الكل يتكلم والبوت بيرد برد واحد بس." }, { quoted: m });
+      return done(jid, ".مود عام");
+    }
+
     if (data.privateMode && !installerOwner) {
+      return true;
+    }
+
+    if (data.groupPrivateMode && data.groupPrivateMode[jid] && !installerOwner) {
       return true;
     }
 
@@ -2487,7 +2624,36 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       return true;
     }
 
-    if (!acquireGroupLeaderLock(jid, m?.key?.id)) {
+    // Check tempMuted (from 10 warnings)
+    const tmKey = `${jid}:${sender}`;
+    if (isGroup && data.tempMuted && data.tempMuted[tmKey]) {
+      if (data.tempMuted[tmKey] > Date.now()) {
+        if (!m.key.fromMe && !senderIsDev && !isSelfUser(m, sender, cleanPhone)) {
+          sock.sendMessage(jid, { delete: m.key }).catch(() => {});
+          return true;
+        }
+      } else {
+        delete data.tempMuted[tmKey];
+        saveData(data);
+      }
+    }
+
+    // Check banned words in group
+    if (isGroup && data.bannedWords && Array.isArray(data.bannedWords[jid]) && data.bannedWords[jid].length && !cmd.startsWith(".منع كلم") && !cmd.startsWith(".السماح بكلم")) {
+      const lowTxt = raw.toLowerCase();
+      const matchedBad = data.bannedWords[jid].find((w) => w && lowTxt.includes(w.toLowerCase()));
+      if (matchedBad && !m.key.fromMe && !senderIsDev && !isSelfUser(m, sender, cleanPhone)) {
+        sock.sendMessage(jid, { delete: m.key }).catch(() => {});
+        await sendLuxMessage(
+          sock,
+          jid,
+          { text: `🚫 تم حذف الرسالة يا @${jidUser(sender)} لأنها تحتوي على كلمة ممنوعة.`, mentions: [sender] }
+        );
+        return done(jid, "banned_word_deleted");
+      }
+    }
+
+    if (!acquireGroupLeaderLock(jid, m?.key?.id, cleanPhone)) {
       return true;
     }
 
@@ -2948,9 +3114,15 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       const customCaption = raw.replace(/^\.?ايديت\s*/i, "").trim();
       await sendLuxMessage(sock, jid, { text: execBanner(".ايديت", "رفع جودة + مؤثرات + كابشن") }, { quoted: m });
       const buf = await downloadMediaBuffer(quoted.video, "video");
-      const vf = "scale='min(1280,iw)':-2:flags=lanczos,eq=contrast=1.32:saturation=1.45:brightness=0.05:gamma=1.06,unsharp=7:7:1.35:5:5:0.8,vignette=PI/6";
+      const vf = [
+        "scale='min(1280,iw)':-2:flags=lanczos",
+        "eq=contrast=1.38:saturation=1.60:brightness=0.06:gamma=1.08",
+        "curves=preset=strong_contrast",
+        "unsharp=7:7:1.5:5:5:0.9",
+        "vignette=PI/5"
+      ].join(",");
       const edited = await runFfmpegTemp(
-        ["-vf", vf, "-c:v", "libx264", "-preset", "fast", "-crf", "19", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-c:a", "aac", "-b:a", "160k"],
+        ["-vf", vf, "-af", "loudnorm,bass=g=4:f=110", "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-c:a", "aac", "-b:a", "192k"],
         buf,
         "mp4",
         "mp4"
@@ -3273,9 +3445,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
         return done(jid, ".ai");
       }
       const reply = await askGroq(question);
-      for (let i = 0; i < reply.length; i += 2600) {
-        await sendLuxMessage(sock, jid, { text: reply.slice(i, i + 2600) }, { quoted: m });
-      }
+      await sendLuxMessage(sock, jid, { text: reply.slice(0, 3500) }, { quoted: m });
       return done(jid, ".ai");
     }
 
@@ -3657,6 +3827,114 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       const listText = mentions.map((id, i) => `${i + 1}- @${jidUser(id)}`).join("\n");
       await sendLuxMessage(sock, jid, { text: `منشن\n${listText}`, mentions }, { quoted: m });
       return done(jid, "منشن");
+    }
+
+    // ── نظام التحذيرات (10 تحذيرات ثم كتم دقيقتين) ──
+    if (cmd === ".تحذير" || cmd.startsWith(".تحذير ") || cmd === ".تحذيرات" || cmd.startsWith(".تحذيرات ")) {
+      if (!isGroup || !quotedTarget) {
+        await sendFailMessage(sock, jid, m, "الأمر للجروبات ولازم تعمل منشن أو ريبلاي للشخص");
+        return done(jid, ".تحذير");
+      }
+      if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "warn", await getGroupMeta())) {
+        return true;
+      }
+      data.warnings = data.warnings || {};
+      const wKey = `${jid}:${quotedTarget}`;
+      const count = (data.warnings[wKey] || 0) + 1;
+      const ordinals = ["", "أول", "ثاني", "ثالث", "رابع", "خامس", "سادس", "سابع", "ثامن", "تاسع", "عاشر"];
+      const ordText = ordinals[count] || String(count);
+
+      if (count >= 10) {
+        data.warnings[wKey] = 0;
+        data.tempMuted = data.tempMuted || {};
+        data.tempMuted[wKey] = Date.now() + 2 * 60 * 1000;
+        saveData(data);
+        await sendLuxMessage(
+          sock,
+          jid,
+          {
+            text: `⚠️ تحذيــــر ${ordText} ليك يا @${jidUser(quotedTarget)}
+التحذير العاشر ب زعله 🩸
+🔇 تم كتمك لمدة دقيقتين!`,
+            mentions: [quotedTarget]
+          },
+          { quoted: m }
+        );
+      } else {
+        data.warnings[wKey] = count;
+        saveData(data);
+        await sendLuxMessage(
+          sock,
+          jid,
+          {
+            text: `⚠️ تحذيــــر ${ordText} ليك يا @${jidUser(quotedTarget)} (${count}/10)
+التحذير العاشر ب زعله 🩸`,
+            mentions: [quotedTarget]
+          },
+          { quoted: m }
+        );
+      }
+      return done(jid, ".تحذير");
+    }
+
+    if (cmd === ".فك تحذير" || cmd.startsWith(".فك تحذير ")) {
+      if (!isGroup || !quotedTarget) {
+        await sendFailMessage(sock, jid, m, "الأمر للجروبات ولازم تعمل منشن أو ريبلاي للشخص");
+        return done(jid, ".فك تحذير");
+      }
+      data.warnings = data.warnings || {};
+      const wKey = `${jid}:${quotedTarget}`;
+      data.warnings[wKey] = 0;
+      saveData(data);
+      await sendLuxMessage(sock, jid, { text: `✅ تم تصفير تحذيرات @${jidUser(quotedTarget)}`, mentions: [quotedTarget] }, { quoted: m });
+      return done(jid, ".فك تحذير");
+    }
+
+    // ── منع الكلمات في الجروب ──
+    if (cmd.startsWith(".منع كلمه") || cmd.startsWith(".منع كلمة")) {
+      if (!isGroup) {
+        await sendFailMessage(sock, jid, m, "الأمر مخصص للجروبات فقط");
+        return done(jid, ".منع كلمه");
+      }
+      const word = raw.replace(/^\.?منع\s+كلم[ةه]\s*/i, "").trim();
+      if (!word) {
+        await sendFailMessage(sock, jid, m, "اكتب الكلمة بعد الأمر (مثال: .منع كلمه سبام)");
+        return done(jid, ".منع كلمه");
+      }
+      data.bannedWords = data.bannedWords || {};
+      data.bannedWords[jid] = Array.isArray(data.bannedWords[jid]) ? data.bannedWords[jid] : [];
+      if (!data.bannedWords[jid].includes(word)) {
+        data.bannedWords[jid].push(word);
+        saveData(data);
+      }
+      await sendLuxMessage(sock, jid, { text: `🚫 تم منع كلمة: *${word}* في الجروب.` }, { quoted: m });
+      return done(jid, ".منع كلمه");
+    }
+
+    if (cmd.startsWith(".السماح بكلمه") || cmd.startsWith(".السماح بكلمة")) {
+      if (!isGroup) {
+        await sendFailMessage(sock, jid, m, "الأمر مخصص للجروبات فقط");
+        return done(jid, ".السماح بكلمه");
+      }
+      const word = raw.replace(/^\.?السماح\s+بكلم[ةه]\s*/i, "").trim();
+      data.bannedWords = data.bannedWords || {};
+      data.bannedWords[jid] = (data.bannedWords[jid] || []).filter((w) => w !== word);
+      saveData(data);
+      await sendLuxMessage(sock, jid, { text: `✅ تم السماح بكلمة: *${word}*` }, { quoted: m });
+      return done(jid, ".السماح بكلمه");
+    }
+
+    if (cmd === ".الكلمات الممنوعه" || cmd === ".الكلمات الممنوعة") {
+      const list = (data.bannedWords && data.bannedWords[jid]) || [];
+      await sendLuxMessage(
+        sock,
+        jid,
+        { text: list.length ? `📋 الكلمات الممنوعة:
+${list.map((w, i) => `${i + 1}- ${w}`).join("
+")}` : "لا توجد كلمات ممنوعة في هذا الجروب." },
+        { quoted: m }
+      );
+      return done(jid, ".الكلمات الممنوعه");
     }
 
     if ([".برا", "برا", ".طرد", "طرد"].includes(cmd)) {
