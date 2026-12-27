@@ -92,7 +92,6 @@ app.get('/assets/banner.jpg', (_req, res) => {
   fs.createReadStream(found.file).pipe(res);
 });
 
-
 const MAX_MSG_STORE = Number(process.env.MAX_MSG_STORE || 6000);
 const MSG_TTL_MS = Number(process.env.MSG_TTL_MS || 24 * 60 * 60 * 1000);
 const msgStoreMap = new Map();
@@ -164,66 +163,6 @@ function deepUnwrapViewOnce(msg) {
     break;
   }
   return curr || {};
-}
-
-function extractMediaNode(rawMsg) {
-  const m = deepUnwrapViewOnce(rawMsg);
-  if (!m || typeof m !== 'object') return null;
-  if (m.imageMessage) return { kind: 'image', node: m.imageMessage };
-  if (m.videoMessage) return { kind: 'video', node: m.videoMessage };
-  if (m.audioMessage) return { kind: 'audio', node: m.audioMessage };
-  if (m.documentMessage) return { kind: 'document', node: m.documentMessage };
-  if (m.stickerMessage) return { kind: 'sticker', node: m.stickerMessage };
-  return null;
-}
-
-async function resolveTargetForFak(sock, jid, m) {
-  const unwrapped = deepUnwrapViewOnce(m?.message || {});
-  const ctx =
-    m?.message?.extendedTextMessage?.contextInfo ||
-    m?.message?.imageMessage?.contextInfo ||
-    m?.message?.videoMessage?.contextInfo ||
-    unwrapped?.contextInfo ||
-    {};
-  const stanzaId = ctx.stanzaId;
-  const participant = ctx.participant;
-  const quotedMsg = ctx.quotedMessage;
-
-  let cachedEntry = null;
-  if (stanzaId) {
-    const candidates = [jid, participant].filter(Boolean);
-    for (const cJid of candidates) {
-      const hit = msgStoreMap.get(`${cJid}:${stanzaId}`);
-      if (hit) { cachedEntry = hit; break; }
-    }
-    if (!cachedEntry) cachedEntry = msgByIdMap.get(stanzaId) || null;
-    if (!cachedEntry) {
-      for (const [k, v] of msgStoreMap.entries()) {
-        if (k.endsWith(`:${stanzaId}`)) { cachedEntry = v; break; }
-      }
-    }
-  }
-
-  const directMedia = extractMediaNode(m?.message || {});
-  const combinedMsg = {
-    ...(cachedEntry?.message || {}),
-    ...(quotedMsg || {}),
-  };
-  let media = extractMediaNode(combinedMsg);
-  if (!media && directMedia) {
-    media = directMedia;
-    cachedEntry = cachedEntry || { key: m.key, message: m.message };
-  }
-
-  const text =
-    combinedMsg?.conversation ||
-    combinedMsg?.extendedTextMessage?.text ||
-    deepUnwrapViewOnce(combinedMsg)?.conversation ||
-    deepUnwrapViewOnce(combinedMsg)?.extendedTextMessage?.text ||
-    media?.node?.caption ||
-    '';
-
-  return { stanzaId, participant, cachedEntry, combinedMsg, media, text };
 }
 
 function normalizeJidVariants(jid) {
@@ -326,7 +265,6 @@ async function resolveTargetForFakPro(sock, jid, m) {
   if (quotedMsg) candidates.push(...deepExtractAllMedia(quotedMsg));
   if (cachedEntry?.message) candidates.push(...deepExtractAllMedia(cachedEntry.message));
   if (m?.message) {
-    // Only take direct media if not just a reply wrapper
     const direct = deepExtractAllMedia(m.message).filter((x) => x.node !== quotedMsg);
     candidates.push(...direct);
   }
@@ -353,7 +291,6 @@ async function downloadMediaWithFallback(sock, mediaInfo, fallbackKey, cacheId =
   const { kind, node } = mediaInfo;
   const { downloadContentFromMessage } = await import('@whiskeysockets/baileys');
 
-  // 1) Direct Baileys stream decrypt
   try {
     const stream = await downloadContentFromMessage(node, kind);
     const chunks = [];
@@ -365,7 +302,6 @@ async function downloadMediaWithFallback(sock, mediaInfo, fallbackKey, cacheId =
     }
   } catch {}
 
-  // 2) sock.downloadMediaMessage fallback
   try {
     if (typeof sock.downloadMediaMessage === 'function') {
       const buf = await sock.downloadMediaMessage(
@@ -398,13 +334,13 @@ const runtimeOwners = new Set(
     .filter(Boolean)
 );
 const extraDataPath = path.resolve('./extraData.json');
-const sessionsDir = path.resolve('./sessions');
+const sessionsDir = path.resolve(process.env.SESSION_DIR || './sessions');
 fs.mkdirSync(sessionsDir, { recursive: true });
 
 const MAX_ACTIVE_SESSIONS = Number(process.env.MAX_SESSIONS || 25);
+const MAX_408_RETRIES = Number(process.env.MAX_408_RETRIES || 6);
 const SERVER_BOOT_AT = Date.now();
 let autoLoadRunning = false;
-
 let cachedGroqModels = { list: [], expiresAt: 0 };
 
 function normalizePhoneInput(raw) {
@@ -418,6 +354,28 @@ function maskPhone(digits) {
   const s = String(digits || '').replace(/\D/g, '');
   if (s.length <= 5) return '***';
   return s.slice(0, 4) + '*'.repeat(Math.max(2, s.length - 7)) + s.slice(-3);
+}
+
+// استعادة الجلسة تلقائياً من SESSION_B64 أو WA_CREDS_B64 لو creds.json غير موجود
+function restoreCredsFromEnvIfNeeded(phone, authDir) {
+  const credsPath = path.join(authDir, 'creds.json');
+  if (fs.existsSync(credsPath)) return false;
+
+  const rawB64 = String(process.env.SESSION_B64 || process.env.WA_CREDS_B64 || '').trim();
+  const envPhone = normalizePhoneInput(process.env.SESSION_PHONE || phone);
+  if (!rawB64 || (envPhone && envPhone !== phone)) return false;
+
+  try {
+    const decoded = Buffer.from(rawB64, 'base64').toString('utf8');
+    JSON.parse(decoded);
+    fs.mkdirSync(authDir, { recursive: true });
+    fs.writeFileSync(credsPath, decoded, 'utf8');
+    console.log('SESSION_RESTORED_FROM_ENV:', maskPhone(phone));
+    return true;
+  } catch (e) {
+    console.error('SESSION_ENV_RESTORE_ERR:', e?.message || e);
+    return false;
+  }
 }
 
 function writeJsonAtomic(filePath, data) {
@@ -509,7 +467,11 @@ function summarizeSessionStates() {
   let backoffCount = 0;
   for (const entry of sessions.values()) {
     if (entry.status === 'open') openCount += 1;
-    else if (entry.status === 'conflict_440_backoff' || entry.status === 'reconnecting') backoffCount += 1;
+    else if (
+      entry.status === 'conflict_440_backoff' ||
+      entry.status === 'reconnecting' ||
+      entry.status === 'paused_408'
+    ) backoffCount += 1;
   }
   return { openCount, backoffCount };
 }
@@ -740,7 +702,7 @@ function closeSocketSafely(sock) {
   try { sock.end?.(undefined); } catch {}
 }
 
-function scheduleSessionRestart(cleanPhone, delayMs = 4500, reasonCode = '') {
+function scheduleSessionRestart(cleanPhone, delayMs = 30000, reasonCode = '') {
   if (restartTimers.has(cleanPhone)) return;
   console.log(`SAFE_RESTART_QUEUED: ${maskPhone(cleanPhone)} code=${reasonCode || 'none'} in ${delayMs}ms`);
   const timer = setTimeout(() => {
@@ -786,6 +748,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
     }
 
     const prevRetries = existing?.retries || 0;
+    const prev408Count = existing?.count408 || 0;
     if (existing?.sock) {
       closeSocketSafely(existing.sock);
       sessions.delete(cleanPhone);
@@ -793,6 +756,8 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
 
     const authDir = path.join(sessionsDir, cleanPhone);
     fs.mkdirSync(authDir, { recursive: true });
+    restoreCredsFromEnvIfNeeded(cleanPhone, authDir);
+
     const { state, saveCreds } = await useMultiFileAuthState(authDir);
     const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
 
@@ -802,11 +767,12 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
       logger: pino({ level: 'silent' }),
       printQRInTerminal: false,
       browser: ['Ubuntu', 'Chrome', '22.04.4'],
-      connectTimeoutMs: 30000,
-      defaultQueryTimeoutMs: 30000,
-      keepAliveIntervalMs: 25000,
-      retryRequestDelayMs: 500,
+      connectTimeoutMs: 60000,
+      defaultQueryTimeoutMs: 60000,
+      keepAliveIntervalMs: 30000,
+      retryRequestDelayMs: 1000,
       markOnlineOnConnect: false,
+      syncFullHistory: false,
       getMessage: async (key) => getMsgFromCache(key),
     });
 
@@ -818,6 +784,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
       code: null,
       lastCode: null,
       retries: prevRetries,
+      count408: prev408Count,
       updatedAt: Date.now(),
     };
     sessions.set(cleanPhone, entry);
@@ -869,270 +836,273 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
       if (type !== 'notify' && type !== 'append') return;
 
       for (const m of messages || []) {
-        if (!m?.key) continue;
-        const jid = m.key.remoteJid || '';
+        try {
+          if (!m?.key) continue;
+          const jid = m.key.remoteJid || '';
 
-        // 1) تسجيل كل رسالة واردة (صور / فيديو / View Once / نصوص) قبل أي فلترة!
-        if (m.message) {
-          storeMsgInCache(m);
-          const incomingMedia = deepExtractAllMedia(m.message)[0];
-          if (incomingMedia?.node && m.key?.id && !findCachedMediaOnDisk(m.key.id)) {
-            downloadMediaWithFallback(sock, incomingMedia, m.key, m.key.id).catch(() => {});
-          }
-        }
-        if (m.message && typeof recordIncomingMessage === 'function') {
-          try {
-            await recordIncomingMessage(sock, m);
-          } catch (err) {
-            console.error('RECORD_MEDIA_ERR:', jid, m.key.id, err?.message || err);
-          }
-        }
-
-        if (type !== 'notify') continue;
-
-        const txt = getTextFromMessage(m);
-        if (!txt) continue;
-
-        const chatKey = `${cleanPhone}:${jid}`;
-        if (isEchoFromBot(chatKey, m, txt)) continue;
-
-        const normTxt = normalizeCmdText(txt);
-        const session = getAiSession(chatKey);
-
-        const sayMatch = normTxt.match(/^\.قول(?:\s+([\s\S]+))?$/i);
-        if (sayMatch) {
-          const phrase = (sayMatch[1] || '').trim();
-          if (!phrase) {
-            await sendBotReply(sock, cleanPhone, jid, 'اكتب الكلام بعد الأمر، مثال: .قول انت عبيط ولا اي', m);
-            continue;
-          }
-
-          try {
-            const audioBuf = await fetchTtsAudioBuffer(phrase);
-            if (!audioBuf?.length) throw new Error('EMPTY_TTS');
-            await sock.sendMessage(
-              jid,
-              {
-                audio: audioBuf,
-                mimetype: 'audio/mpeg',
-                ptt: true,
-              },
-              { quoted: m }
-            );
-          } catch (err) {
-            console.error('SAY_TTS_ERR:', err?.message || err);
-            await sendBotReply(sock, cleanPhone, jid, `معلش الصوت وقع لحظة، بس رسالتك: ${phrase.slice(0, 220)}`, m);
-          }
-          continue;
-        }
-
-        if (normTxt === '.شات افتح') {
-          session.active = true;
-          await sendBotReply(
-            sock,
-            cleanPhone,
-            jid,
-            'تمام، الشات اتفتح! اتكلم معايا براحتك من غير ما تكتب .ai، ولما تخلص اكتب: .شات اقفل',
-            m
-          );
-          continue;
-        }
-
-        if (normTxt === '.شات اقفل') {
-          session.active = false;
-          session.history = [];
-          await sendBotReply(sock, cleanPhone, jid, 'تمام، قفلت الشات. اكتب .ai أو .شات افتح وقت ما تحب.', m);
-          continue;
-        }
-
-        if (normTxt === '.اوامريي') {
-          await sendBotReply(
-            sock,
-            cleanPhone,
-            jid,
-            'قائمة أوامريي:\n' +
-              '- .قول <أي جملة> (فويس)\n' +
-              '- .ai <سؤال أو بدون>\n' +
-              '- .شات افتح\n' +
-              '- .شات اقفل\n' +
-              '- .اوامر / اوامر\n' +
-              '- .بوت / ping\n' +
-              '- معلومات',
-            m
-          );
-          continue;
-        }
-
-        const aiMatch = normTxt.match(/^\.ai(?:\s+([\s\S]+))?$/i);
-        if (aiMatch) {
-          const prompt = (aiMatch[1] || '').trim();
-          session.active = true;
-
-          if (!prompt) {
-            const greeting = 'إزيك يسطا، قول عايز إيه بدل ما نضيع وقت؟ إحنا في شات مفتوح (ولما تفصل اكتب .شات اقفل).';
-            session.history.push({ role: 'assistant', content: greeting });
-            session.history = session.history.slice(-8);
-            await sendBotReply(sock, cleanPhone, jid, greeting, m);
-            continue;
-          }
-
-          session.history.push({ role: 'user', content: prompt.slice(0, 1500) });
-          session.history = session.history.slice(-8);
-
-          try {
-            const reply = await askGroqChat(session.history);
-            session.history.push({ role: 'assistant', content: reply.slice(0, 1500) });
-            session.history = session.history.slice(-8);
-            await sendBotReply(sock, cleanPhone, jid, reply, m);
-          } catch (err) {
-            const msg = err?.message || String(err);
-            console.error('GROQ_AI_ERROR:', msg);
-            const userMsg =
-              msg === 'MISSING_GROQ_API_KEY'
-                ? 'مفتاح GROQ_API_KEY مش متظبط في Railway.'
-                : 'حصلت مشكلة لحظية في الرد، جرب تاني.';
-            await sendBotReply(sock, cleanPhone, jid, userMsg, m);
-          }
-          continue;
-        }
-
-        if (session.active && !normTxt.startsWith('.') && !normTxt.startsWith('!')) {
-          session.history.push({ role: 'user', content: normTxt.slice(0, 1500) });
-          session.history = session.history.slice(-8);
-
-          try {
-            const reply = await askGroqChat(session.history);
-            session.history.push({ role: 'assistant', content: reply.slice(0, 1500) });
-            session.history = session.history.slice(-8);
-            await sendBotReply(sock, cleanPhone, jid, reply, m);
-          } catch (err) {
-            const msg = err?.message || String(err);
-            console.error('GROQ_AI_ERROR:', msg);
-            await sendBotReply(sock, cleanPhone, jid, 'حصلت مشكلة لحظية في الرد، جرب تاني.', m);
-          }
-          continue;
-        }
-
-        if (txt === 'اوامر' || txt === '.اوامر') {
-          await sendBotReply(sock, cleanPhone, jid, 'الأوامر التجريبية شغالة:\n- .قول <نص>\n- ping\n- اوامر\n- معلومات', m);
-          continue;
-        }
-        if (txt === 'معلومات') {
-          await sendBotReply(sock, cleanPhone, jid, 'البوت شغال بأمان على حسابك ✅', m);
-          continue;
-        }
-        if (/^(\.فك|فك|\.فك_ميديا|\.فك_الكل)(?:\s|$)/i.test(normTxt)) {
-          const target = await resolveTargetForFakPro(sock, jid, m);
-          const extraSnap = (() => {
-            try {
-              if (!fs.existsSync(extraDataPath)) return null;
-              const raw = JSON.parse(fs.readFileSync(extraDataPath, 'utf8'));
-              const msgs = raw?.messages || raw?.deletedMessages || {};
-              const hitId = target.stanzaId || m?.key?.id;
-              if (hitId && msgs[hitId]) return msgs[hitId];
-              const list = Array.isArray(raw?.recentMessages) ? raw.recentMessages : [];
-              return hitId ? list.find((x) => x?.id === hitId || x?.key?.id === hitId) || null : null;
-            } catch {
-              return null;
+          if (m.message) {
+            storeMsgInCache(m);
+            const incomingMedia = deepExtractAllMedia(m.message)[0];
+            if (incomingMedia?.node && m.key?.id && !findCachedMediaOnDisk(m.key.id)) {
+              downloadMediaWithFallback(sock, incomingMedia, m.key, m.key.id).catch(() => {});
             }
-          })();
-
-          const diskCachePath = findCachedMediaOnDisk(target.stanzaId, m?.key?.id);
-          const extraMediaPath =
-            extraSnap?.mediaPath || extraSnap?.filePath || extraSnap?.cachePath || diskCachePath || null;
-          const extraText = extraSnap?.text || extraSnap?.body || extraSnap?.caption || '';
-
-          if (!target.candidates?.length && !target.text && !extraMediaPath && !extraText) {
-            await sendBotReply(
-              sock,
-              cleanPhone,
-              jid,
-              '⚠️ رد (Reply) على صورة/فيديو/صوت/ملف/View Once أو رسالة محذوفة واكتب *.فك*، أو ابعت الميديا مباشرة مع *.فك*.',
-              m
-            );
-            continue;
+          }
+          if (m.message && typeof recordIncomingMessage === 'function') {
+            try {
+              await recordIncomingMessage(sock, m);
+            } catch (err) {
+              console.error('RECORD_MEDIA_ERR:', jid, m.key.id, err?.message || err);
+            }
           }
 
-          let sentSomething = false;
-          const caption =
-            '🔓 *تم الفك بنجاح (ZAINO ULTRA FAK MAX)*\n' +
-            (target.media?.node?.caption ? `📝 النص: ${target.media.node.caption}` : '');
+          if (type !== 'notify') continue;
 
-          for (const cand of target.candidates || []) {
-            const buf = await downloadMediaWithFallback(
-              sock,
-              cand,
-              target.cachedEntry?.key || m.key,
-              target.stanzaId || m.key?.id
-            );
-            if (!buf || !buf.length) continue;
-            if (cand.kind === 'image') {
-              await sock.sendMessage(jid, { image: buf, caption }, { quoted: m });
-            } else if (cand.kind === 'video') {
-              await sock.sendMessage(jid, { video: buf, caption }, { quoted: m });
-            } else if (cand.kind === 'audio') {
-              await sock.sendMessage(
-                jid,
-                { audio: buf, mimetype: cand.node?.mimetype || 'audio/mp4', ptt: Boolean(cand.node?.ptt) },
-                { quoted: m }
-              );
-            } else if (cand.kind === 'sticker') {
-              await sock.sendMessage(jid, { sticker: buf }, { quoted: m });
-            } else {
+          const txt = getTextFromMessage(m);
+          if (!txt) continue;
+
+          const chatKey = `${cleanPhone}:${jid}`;
+          if (isEchoFromBot(chatKey, m, txt)) continue;
+
+          const normTxt = normalizeCmdText(txt);
+          const session = getAiSession(chatKey);
+
+          const sayMatch = normTxt.match(/^\.قول(?:\s+([\s\S]+))?$/i);
+          if (sayMatch) {
+            const phrase = (sayMatch[1] || '').trim();
+            if (!phrase) {
+              await sendBotReply(sock, cleanPhone, jid, 'اكتب الكلام بعد الأمر، مثال: .قول انت عبيط ولا اي', m);
+              continue;
+            }
+
+            try {
+              const audioBuf = await fetchTtsAudioBuffer(phrase);
+              if (!audioBuf?.length) throw new Error('EMPTY_TTS');
               await sock.sendMessage(
                 jid,
                 {
-                  document: buf,
-                  mimetype: cand.node?.mimetype || 'application/octet-stream',
-                  fileName: cand.node?.fileName || 'unlocked_file',
-                  caption,
+                  audio: audioBuf,
+                  mimetype: 'audio/mpeg',
+                  ptt: true,
                 },
                 { quoted: m }
               );
+            } catch (err) {
+              console.error('SAY_TTS_ERR:', err?.message || err);
+              await sendBotReply(sock, cleanPhone, jid, `معلش الصوت وقع لحظة، بس رسالتك: ${phrase.slice(0, 220)}`, m);
             }
-            sentSomething = true;
-            break;
+            continue;
           }
 
-          if (!sentSomething && extraMediaPath && fs.existsSync(extraMediaPath)) {
-            const diskBuf = fs.readFileSync(extraMediaPath);
-            if (diskBuf.length > 0) {
-              const ext = path.extname(extraMediaPath).toLowerCase();
-              if (['.jpg', '.jpeg', '.png'].includes(ext)) await sock.sendMessage(jid, { image: diskBuf, caption }, { quoted: m });
-              else if (['.mp4', '.mov', '.mkv'].includes(ext)) await sock.sendMessage(jid, { video: diskBuf, caption }, { quoted: m });
-              else if (['.ogg', '.mp3', '.m4a', '.opus'].includes(ext)) {
-                await sock.sendMessage(jid, { audio: diskBuf, mimetype: 'audio/ogg; codecs=opus', ptt: true }, { quoted: m });
-              } else if (ext === '.webp') await sock.sendMessage(jid, { sticker: diskBuf }, { quoted: m });
-              else await sock.sendMessage(jid, { document: diskBuf, fileName: path.basename(extraMediaPath), caption }, { quoted: m });
-              sentSomething = true;
-            }
-          }
-
-          const finalText = target.text || extraText;
-          if (!sentSomething && finalText) {
-            await sendBotReply(sock, cleanPhone, jid, `🔓 *تم فك الرسالة:*\n${finalText}`, m);
-            sentSomething = true;
-          }
-
-          if (!sentSomething) {
+          if (normTxt === '.شات افتح') {
+            session.active = true;
             await sendBotReply(
               sock,
               cleanPhone,
               jid,
-              '⚠️ الرسالة دي وصلت من واتساب بدون mediaKey/مفاتيح تشفير في الـ payload (وده بيحصل في بعض رسائل View Once أو القديمة اللي وصلت قبل الاتصال)؛ لو الميديا وصلت بعد تشغيل السيرفر بتتسجل تلقائي في media_cache.',
+              'تمام، الشات اتفتح! اتكلم معايا براحتك من غير ما تكتب .ai، ولما تخلص اكتب: .شات اقفل',
               m
             );
+            continue;
           }
-          continue;
-        }
 
-        try {
-          if (await handleExtraCommands({ sock, m, jid, txt, cleanPhone })) continue;
-        } catch (e) {
-          console.error('EXTRA_CMD_ERR:', e?.message || e);
-        }
-        if (['ping', '!ping', '.بوت'].includes(txt)) {
-          await sendBotReply(sock, cleanPhone, jid, 'DIRECT_OK ✅ ' + txt, m);
+          if (normTxt === '.شات اقفل') {
+            session.active = false;
+            session.history = [];
+            await sendBotReply(sock, cleanPhone, jid, 'تمام، قفلت الشات. اكتب .ai أو .شات افتح وقت ما تحب.', m);
+            continue;
+          }
+
+          if (normTxt === '.اوامريي') {
+            await sendBotReply(
+              sock,
+              cleanPhone,
+              jid,
+              'قائمة أوامريي:\n' +
+                '- .قول <أي جملة> (فويس)\n' +
+                '- .ai <سؤال أو بدون>\n' +
+                '- .شات افتح\n' +
+                '- .شات اقفل\n' +
+                '- .اوامر / اوامر\n' +
+                '- .بوت / ping\n' +
+                '- معلومات',
+              m
+            );
+            continue;
+          }
+
+          const aiMatch = normTxt.match(/^\.ai(?:\s+([\s\S]+))?$/i);
+          if (aiMatch) {
+            const prompt = (aiMatch[1] || '').trim();
+            session.active = true;
+
+            if (!prompt) {
+              const greeting = 'إزيك يسطا، قول عايز إيه بدل ما نضيع وقت؟ إحنا في شات مفتوح (ولما تفصل اكتب .شات اقفل).';
+              session.history.push({ role: 'assistant', content: greeting });
+              session.history = session.history.slice(-8);
+              await sendBotReply(sock, cleanPhone, jid, greeting, m);
+              continue;
+            }
+
+            session.history.push({ role: 'user', content: prompt.slice(0, 1500) });
+            session.history = session.history.slice(-8);
+
+            try {
+              const reply = await askGroqChat(session.history);
+              session.history.push({ role: 'assistant', content: reply.slice(0, 1500) });
+              session.history = session.history.slice(-8);
+              await sendBotReply(sock, cleanPhone, jid, reply, m);
+            } catch (err) {
+              const msg = err?.message || String(err);
+              console.error('GROQ_AI_ERROR:', msg);
+              const userMsg =
+                msg === 'MISSING_GROQ_API_KEY'
+                  ? 'مفتاح GROQ_API_KEY مش متظبط في Railway.'
+                  : 'حصلت مشكلة لحظية في الرد، جرب تاني.';
+              await sendBotReply(sock, cleanPhone, jid, userMsg, m);
+            }
+            continue;
+          }
+
+          if (session.active && !normTxt.startsWith('.') && !normTxt.startsWith('!')) {
+            session.history.push({ role: 'user', content: normTxt.slice(0, 1500) });
+            session.history = session.history.slice(-8);
+
+            try {
+              const reply = await askGroqChat(session.history);
+              session.history.push({ role: 'assistant', content: reply.slice(0, 1500) });
+              session.history = session.history.slice(-8);
+              await sendBotReply(sock, cleanPhone, jid, reply, m);
+            } catch (err) {
+              const msg = err?.message || String(err);
+              console.error('GROQ_AI_ERROR:', msg);
+              await sendBotReply(sock, cleanPhone, jid, 'حصلت مشكلة لحظية في الرد، جرب تاني.', m);
+            }
+            continue;
+          }
+
+          if (txt === 'اوامر' || txt === '.اوامر') {
+            await sendBotReply(sock, cleanPhone, jid, 'الأوامر التجريبية شغالة:\n- .قول <نص>\n- ping\n- اوامر\n- معلومات', m);
+            continue;
+          }
+          if (txt === 'معلومات') {
+            await sendBotReply(sock, cleanPhone, jid, 'البوت شغال بأمان على حسابك ✅', m);
+            continue;
+          }
+          if (/^(\.فك|فك|\.فك_ميديا|\.فك_الكل)(?:\s|$)/i.test(normTxt)) {
+            const target = await resolveTargetForFakPro(sock, jid, m);
+            const extraSnap = (() => {
+              try {
+                if (!fs.existsSync(extraDataPath)) return null;
+                const raw = JSON.parse(fs.readFileSync(extraDataPath, 'utf8'));
+                const msgs = raw?.messages || raw?.deletedMessages || {};
+                const hitId = target.stanzaId || m?.key?.id;
+                if (hitId && msgs[hitId]) return msgs[hitId];
+                const list = Array.isArray(raw?.recentMessages) ? raw.recentMessages : [];
+                return hitId ? list.find((x) => x?.id === hitId || x?.key?.id === hitId) || null : null;
+              } catch {
+                return null;
+              }
+            })();
+
+            const diskCachePath = findCachedMediaOnDisk(target.stanzaId, m?.key?.id);
+            const extraMediaPath =
+              extraSnap?.mediaPath || extraSnap?.filePath || extraSnap?.cachePath || diskCachePath || null;
+            const extraText = extraSnap?.text || extraSnap?.body || extraSnap?.caption || '';
+
+            if (!target.candidates?.length && !target.text && !extraMediaPath && !extraText) {
+              await sendBotReply(
+                sock,
+                cleanPhone,
+                jid,
+                '⚠️ رد (Reply) على صورة/فيديو/صوت/ملف/View Once أو رسالة محذوفة واكتب *.فك*، أو ابعت الميديا مباشرة مع *.فك*.',
+                m
+              );
+              continue;
+            }
+
+            let sentSomething = false;
+            const caption =
+              '🔓 *تم الفك بنجاح (ZAINO ULTRA FAK MAX)*\n' +
+              (target.media?.node?.caption ? `📝 النص: ${target.media.node.caption}` : '');
+
+            for (const cand of target.candidates || []) {
+              const buf = await downloadMediaWithFallback(
+                sock,
+                cand,
+                target.cachedEntry?.key || m.key,
+                target.stanzaId || m.key?.id
+              );
+              if (!buf || !buf.length) continue;
+              if (cand.kind === 'image') {
+                await sock.sendMessage(jid, { image: buf, caption }, { quoted: m });
+              } else if (cand.kind === 'video') {
+                await sock.sendMessage(jid, { video: buf, caption }, { quoted: m });
+              } else if (cand.kind === 'audio') {
+                await sock.sendMessage(
+                  jid,
+                  { audio: buf, mimetype: cand.node?.mimetype || 'audio/mp4', ptt: Boolean(cand.node?.ptt) },
+                  { quoted: m }
+                );
+              } else if (cand.kind === 'sticker') {
+                await sock.sendMessage(jid, { sticker: buf }, { quoted: m });
+              } else {
+                await sock.sendMessage(
+                  jid,
+                  {
+                    document: buf,
+                    mimetype: cand.node?.mimetype || 'application/octet-stream',
+                    fileName: cand.node?.fileName || 'unlocked_file',
+                    caption,
+                  },
+                  { quoted: m }
+                );
+              }
+              sentSomething = true;
+              break;
+            }
+
+            if (!sentSomething && extraMediaPath && fs.existsSync(extraMediaPath)) {
+              const diskBuf = fs.readFileSync(extraMediaPath);
+              if (diskBuf.length > 0) {
+                const ext = path.extname(extraMediaPath).toLowerCase();
+                if (['.jpg', '.jpeg', '.png'].includes(ext)) await sock.sendMessage(jid, { image: diskBuf, caption }, { quoted: m });
+                else if (['.mp4', '.mov', '.mkv'].includes(ext)) await sock.sendMessage(jid, { video: diskBuf, caption }, { quoted: m });
+                else if (['.ogg', '.mp3', '.m4a', '.opus'].includes(ext)) {
+                  await sock.sendMessage(jid, { audio: diskBuf, mimetype: 'audio/ogg; codecs=opus', ptt: true }, { quoted: m });
+                } else if (ext === '.webp') await sock.sendMessage(jid, { sticker: diskBuf }, { quoted: m });
+                else await sock.sendMessage(jid, { document: diskBuf, fileName: path.basename(extraMediaPath), caption }, { quoted: m });
+                sentSomething = true;
+              }
+            }
+
+            const finalText = target.text || extraText;
+            if (!sentSomething && finalText) {
+              await sendBotReply(sock, cleanPhone, jid, `🔓 *تم فك الرسالة:*\n${finalText}`, m);
+              sentSomething = true;
+            }
+
+            if (!sentSomething) {
+              await sendBotReply(
+                sock,
+                cleanPhone,
+                jid,
+                '⚠️ الرسالة دي وصلت من واتساب بدون mediaKey/مفاتيح تشفير في الـ payload (وده بيحصل في بعض رسائل View Once أو القديمة اللي وصلت قبل الاتصال)؛ لو الميديا وصلت بعد تشغيل السيرفر بتتسجل تلقائي في media_cache.',
+                m
+              );
+            }
+            continue;
+          }
+
+          try {
+            if (await handleExtraCommands({ sock, m, jid, txt, cleanPhone })) continue;
+          } catch (e) {
+            console.error('EXTRA_CMD_ERR:', e?.message || e);
+          }
+          if (['ping', '!ping', '.بوت'].includes(txt)) {
+            await sendBotReply(sock, cleanPhone, jid, 'DIRECT_OK ✅ ' + txt, m);
+          }
+        } catch (msgErr) {
+          console.error('MSG_HANDLER_ERR:', msgErr?.message || msgErr);
         }
       }
     });
@@ -1161,6 +1131,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
         entry.status = 'open';
         entry.code = null;
         entry.retries = 0;
+        entry.count408 = 0;
         entry.lastCode = null;
         registerInstallerOwner(cleanPhone);
       } else if (connection === 'close') {
@@ -1169,16 +1140,35 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
         }
         closeSocketSafely(sock);
 
-        if (statusCode === DisconnectReason.loggedOut || statusCode === 401) {
+        if (statusCode === DisconnectReason.loggedOut || Number(statusCode) === 401) {
           console.warn('SESSION_LOGGED_OUT:', maskPhone(cleanPhone));
           fs.rmSync(authDir, { recursive: true, force: true });
           return;
         }
 
-        const nextRetries = Math.min((entry.retries || 0) + 1, 6);
+        const is408 = Number(statusCode) === 408;
         const isConflict440 = Number(statusCode) === 440;
-        const baseDelay = isConflict440 ? 12000 : 3500;
-        const delayMs = Math.min(60000, baseDelay * Math.pow(1.6, nextRetries - 1));
+        const nextRetries = (entry.retries || 0) + 1;
+        const next408 = is408 ? (entry.count408 || 0) + 1 : 0;
+
+        // لو حصل 408 متكرر أكتر من الحد المسموح، وقف اللوب بدل استهلاك السيرفر
+        if (is408 && next408 >= MAX_408_RETRIES) {
+          console.warn('SESSION_PAUSED_408:', maskPhone(cleanPhone), 'after', next408, 'timeouts');
+          sessions.set(cleanPhone, {
+            sock: null,
+            status: 'paused_408',
+            code: null,
+            lastCode: 408,
+            retries: nextRetries,
+            count408: next408,
+            updatedAt: Date.now(),
+          });
+          return;
+        }
+
+        // Backoff تصاعدي حقيقي: 30s -> 60s -> 120s -> 240s -> 480s (بحد أقصى 8 دقائق)
+        const baseDelay = isConflict440 ? 45000 : is408 ? 30000 : 12000;
+        const delayMs = Math.min(8 * 60 * 1000, baseDelay * Math.pow(2, Math.max(0, nextRetries - 1)));
 
         sessions.set(cleanPhone, {
           sock: null,
@@ -1186,6 +1176,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
           code: null,
           lastCode: statusCode,
           retries: nextRetries,
+          count408: next408,
           updatedAt: Date.now(),
         });
 
@@ -1210,6 +1201,11 @@ async function autoLoadSavedSessions() {
   autoLoadRunning = true;
   let loaded = 0;
   try {
+    const envPhone = normalizePhoneInput(process.env.SESSION_PHONE || '');
+    if (envPhone && (process.env.SESSION_B64 || process.env.WA_CREDS_B64)) {
+      restoreCredsFromEnvIfNeeded(envPhone, path.join(sessionsDir, envPhone));
+    }
+
     const dirs = fs
       .readdirSync(sessionsDir, { withFileTypes: true })
       .filter((d) => d.isDirectory())
@@ -1227,7 +1223,7 @@ async function autoLoadSavedSessions() {
         console.error('AUTO_LOAD_ERR:', maskPhone(phone), err?.message || err);
       });
       loaded += 1;
-      await new Promise((r) => setTimeout(r, 3500));
+      await new Promise((r) => setTimeout(r, 4000));
     }
   } catch (e) {
     console.error('AUTO_LOAD_SCAN_ERR:', e?.message || e);
@@ -1237,15 +1233,16 @@ async function autoLoadSavedSessions() {
   return loaded;
 }
 
+// فحص الاتصال المعلّق بمهلة أطول (دقيقتين ونص) عشان ما يقطعش محاولة سليمة
 setInterval(() => {
   const now = Date.now();
   for (const [phone, entry] of sessions.entries()) {
-    if (entry.status === 'connecting' && now - (entry.updatedAt || 0) > 90 * 1000) {
+    if (entry.status === 'connecting' && now - (entry.updatedAt || 0) > 150 * 1000) {
       console.warn('STALE_CONNECTING_RECOVERY:', maskPhone(phone));
-      scheduleSessionRestart(phone, 2000, 'STALE_CONNECTING');
+      scheduleSessionRestart(phone, 15000, 'STALE_CONNECTING');
     }
   }
-}, 45 * 1000).unref();
+}, 60 * 1000).unref();
 
 app.get('/health', (_req, res) => {
   const state = summarizeSessionStates();
@@ -1294,6 +1291,7 @@ app.get('/api/session-status', (req, res) => {
   return res.json({
     maskedPhone: maskPhone(cleanPhone),
     status: entry.status,
+    retries: entry.retries || 0,
     updatedAt: entry.updatedAt,
   });
 });
@@ -1382,8 +1380,6 @@ app.get('/', (_req, res) => {
       background:#000000;
       padding:16px 18px 126px;overflow-x:hidden;
     }
-
-    /* Side-edge LED strips only (GPU-composited transform, zero full-screen repaint) */
     .edge-led{
       position:fixed;top:0;bottom:0;width:4px;pointer-events:none;z-index:30;
       overflow:hidden;border-radius:999px;
@@ -1393,38 +1389,25 @@ app.get('/', (_req, res) => {
     .edge-led.right{right:3px}
     .edge-led::after{
       content:"";position:absolute;left:0;right:0;top:-45%;height:190%;
-      background:linear-gradient(180deg,
-        transparent 0%,
-        var(--v-neon) 18%,
-        var(--gold) 36%,
-        var(--rose) 54%,
-        var(--v-glow) 72%,
-        transparent 100%);
+      background:linear-gradient(180deg,transparent 0%,var(--v-neon) 18%,var(--gold) 36%,var(--rose) 54%,var(--v-glow) 72%,transparent 100%);
       animation:edgeScan 5.5s linear infinite;
       transform:translate3d(0,0,0);will-change:transform;
     }
     .edge-led.right::after{animation-direction:reverse}
     @keyframes edgeScan{0%{transform:translate3d(0,-25%,0)}100%{transform:translate3d(0,25%,0)}}
-
     .wrap{position:relative;z-index:2;width:100%;max-width:580px;margin:0 auto}
-
     .ticker{
-      overflow:hidden;white-space:nowrap;
-      background:#090212;
+      overflow:hidden;white-space:nowrap;background:#090212;
       border:1px solid rgba(212,175,55,0.45);border-radius:999px;
       padding:8px 16px;margin-bottom:13px;
     }
     .ticker-track{display:inline-block;padding-right:100%;animation:marquee 20s linear infinite;font-size:12.5px;font-weight:900;color:var(--gold-soft);will-change:transform}
     @keyframes marquee{0%{transform:translate3d(0,0,0)}100%{transform:translate3d(100%,0,0)}}
-
     .safe-marquee{
-      margin-top:14px;overflow:hidden;white-space:nowrap;
-      border-radius:16px;padding:10px 14px;
-      background:#090212;
-      border:1px solid rgba(233,213,255,0.28);
+      margin-top:14px;overflow:hidden;white-space:nowrap;border-radius:16px;padding:10px 14px;
+      background:#090212;border:1px solid rgba(233,213,255,0.28);
     }
     .safe-marquee-track{display:inline-block;padding-right:100%;animation:marquee 20s linear infinite;font-size:13px;font-weight:900;color:var(--v-soft);will-change:transform}
-
     .topbar{
       display:flex;align-items:center;justify-content:space-between;gap:10px;
       background:linear-gradient(155deg, rgba(36,4,59,0.78), #05010a 70%);
@@ -1446,7 +1429,6 @@ app.get('/', (_req, res) => {
       display:grid;place-items:center;color:#fff;font-weight:900;flex-shrink:0;
     }
     .avatar img{width:100%;height:100%;object-fit:cover;object-position:center 20%;display:block}
-
     .card{
       position:relative;
       background:linear-gradient(165deg, rgba(28,3,46,0.82) 0%, #06010c 68%);
@@ -1454,7 +1436,6 @@ app.get('/', (_req, res) => {
       border:1px solid rgba(212,175,55,0.28);
       content-visibility:auto;contain-intrinsic-size:280px;
     }
-
     .hero-art{
       width:100%;aspect-ratio:16/9;border-radius:18px;overflow:hidden;
       border:1px solid rgba(212,175,55,0.48);margin-bottom:14px;
@@ -1473,148 +1454,73 @@ app.get('/', (_req, res) => {
       background:rgba(28,3,46,0.92);border:1px solid rgba(233,213,255,0.55);
       color:#ffffff;font-size:11px;font-weight:900;padding:4px 11px;border-radius:999px;direction:ltr;
     }
-    .crown-title{
-      display:flex;align-items:center;justify-content:center;gap:8px;margin:0;
-      font-size:24px;font-weight:900;color:var(--gold-soft);
-    }
+    .crown-title{display:flex;align-items:center;justify-content:center;gap:8px;margin:0;font-size:24px;font-weight:900;color:var(--gold-soft)}
     .subtitle{margin:8px 0 12px;text-align:center;font-size:13px;color:var(--muted);line-height:1.65}
-
     .guard-strip{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-bottom:12px}
     .guard-chip{
       font-size:11px;font-weight:800;padding:4px 11px;border-radius:999px;
       background:#140224;border:1px solid rgba(212,175,55,0.48);color:var(--gold-soft);
     }
-    .guard-chip.warn{
-      background:#0c0115;border:1px solid rgba(244,114,182,0.5);color:var(--v-soft);
-    }
-
+    .guard-chip.warn{background:#0c0115;border:1px solid rgba(244,114,182,0.5);color:var(--v-soft)}
     .cta-main{
-      width:100%;padding:12px 16px;
-      border:1px solid rgba(243,229,171,0.55);border-radius:15px;
+      width:100%;padding:12px 16px;border:1px solid rgba(243,229,171,0.55);border-radius:15px;
       font-family:inherit;font-size:15.5px;font-weight:900;cursor:pointer;color:#ffffff;
       background:linear-gradient(135deg, var(--v-neon) 0%, var(--v-core) 100%);
     }
     .cta-main:hover{filter:brightness(1.08)}
-
     .btn-row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
     .cta-sec{
-      width:100%;padding:10px 8px;border-radius:13px;
-      border:1px solid rgba(233,213,255,0.28);
-      background:#0c0217;
-      color:#ffffff;font-family:inherit;font-size:12px;font-weight:800;cursor:pointer;
+      width:100%;padding:10px 8px;border-radius:13px;border:1px solid rgba(233,213,255,0.28);
+      background:#0c0217;color:#ffffff;font-family:inherit;font-size:12px;font-weight:800;cursor:pointer;
     }
     .cta-sec:hover{border-color:var(--gold)}
-
     .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px}
-    .stat{
-      background:#090212;
-      border:1px solid rgba(212,175,55,0.28);border-radius:16px;
-      padding:12px 6px;text-align:center;
-    }
+    .stat{background:#090212;border:1px solid rgba(212,175,55,0.28);border-radius:16px;padding:12px 6px;text-align:center}
     .stat .val{font-size:17px;font-weight:900;color:var(--gold-soft);direction:ltr}
     .stat .lbl{font-size:10.5px;color:var(--muted);margin-top:2px}
-
-    .section-title{
-      display:flex;align-items:center;justify-content:space-between;gap:8px;
-      margin:0 0 10px;font-size:15px;font-weight:900;color:#ffffff;
-    }
-    .vip-tag{
-      font-size:10.5px;padding:3px 10px;border-radius:999px;
-      background:#140224;border:1px solid rgba(212,175,55,0.55);color:var(--gold-soft);
-    }
-
+    .section-title{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 10px;font-size:15px;font-weight:900;color:#ffffff}
+    .vip-tag{font-size:10.5px;padding:3px 10px;border-radius:999px;background:#140224;border:1px solid rgba(212,175,55,0.55);color:var(--gold-soft)}
     .tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
-    .tab-btn{
-      padding:10px;border-radius:12px;border:1px solid rgba(233,213,255,0.25);
-      background:#0c0217;color:var(--v-soft);font-family:inherit;font-weight:800;cursor:pointer;
-    }
+    .tab-btn{padding:10px;border-radius:12px;border:1px solid rgba(233,213,255,0.25);background:#0c0217;color:var(--v-soft);font-family:inherit;font-weight:800;cursor:pointer}
     .tab-btn.active{background:var(--v-neon);color:#ffffff;border-color:var(--gold)}
     .media-results{margin-top:10px;display:grid;gap:8px}
-    .track-item{
-      display:flex;align-items:center;gap:10px;padding:10px;border-radius:14px;
-      background:#0c0217;border:1px solid rgba(233,213,255,0.2);
-    }
+    .track-item{display:flex;align-items:center;gap:10px;padding:10px;border-radius:14px;background:#0c0217;border:1px solid rgba(233,213,255,0.2)}
     .track-item img{width:46px;height:46px;border-radius:10px;object-fit:cover;flex-shrink:0}
     .track-meta{flex:1;min-width:0;text-align:right}
     .track-meta strong{display:block;font-size:12.5px;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .track-meta span{display:block;font-size:11px;color:var(--muted)}
-    .track-dl{
-      padding:6px 10px;border-radius:10px;border:1px solid rgba(212,175,55,0.6);
-      background:#19032c;color:var(--gold-soft);font-size:11.5px;font-weight:800;text-decoration:none;
-    }
-
+    .track-dl{padding:6px 10px;border-radius:10px;border:1px solid rgba(212,175,55,0.6);background:#19032c;color:var(--gold-soft);font-size:11.5px;font-weight:800;text-decoration:none}
     .cmd-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
-    .cmd-box{
-      background:#090212;border:1px solid rgba(233,213,255,0.2);
-      border-radius:16px;padding:12px;
-    }
+    .cmd-box{background:#090212;border:1px solid rgba(233,213,255,0.2);border-radius:16px;padding:12px}
     .cmd-box h3{margin:0 0 8px;font-size:13px;color:var(--gold-soft);border-bottom:1px solid rgba(212,175,55,0.3);padding-bottom:6px}
     .cmd-list{display:flex;flex-wrap:wrap;gap:6px}
-    .cmd-chip{
-      background:#160327;border:1px solid rgba(168,85,247,0.42);
-      color:#ffffff;font-size:11.5px;font-weight:700;padding:4px 9px;border-radius:9px;
-      cursor:pointer;font-family:inherit;
-    }
+    .cmd-chip{background:#160327;border:1px solid rgba(168,85,247,0.42);color:#ffffff;font-size:11.5px;font-weight:700;padding:4px 9px;border-radius:9px;cursor:pointer;font-family:inherit}
     .cmd-chip:hover{border-color:var(--gold);color:var(--gold-soft)}
-
     label{display:block;font-size:12.5px;font-weight:800;color:var(--gold-soft);margin-bottom:6px}
-    input,select{
-      width:100%;padding:12px 14px;border-radius:13px;background:#000000;
-      color:#fff;border:1px solid rgba(233,213,255,0.28);font-size:15px;
-      font-family:inherit;outline:none;
-    }
+    input,select{width:100%;padding:12px 14px;border-radius:13px;background:#000000;color:#fff;border:1px solid rgba(233,213,255,0.28);font-size:15px;font-family:inherit;outline:none}
     #phone{direction:ltr;text-align:center}
     input:focus,select:focus{border-color:var(--gold)}
     .quick-opts{margin-top:9px}
-    .toggle-pill{
-      display:flex;align-items:center;justify-content:center;gap:8px;padding:10px 14px;border-radius:12px;
-      background:#140224;border:1px solid rgba(233,213,255,0.24);
-      font-size:12.5px;font-weight:800;color:var(--v-soft);cursor:pointer;
-    }
+    .toggle-pill{display:flex;align-items:center;justify-content:center;gap:8px;padding:10px 14px;border-radius:12px;background:#140224;border:1px solid rgba(233,213,255,0.24);font-size:12.5px;font-weight:800;color:var(--v-soft);cursor:pointer}
     .toggle-pill input{width:auto;margin:0;accent-color:var(--gold)}
     .session-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
-    .sess-btn,.sess-link{
-      display:flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;
-      padding:10px 8px;border-radius:12px;border:1px solid rgba(212,175,55,0.5);
-      background:#0c0217;color:var(--gold-soft);font-family:inherit;font-size:12px;font-weight:800;cursor:pointer;
-    }
+    .sess-btn,.sess-link{display:flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;padding:10px 8px;border-radius:12px;border:1px solid rgba(212,175,55,0.5);background:#0c0217;color:var(--gold-soft);font-family:inherit;font-size:12px;font-weight:800;cursor:pointer}
     .sess-link{border-color:rgba(244,114,182,0.55);background:var(--v-neon);color:#ffffff}
     .status{margin-top:10px;min-height:20px;text-align:center;font-size:13px;color:var(--v-soft)}
-    .code-box{
-      display:none;margin-top:10px;padding:14px;border-radius:16px;
-      background:#000000;border:1.5px dashed rgba(212,175,55,0.8);text-align:center;
-    }
+    .code-box{display:none;margin-top:10px;padding:14px;border-radius:16px;background:#000000;border:1.5px dashed rgba(212,175,55,0.8);text-align:center}
     .code{font-size:30px;font-weight:900;letter-spacing:5px;color:var(--gold-soft);direction:ltr;user-select:all}
     .ttl{margin-top:6px;font-size:12px;color:var(--muted);font-weight:700}
-    .copy-btn{
-      margin-top:10px;width:100%;padding:10px 14px;border-radius:12px;
-      border:1px solid rgba(212,175,55,0.7);background:#19032c;
-      color:#ffffff;font-family:inherit;font-size:13px;font-weight:800;cursor:pointer;
-    }
-
-    .guide-sheet{
-      background:#090212;border:1px solid rgba(233,213,255,0.2);
-      border-radius:16px;padding:14px;font-size:13.5px;line-height:1.85;color:#ffffff;
-      white-space:pre-line;
-    }
-
-    .channel-box{
-      background:#090212;border:1px solid rgba(212,175,55,0.45);border-radius:18px;padding:14px;
-      font-size:12.5px;color:#ffffff;line-height:1.65;
-    }
+    .copy-btn{margin-top:10px;width:100%;padding:10px 14px;border-radius:12px;border:1px solid rgba(212,175,55,0.7);background:#19032c;color:#ffffff;font-family:inherit;font-size:13px;font-weight:800;cursor:pointer}
+    .guide-sheet{background:#090212;border:1px solid rgba(233,213,255,0.2);border-radius:16px;padding:14px;font-size:13.5px;line-height:1.85;color:#ffffff;white-space:pre-line}
+    .channel-box{background:#090212;border:1px solid rgba(212,175,55,0.45);border-radius:18px;padding:14px;font-size:12.5px;color:#ffffff;line-height:1.65}
     .channel-box a{display:inline-block;margin-top:6px;color:var(--gold-soft);font-weight:800;text-decoration:none;word-break:break-all}
-
     .dock{
       position:fixed;bottom:10px;left:50%;transform:translate3d(-50%,0,0);
       width:calc(100% - 28px);max-width:556px;z-index:20;
       display:grid;grid-template-columns:repeat(5,1fr);gap:4px;
-      background:#090212;border:1px solid rgba(212,175,55,0.4);
-      border-radius:20px;padding:6px;
+      background:#090212;border:1px solid rgba(212,175,55,0.4);border-radius:20px;padding:6px;
     }
-    .dock a,.dock button{
-      text-decoration:none;border:0;background:transparent;font-family:inherit;cursor:pointer;
-      color:var(--v-soft);font-size:10.5px;font-weight:800;text-align:center;padding:8px 2px;border-radius:13px;
-    }
+    .dock a,.dock button{text-decoration:none;border:0;background:transparent;font-family:inherit;cursor:pointer;color:var(--v-soft);font-size:10.5px;font-weight:800;text-align:center;padding:8px 2px;border-radius:13px}
     .dock a.active{background:var(--v-neon);color:#ffffff;border:1px solid rgba(212,175,55,0.65)}
     @media (max-width:480px){.cmd-grid,.btn-row,.session-actions{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}}
   </style>
@@ -1625,7 +1531,7 @@ app.get('/', (_req, res) => {
 
   <div class="wrap">
     <div class="ticker">
-      <div class="ticker-track">👑 بوتيي امان اربط وانت متطمن يخويا دا بوت 𝒁𝑨𝑰𝑵𝑶 𝑨𝑳𝑴𝑨𝑮𝑨𝑳 • 440 CONFLICT SHIELD • PRIVACY LOCK • 👑</div>
+      <div class="ticker-track">👑 بوتيي امان اربط وانت متطمن يخويا دا بوت 𝒁𝑨𝑰𝑵𝑶 𝑨𝑳𝑴𝑨𝑮𝑨𝑳 • 408/440 SHIELD • PRIVACY LOCK • 👑</div>
     </div>
 
     <div class="topbar">
@@ -1645,11 +1551,11 @@ app.get('/', (_req, res) => {
         <span id="slotBadge" class="slot-badge">0 / ${MAX_ACTIVE_SESSIONS}</span>
       </div>
       <h1 class="crown-title">👑 𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋</h1>
-      <p class="subtitle">بوتيي امان اربط وانت متطمن يخويا دا بوت 𝒁𝑨𝑰𝑵𝑶 𝑨𝑳𝑴𝑨𝑮𝑨𝑳 — حماية كاملة من فصل 440 ومنع تام لظهور الأرقام.</p>
+      <p class="subtitle">بوتيي امان اربط وانت متطمن يخويا دا بوت 𝒁𝑨𝑰𝑵𝑶 𝑨𝑳𝑴𝑨𝑮𝑨𝑳 — حماية كاملة من فصل 408 و440 ومنع تام لظهور الأرقام.</p>
       <div class="guard-strip">
-        <span class="guard-chip">🛡️ 440 Lock Active</span>
+        <span class="guard-chip">🛡️ 408/440 Shield</span>
         <span class="guard-chip">🔒 Numbers Hidden</span>
-        <span id="openChip" class="guard-chip warn">OPEN: 0 • 440: 0</span>
+        <span id="openChip" class="guard-chip warn">OPEN: 0 • RETRY: 0</span>
       </div>
       <button class="cta-main" type="button" onclick="goPair()">👑 ابدأ التنصيب الآن</button>
       <div class="btn-row">
@@ -1716,13 +1622,11 @@ app.get('/', (_req, res) => {
         <button id="tabSearch" class="tab-btn active" type="button" onclick="switchMediaTab('search')">بحث باسم الأغنية</button>
         <button id="tabUrl" class="tab-btn" type="button" onclick="switchMediaTab('url')">تحميل بلينك فيديو</button>
       </div>
-
       <form id="mediaSearchForm">
         <label for="songQuery">اسم الأغنية أو الفنان</label>
         <input id="songQuery" placeholder="مثال: ويجز، عمرو دياب، مهرجان...">
         <button class="cta-main" style="margin-top:10px" type="submit">بحث ومعاينة</button>
       </form>
-
       <form id="mediaUrlForm" style="display:none">
         <label for="mediaUrl">لينك الفيديو أو الأغنية</label>
         <input id="mediaUrl" placeholder="https://...">
@@ -1733,7 +1637,6 @@ app.get('/', (_req, res) => {
         </select>
         <button class="cta-main" style="margin-top:10px" type="submit">استخراج وتحميل</button>
       </form>
-
       <div id="mediaStatus" class="status"></div>
       <div id="mediaResults" class="media-results"></div>
     </section>
@@ -1770,7 +1673,6 @@ app.get('/', (_req, res) => {
             <button class="cmd-chip" type="button" data-cmd=".زرف">.زرف</button>
           </div>
         </div>
-
         <div class="cmd-box">
           <h3>💥 قسم الكراش</h3>
           <div class="cmd-list">
@@ -1785,7 +1687,6 @@ app.get('/', (_req, res) => {
             <button class="cmd-chip" type="button" data-cmd=".رشقق">.رشقق</button>
           </div>
         </div>
-
         <div class="cmd-box">
           <h3>🎮 قسم الألعاب</h3>
           <div class="cmd-list">
@@ -1805,7 +1706,6 @@ app.get('/', (_req, res) => {
             <button class="cmd-chip" type="button" data-cmd=".سرقه">.سرقه</button>
           </div>
         </div>
-
         <div class="cmd-box">
           <h3>😂 أوامر ترفيهية</h3>
           <div class="cmd-list">
@@ -1870,7 +1770,6 @@ Link with phone number instead
 
   <script>
     let ttlTimer = null;
-
     let currentFps = 0;
     let frameCount = 0;
     let lastFpsTs = performance.now();
@@ -1898,13 +1797,6 @@ Link with phone number instead
 
     let pollTimer = null;
     let activePairPhone = '';
-
-    function formatUptime(sec) {
-      if (typeof sec !== 'number' || sec < 60) return '24/7';
-      const h = Math.floor(sec / 3600);
-      const m = Math.floor((sec % 3600) / 60);
-      return h > 0 ? h + 'h' : m + 'm';
-    }
 
     function goPair() {
       const el = document.getElementById('pair');
@@ -2038,6 +1930,9 @@ Link with phone number instead
             out.textContent = 'تم الربط بنجاح ✅';
             codeBox.style.display = 'none';
             refreshStats();
+          } else if (d.status === 'paused_408') {
+            stopSessionPolling();
+            out.textContent = 'توقف الاتصال مؤقتاً بسبب 408 — جرب تولد كود جديد.';
           }
         } catch {}
       }, 3000);
@@ -2046,26 +1941,19 @@ Link with phone number instead
     async function refreshStats() {
       const t0 = performance.now();
       try {
-        const [pingRes, statsRes] = await Promise.all([
-          fetch('/api/ping'),
-          fetch('/api/stats'),
-        ]);
+        const [pingRes, statsRes] = await Promise.all([fetch('/api/ping'), fetch('/api/stats')]);
         await pingRes.json().catch(() => ({}));
         const d = await statsRes.json();
         const ms = Math.max(1, Math.round(performance.now() - t0));
         const pill = document.getElementById('pingPill');
         const pingStat = document.getElementById('pingStat');
-        const uptimeStat = document.getElementById('uptimeStat');
         const ownersCount = document.getElementById('ownersCount');
         const openChip = document.getElementById('openChip');
         if (pill) pill.textContent = 'ONLINE • ' + (currentFps || '--') + ' FPS • ' + ms + 'ms';
         if (pingStat) pingStat.textContent = ms + 'ms';
-        if (uptimeStat) uptimeStat.textContent = formatUptime(d.uptimeSec);
         if (ownersCount && typeof d.ownersCount === 'number') ownersCount.textContent = d.ownersCount;
-        if (openChip) openChip.textContent = 'OPEN: ' + (d.openSessions || 0) + ' • 440: ' + (d.backoffSessions || 0);
-        if (typeof d.linkedAccounts === 'number') {
-          document.getElementById('linkedCount').textContent = d.linkedAccounts;
-        }
+        if (openChip) openChip.textContent = 'OPEN: ' + (d.openSessions || 0) + ' • RETRY: ' + (d.backoffSessions || 0);
+        if (typeof d.linkedAccounts === 'number') document.getElementById('linkedCount').textContent = d.linkedAccounts;
         if (typeof d.activeSessions === 'number' && typeof d.maxSessions === 'number') {
           document.getElementById('slotBadge').textContent = d.activeSessions + ' / ' + d.maxSessions;
         }
@@ -2178,7 +2066,6 @@ Link with phone number instead
         btn.disabled = false;
       }
     };
-
   </script>
 </body>
 </html>`);
@@ -2222,7 +2109,7 @@ app.post('/api/pair', async (req, res) => {
 
   try {
     await startUserSession(phone, {
-      forceRestart: false,
+      forceRestart: currentEntry?.status === 'paused_408',
       onCode: (code, err, state) => {
         if (code) return finish(200, { code, state });
         return finish(state === 'open' ? 200 : 500, { error: err || 'فشل توليد الكود', state });
