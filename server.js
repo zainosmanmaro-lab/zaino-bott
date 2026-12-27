@@ -17,7 +17,7 @@ const execFileAsync = promisify(execFile);
 const require = createRequire(import.meta.url);
 const { attachBotEvents } = require('./botHandler.js');
 
-// حراس منع إسقاط السيرفر بسبب 408 / 428 / أخطاء الشبكة غير الملتقطة
+// حراس منع إسقاط السيرفر بسبب 408 / 428 / 440 / أخطاء الشبكة غير الملتقطة
 process.on('unhandledRejection', (err) => {
   console.error('UNHANDLED_REJECTION:', err?.message || err);
 });
@@ -92,7 +92,7 @@ app.get('/assets/banner.jpg', (_req, res) => {
   fs.createReadStream(found.file).pipe(res);
 });
 
-const MAX_MSG_STORE = Number(process.env.MAX_MSG_STORE || 6000);
+const MAX_MSG_STORE = Number(process.env.MAX_MSG_STORE || 8000);
 const MSG_TTL_MS = Number(process.env.MSG_TTL_MS || 24 * 60 * 60 * 1000);
 const msgStoreMap = new Map();
 const msgByIdMap = new Map();
@@ -325,6 +325,7 @@ const pairCooldown = new Map();
 const ipRateMap = new Map();
 const statusRateMap = new Map();
 const restartTimers = new Map();
+const loggedOutPhones = new Set(); // فقط لو المستخدم عمل تسجيل خروج فعلي (401/loggedOut)
 const aiChatSessions = new Map();
 const recentBotTexts = new Map();
 const runtimeOwners = new Set(
@@ -337,8 +338,8 @@ const extraDataPath = path.resolve('./extraData.json');
 const sessionsDir = path.resolve(process.env.SESSION_DIR || './sessions');
 fs.mkdirSync(sessionsDir, { recursive: true });
 
-const MAX_ACTIVE_SESSIONS = Number(process.env.MAX_SESSIONS || 25);
-const MAX_408_RETRIES = Number(process.env.MAX_408_RETRIES || 6);
+const MAX_ACTIVE_SESSIONS = Number(process.env.MAX_SESSIONS || 30);
+const MAX_408_BEFORE_COOLDOWN = Number(process.env.MAX_408_RETRIES || 5);
 const SERVER_BOOT_AT = Date.now();
 let autoLoadRunning = false;
 let cachedGroqModels = { list: [], expiresAt: 0 };
@@ -431,7 +432,7 @@ function checkStatusRateLimit(ip) {
     statusRateMap.set(ip, { count: 1, resetAt: now + 60 * 1000 });
     return true;
   }
-  if (entry.count >= 25) return false;
+  if (entry.count >= 30) return false;
   entry.count += 1;
   return true;
 }
@@ -470,7 +471,8 @@ function summarizeSessionStates() {
     else if (
       entry.status === 'conflict_440_backoff' ||
       entry.status === 'reconnecting' ||
-      entry.status === 'paused_408'
+      entry.status === 'cooldown_408' ||
+      entry.status === 'connecting'
     ) backoffCount += 1;
   }
   return { openCount, backoffCount };
@@ -702,13 +704,21 @@ function closeSocketSafely(sock) {
   try { sock.end?.(undefined); } catch {}
 }
 
-function scheduleSessionRestart(cleanPhone, delayMs = 30000, reasonCode = '') {
+function hasSavedCreds(cleanPhone) {
+  const credsPath = path.join(sessionsDir, cleanPhone, 'creds.json');
+  return fs.existsSync(credsPath);
+}
+
+function scheduleSessionRestart(cleanPhone, delayMs = 20000, reasonCode = '') {
+  if (loggedOutPhones.has(cleanPhone)) return;
   if (restartTimers.has(cleanPhone)) return;
   console.log(`SAFE_RESTART_QUEUED: ${maskPhone(cleanPhone)} code=${reasonCode || 'none'} in ${delayMs}ms`);
   const timer = setTimeout(() => {
     restartTimers.delete(cleanPhone);
+    if (loggedOutPhones.has(cleanPhone)) return;
     startUserSession(cleanPhone, { forceRestart: true }).catch((err) => {
       console.error('SAFE_RESTART_ERR:', maskPhone(cleanPhone), err?.message || err);
+      scheduleSessionRestart(cleanPhone, 60000, 'RETRY_ERR');
     });
   }, delayMs);
   timer.unref?.();
@@ -718,6 +728,8 @@ function scheduleSessionRestart(cleanPhone, delayMs = 30000, reasonCode = '') {
 async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
   const cleanPhone = normalizePhoneInput(phone);
   if (!cleanPhone) return null;
+
+  loggedOutPhones.delete(cleanPhone);
 
   if (startingLocks.has(cleanPhone)) {
     return startingLocks.get(cleanPhone);
@@ -769,7 +781,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
       browser: ['Ubuntu', 'Chrome', '22.04.4'],
       connectTimeoutMs: 60000,
       defaultQueryTimeoutMs: 60000,
-      keepAliveIntervalMs: 30000,
+      keepAliveIntervalMs: 25000,
       retryRequestDelayMs: 1000,
       markOnlineOnConnect: false,
       syncFullHistory: false,
@@ -985,7 +997,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
             continue;
           }
           if (txt === 'معلومات') {
-            await sendBotReply(sock, cleanPhone, jid, 'البوت شغال بأمان على حسابك ✅', m);
+            await sendBotReply(sock, cleanPhone, jid, 'البوت شغال بأمان وبنظام إعادة الاتصال التلقائي الدائم ✅', m);
             continue;
           }
           if (/^(\.فك|فك|\.فك_ميديا|\.فك_الكل)(?:\s|$)/i.test(normTxt)) {
@@ -1123,8 +1135,8 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
     }
 
     sock.ev.on('connection.update', ({ connection, lastDisconnect }) => {
-      const statusCode = lastDisconnect?.error?.output?.statusCode ?? '';
-      console.log('CONN_UPDATE:', maskPhone(cleanPhone), connection, statusCode);
+      const statusCode = Number(lastDisconnect?.error?.output?.statusCode || 0);
+      console.log('CONN_UPDATE:', maskPhone(cleanPhone), connection, statusCode || '');
       entry.updatedAt = Date.now();
 
       if (connection === 'open') {
@@ -1133,6 +1145,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
         entry.retries = 0;
         entry.count408 = 0;
         entry.lastCode = null;
+        loggedOutPhones.delete(cleanPhone);
         registerInstallerOwner(cleanPhone);
       } else if (connection === 'close') {
         if (sessions.get(cleanPhone)?.sock === sock) {
@@ -1140,47 +1153,54 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
         }
         closeSocketSafely(sock);
 
-        if (statusCode === DisconnectReason.loggedOut || Number(statusCode) === 401) {
+        // الحالة الوحيدة التي لا يُعاد فيها الاتصال: تسجيل خروج فعلي من واتساب (401 / loggedOut)
+        if (statusCode === DisconnectReason.loggedOut || statusCode === 401) {
           console.warn('SESSION_LOGGED_OUT:', maskPhone(cleanPhone));
+          loggedOutPhones.add(cleanPhone);
+          if (restartTimers.has(cleanPhone)) {
+            clearTimeout(restartTimers.get(cleanPhone));
+            restartTimers.delete(cleanPhone);
+          }
           fs.rmSync(authDir, { recursive: true, force: true });
           return;
         }
 
-        const is408 = Number(statusCode) === 408;
-        const isConflict440 = Number(statusCode) === 440;
+        const is408 = statusCode === 408;
+        const isConflict440 = statusCode === 440;
         const nextRetries = (entry.retries || 0) + 1;
         const next408 = is408 ? (entry.count408 || 0) + 1 : 0;
 
-        // لو حصل 408 متكرر أكتر من الحد المسموح، وقف اللوب بدل استهلاك السيرفر
-        if (is408 && next408 >= MAX_408_RETRIES) {
-          console.warn('SESSION_PAUSED_408:', maskPhone(cleanPhone), 'after', next408, 'timeouts');
+        // لو تكرر 408 كثيراً، نعمل تهدئة آمنة ثم نعيد الاتصال تلقائياً بدون إيقاف نهائي
+        if (is408 && next408 >= MAX_408_BEFORE_COOLDOWN) {
+          console.warn('SESSION_COOLDOWN_408:', maskPhone(cleanPhone), 'auto-retry in 5m');
           sessions.set(cleanPhone, {
             sock: null,
-            status: 'paused_408',
+            status: 'cooldown_408',
             code: null,
             lastCode: 408,
-            retries: nextRetries,
-            count408: next408,
+            retries: 0,
+            count408: 0,
             updatedAt: Date.now(),
           });
+          scheduleSessionRestart(cleanPhone, 5 * 60 * 1000, 'COOLDOWN_408');
           return;
         }
 
-        // Backoff تصاعدي حقيقي: 30s -> 60s -> 120s -> 240s -> 480s (بحد أقصى 8 دقائق)
-        const baseDelay = isConflict440 ? 45000 : is408 ? 30000 : 12000;
-        const delayMs = Math.min(8 * 60 * 1000, baseDelay * Math.pow(2, Math.max(0, nextRetries - 1)));
+        // Backoff تصاعدي آمن يعيد الاتصال تلقائياً للأبد حتى يعود نشطاً على واتساب
+        const baseDelay = isConflict440 ? 35000 : is408 ? 20000 : 10000;
+        const delayMs = Math.min(5 * 60 * 1000, baseDelay * Math.pow(2, Math.max(0, nextRetries - 1)));
 
         sessions.set(cleanPhone, {
           sock: null,
           status: isConflict440 ? 'conflict_440_backoff' : 'reconnecting',
           code: null,
-          lastCode: statusCode,
+          lastCode: statusCode || null,
           retries: nextRetries,
           count408: next408,
           updatedAt: Date.now(),
         });
 
-        scheduleSessionRestart(cleanPhone, Math.round(delayMs), statusCode);
+        scheduleSessionRestart(cleanPhone, Math.round(delayMs), statusCode || 'CLOSE');
       }
     });
 
@@ -1210,12 +1230,11 @@ async function autoLoadSavedSessions() {
       .readdirSync(sessionsDir, { withFileTypes: true })
       .filter((d) => d.isDirectory())
       .map((d) => normalizePhoneInput(d.name))
-      .filter((p) => p.length >= 8)
+      .filter((p) => p.length >= 8 && !loggedOutPhones.has(p))
       .slice(0, MAX_ACTIVE_SESSIONS);
 
     for (const phone of dirs) {
-      const credsPath = path.join(sessionsDir, phone, 'creds.json');
-      if (!fs.existsSync(credsPath)) continue;
+      if (!hasSavedCreds(phone)) continue;
       if (sessions.has(phone) || startingLocks.has(phone)) continue;
 
       console.log('AUTO_LOAD_SESSION:', maskPhone(phone));
@@ -1223,7 +1242,7 @@ async function autoLoadSavedSessions() {
         console.error('AUTO_LOAD_ERR:', maskPhone(phone), err?.message || err);
       });
       loaded += 1;
-      await new Promise((r) => setTimeout(r, 4000));
+      await new Promise((r) => setTimeout(r, 3500));
     }
   } catch (e) {
     console.error('AUTO_LOAD_SCAN_ERR:', e?.message || e);
@@ -1233,16 +1252,25 @@ async function autoLoadSavedSessions() {
   return loaded;
 }
 
-// فحص الاتصال المعلّق بمهلة أطول (دقيقتين ونص) عشان ما يقطعش محاولة سليمة
+// حارس دائم (ALWAYS-ON WATCHDOG): أي جلسة ليست open وليست loggedOut يُعاد تشغيلها تلقائياً
 setInterval(() => {
   const now = Date.now();
+
+  // 1) فحص الجلسات الموجودة في الذاكرة
   for (const [phone, entry] of sessions.entries()) {
-    if (entry.status === 'connecting' && now - (entry.updatedAt || 0) > 150 * 1000) {
-      console.warn('STALE_CONNECTING_RECOVERY:', maskPhone(phone));
-      scheduleSessionRestart(phone, 15000, 'STALE_CONNECTING');
+    if (loggedOutPhones.has(phone)) continue;
+    if (entry.status === 'open' || entry.status === 'pairing') continue;
+    if (entry.status === 'connecting' && now - (entry.updatedAt || 0) <= 150 * 1000) continue;
+    if (restartTimers.has(phone) || startingLocks.has(phone)) continue;
+    if (now - (entry.updatedAt || 0) > 90 * 1000) {
+      console.log('WATCHDOG_AUTO_RECONNECT:', maskPhone(phone), entry.status);
+      scheduleSessionRestart(phone, 12000, 'WATCHDOG');
     }
   }
-}, 60 * 1000).unref();
+
+  // 2) فحص أي جلسة محفوظة على القرص وسقطت من الذاكرة
+  autoLoadSavedSessions().catch(() => {});
+}, 90 * 1000).unref();
 
 app.get('/health', (_req, res) => {
   const state = summarizeSessionStates();
@@ -1284,9 +1312,15 @@ app.get('/api/session-status', (req, res) => {
   if (!cleanPhone || cleanPhone.length < 8) {
     return res.status(400).json({ error: 'رقم غير صالح' });
   }
+  if (loggedOutPhones.has(cleanPhone)) {
+    return res.json({ maskedPhone: maskPhone(cleanPhone), status: 'logged_out' });
+  }
   const entry = sessions.get(cleanPhone);
   if (!entry) {
-    return res.json({ maskedPhone: maskPhone(cleanPhone), status: 'offline' });
+    return res.json({
+      maskedPhone: maskPhone(cleanPhone),
+      status: hasSavedCreds(cleanPhone) ? 'saved_waiting' : 'offline',
+    });
   }
   return res.json({
     maskedPhone: maskPhone(cleanPhone),
@@ -1354,21 +1388,23 @@ app.get('/', (_req, res) => {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>𝒁𝑨𝑰𝑵𝑶 𝑨𝑳𝑴𝑨𝑮𝑨𝑳 — CRIMSON VOID LED</title>
+  <title>𝒁𝑨𝑰𝑵𝑶 𝑨𝑳𝑴𝑨𝑮𝑨𝑳 — ROYAL OBSIDIAN PRO</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
   <style>
     :root{
-      --bg:#000000;
-      --surface:#06020d;
-      --v-core:#24043b;
-      --v-dark:#10011c;
-      --v-neon:#7e22ce;
-      --v-glow:#a855f7;
-      --v-soft:#e9d5ff;
-      --gold:#d4af37;
-      --gold-soft:#f3e5ab;
+      --bg:#020105;
+      --surface:#090313;
+      --card:rgba(16,6,28,0.86);
+      --v-core:#2a0648;
+      --v-dark:#0f021a;
+      --v-neon:#8b5cf6;
+      --v-glow:#c084fc;
+      --v-soft:#f3e8ff;
+      --gold:#eab308;
+      --gold-soft:#fef08a;
+      --emerald:#10b981;
       --rose:#f472b6;
       --text:#ffffff;
       --muted:#d8b4fe;
@@ -1377,151 +1413,163 @@ app.get('/', (_req, res) => {
     html{scroll-behavior:smooth}
     body{
       margin:0;min-height:100vh;font-family:'Cairo',system-ui,sans-serif;color:var(--text);
-      background:#000000;
-      padding:16px 18px 126px;overflow-x:hidden;
+      background:
+        radial-gradient(circle at 12% 10%, rgba(139,92,246,0.22), transparent 34%),
+        radial-gradient(circle at 88% 18%, rgba(234,179,8,0.14), transparent 30%),
+        radial-gradient(circle at 50% 90%, rgba(244,114,182,0.12), transparent 36%),
+        var(--bg);
+      padding:16px 16px 128px;overflow-x:hidden;
     }
     .edge-led{
       position:fixed;top:0;bottom:0;width:4px;pointer-events:none;z-index:30;
-      overflow:hidden;border-radius:999px;
-      background:rgba(36,4,59,0.65);
+      overflow:hidden;border-radius:999px;background:rgba(42,6,72,0.55);
     }
     .edge-led.left{left:3px}
     .edge-led.right{right:3px}
     .edge-led::after{
       content:"";position:absolute;left:0;right:0;top:-45%;height:190%;
-      background:linear-gradient(180deg,transparent 0%,var(--v-neon) 18%,var(--gold) 36%,var(--rose) 54%,var(--v-glow) 72%,transparent 100%);
-      animation:edgeScan 5.5s linear infinite;
-      transform:translate3d(0,0,0);will-change:transform;
+      background:linear-gradient(180deg,transparent 0%,var(--v-neon) 20%,var(--gold) 40%,var(--emerald) 58%,var(--rose) 76%,transparent 100%);
+      animation:edgeScan 4.8s linear infinite;will-change:transform;
     }
     .edge-led.right::after{animation-direction:reverse}
     @keyframes edgeScan{0%{transform:translate3d(0,-25%,0)}100%{transform:translate3d(0,25%,0)}}
-    .wrap{position:relative;z-index:2;width:100%;max-width:580px;margin:0 auto}
+    .wrap{position:relative;z-index:2;width:100%;max-width:600px;margin:0 auto}
     .ticker{
-      overflow:hidden;white-space:nowrap;background:#090212;
-      border:1px solid rgba(212,175,55,0.45);border-radius:999px;
-      padding:8px 16px;margin-bottom:13px;
+      overflow:hidden;white-space:nowrap;background:rgba(12,3,24,0.9);
+      border:1px solid rgba(234,179,8,0.45);border-radius:999px;
+      padding:8px 16px;margin-bottom:13px;backdrop-filter:blur(10px);
+      box-shadow:0 0 22px rgba(139,92,246,0.22);
     }
-    .ticker-track{display:inline-block;padding-right:100%;animation:marquee 20s linear infinite;font-size:12.5px;font-weight:900;color:var(--gold-soft);will-change:transform}
+    .ticker-track{display:inline-block;padding-right:100%;animation:marquee 18s linear infinite;font-size:12.5px;font-weight:900;color:var(--gold-soft)}
     @keyframes marquee{0%{transform:translate3d(0,0,0)}100%{transform:translate3d(100%,0,0)}}
-    .safe-marquee{
-      margin-top:14px;overflow:hidden;white-space:nowrap;border-radius:16px;padding:10px 14px;
-      background:#090212;border:1px solid rgba(233,213,255,0.28);
-    }
-    .safe-marquee-track{display:inline-block;padding-right:100%;animation:marquee 20s linear infinite;font-size:13px;font-weight:900;color:var(--v-soft);will-change:transform}
     .topbar{
       display:flex;align-items:center;justify-content:space-between;gap:10px;
-      background:linear-gradient(155deg, rgba(36,4,59,0.78), #05010a 70%);
-      border:1px solid rgba(212,175,55,0.38);border-radius:20px;
-      padding:10px 14px;margin-bottom:14px;
+      background:linear-gradient(145deg, rgba(42,6,72,0.82), rgba(7,2,14,0.95));
+      border:1px solid rgba(234,179,8,0.42);border-radius:22px;
+      padding:11px 15px;margin-bottom:14px;backdrop-filter:blur(12px);
+      box-shadow:0 12px 32px rgba(0,0,0,0.45);
     }
     .live-pill{
       display:inline-flex;align-items:center;gap:7px;
-      background:#0c0217;border:1px solid rgba(212,175,55,0.6);
-      color:var(--gold-soft);font-size:11.5px;font-weight:900;padding:6px 12px;border-radius:999px;
+      background:#0b0217;border:1px solid rgba(16,185,129,0.55);
+      color:#a7f3d0;font-size:11.5px;font-weight:900;padding:6px 12px;border-radius:999px;
     }
-    .live-dot{width:8px;height:8px;border-radius:50%;background:var(--gold)}
+    .live-dot{width:8px;height:8px;border-radius:50%;background:var(--emerald);box-shadow:0 0 10px var(--emerald);animation:pulseDot 1.6s infinite}
+    @keyframes pulseDot{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.35);opacity:.65}}
     .brand-mini{display:flex;align-items:center;gap:10px;text-align:right}
-    .brand-mini strong{display:block;font-size:15px;color:#ffffff;line-height:1.15}
-    .brand-mini span{display:block;font-size:10px;color:var(--gold-soft);letter-spacing:1.1px;font-weight:800}
+    .brand-mini strong{display:block;font-size:15.5px;color:#fff;line-height:1.15}
+    .brand-mini span{display:block;font-size:10px;color:var(--gold-soft);letter-spacing:1.2px;font-weight:800}
     .avatar{
-      width:48px;height:48px;border-radius:50%;overflow:hidden;
+      width:50px;height:50px;border-radius:50%;overflow:hidden;
       border:2px solid var(--gold);background:var(--v-dark);
-      display:grid;place-items:center;color:#fff;font-weight:900;flex-shrink:0;
+      box-shadow:0 0 16px rgba(234,179,8,0.35);flex-shrink:0;
     }
     .avatar img{width:100%;height:100%;object-fit:cover;object-position:center 20%;display:block}
     .card{
       position:relative;
-      background:linear-gradient(165deg, rgba(28,3,46,0.82) 0%, #06010c 68%);
-      border-radius:22px;padding:18px 16px;margin-bottom:14px;
-      border:1px solid rgba(212,175,55,0.28);
-      content-visibility:auto;contain-intrinsic-size:280px;
+      background:linear-gradient(165deg, rgba(32,7,54,0.86) 0%, rgba(7,2,14,0.96) 72%);
+      border-radius:24px;padding:19px 17px;margin-bottom:15px;
+      border:1px solid rgba(234,179,8,0.3);backdrop-filter:blur(12px);
+      box-shadow:0 16px 38px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.06);
     }
     .hero-art{
-      width:100%;aspect-ratio:16/9;border-radius:18px;overflow:hidden;
-      border:1px solid rgba(212,175,55,0.48);margin-bottom:14px;
+      width:100%;aspect-ratio:16/9;border-radius:20px;overflow:hidden;
+      border:1px solid rgba(234,179,8,0.55);margin-bottom:14px;
       background:
-        linear-gradient(180deg, rgba(16,1,28,0.18) 0%, rgba(0,0,0,0.84) 100%),
+        linear-gradient(180deg, rgba(16,1,28,0.12) 0%, rgba(2,1,5,0.88) 100%),
         url('/assets/banner.jpg'),
         url('/assets/bg.jpg');
       background-size:cover;background-position:center 22%;
-      position:relative;display:flex;align-items:flex-end;justify-content:space-between;gap:8px;padding:12px;
+      position:relative;display:flex;align-items:flex-end;justify-content:space-between;gap:8px;padding:13px;
     }
     .hero-badge{
-      background:rgba(0,0,0,0.86);border:1px solid rgba(212,175,55,0.65);
-      color:var(--gold-soft);font-size:11px;font-weight:900;padding:4px 11px;border-radius:999px;
+      background:rgba(2,1,5,0.88);border:1px solid rgba(234,179,8,0.7);
+      color:var(--gold-soft);font-size:11px;font-weight:900;padding:5px 12px;border-radius:999px;
     }
     .slot-badge{
-      background:rgba(28,3,46,0.92);border:1px solid rgba(233,213,255,0.55);
-      color:#ffffff;font-size:11px;font-weight:900;padding:4px 11px;border-radius:999px;direction:ltr;
+      background:rgba(16,185,129,0.2);border:1px solid rgba(16,185,129,0.65);
+      color:#d1fae5;font-size:11px;font-weight:900;padding:5px 12px;border-radius:999px;direction:ltr;
     }
-    .crown-title{display:flex;align-items:center;justify-content:center;gap:8px;margin:0;font-size:24px;font-weight:900;color:var(--gold-soft)}
-    .subtitle{margin:8px 0 12px;text-align:center;font-size:13px;color:var(--muted);line-height:1.65}
-    .guard-strip{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-bottom:12px}
+    .crown-title{display:flex;align-items:center;justify-content:center;gap:8px;margin:0;font-size:25px;font-weight:900;color:var(--gold-soft);text-shadow:0 0 18px rgba(234,179,8,0.35)}
+    .subtitle{margin:8px 0 13px;text-align:center;font-size:13.2px;color:var(--muted);line-height:1.7}
+    .guard-strip{display:flex;flex-wrap:wrap;gap:7px;justify-content:center;margin-bottom:14px}
     .guard-chip{
-      font-size:11px;font-weight:800;padding:4px 11px;border-radius:999px;
-      background:#140224;border:1px solid rgba(212,175,55,0.48);color:var(--gold-soft);
+      font-size:11px;font-weight:800;padding:5px 11px;border-radius:999px;
+      background:rgba(20,2,36,0.95);border:1px solid rgba(234,179,8,0.48);color:var(--gold-soft);
     }
-    .guard-chip.warn{background:#0c0115;border:1px solid rgba(244,114,182,0.5);color:var(--v-soft)}
+    .guard-chip.emerald{background:rgba(6,78,59,0.35);border-color:rgba(16,185,129,0.6);color:#a7f3d0}
+    .guard-chip.warn{background:rgba(12,1,21,0.95);border-color:rgba(244,114,182,0.55);color:var(--v-soft)}
     .cta-main{
-      width:100%;padding:12px 16px;border:1px solid rgba(243,229,171,0.55);border-radius:15px;
-      font-family:inherit;font-size:15.5px;font-weight:900;cursor:pointer;color:#ffffff;
-      background:linear-gradient(135deg, var(--v-neon) 0%, var(--v-core) 100%);
+      width:100%;padding:13px 16px;border:1px solid rgba(254,240,138,0.65);border-radius:16px;
+      font-family:inherit;font-size:15.5px;font-weight:900;cursor:pointer;color:#fff;
+      background:linear-gradient(135deg, #7c3aed 0%, #4c1d95 52%, #2e1065 100%);
+      box-shadow:0 8px 24px rgba(124,58,237,0.38);transition:transform .16s ease, filter .16s ease;
     }
-    .cta-main:hover{filter:brightness(1.08)}
+    .cta-main:hover{filter:brightness(1.1);transform:translateY(-1px)}
     .btn-row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
     .cta-sec{
-      width:100%;padding:10px 8px;border-radius:13px;border:1px solid rgba(233,213,255,0.28);
-      background:#0c0217;color:#ffffff;font-family:inherit;font-size:12px;font-weight:800;cursor:pointer;
+      width:100%;padding:10px 8px;border-radius:14px;border:1px solid rgba(243,232,255,0.28);
+      background:rgba(12,2,23,0.9);color:#fff;font-family:inherit;font-size:12px;font-weight:800;cursor:pointer;
+      transition:border-color .15s ease, background .15s ease;
     }
-    .cta-sec:hover{border-color:var(--gold)}
-    .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px}
-    .stat{background:#090212;border:1px solid rgba(212,175,55,0.28);border-radius:16px;padding:12px 6px;text-align:center}
+    .cta-sec:hover{border-color:var(--gold);background:rgba(42,6,72,0.75)}
+    .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:15px}
+    .stat{
+      background:linear-gradient(180deg, rgba(24,5,42,0.9), rgba(6,1,12,0.95));
+      border:1px solid rgba(234,179,8,0.3);border-radius:18px;padding:12px 6px;text-align:center;
+    }
     .stat .val{font-size:17px;font-weight:900;color:var(--gold-soft);direction:ltr}
     .stat .lbl{font-size:10.5px;color:var(--muted);margin-top:2px}
-    .section-title{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 10px;font-size:15px;font-weight:900;color:#ffffff}
-    .vip-tag{font-size:10.5px;padding:3px 10px;border-radius:999px;background:#140224;border:1px solid rgba(212,175,55,0.55);color:var(--gold-soft)}
+    .section-title{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 11px;font-size:15.5px;font-weight:900;color:#fff}
+    .vip-tag{font-size:10.5px;padding:3px 10px;border-radius:999px;background:#1a032e;border:1px solid rgba(234,179,8,0.58);color:var(--gold-soft)}
     .tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
-    .tab-btn{padding:10px;border-radius:12px;border:1px solid rgba(233,213,255,0.25);background:#0c0217;color:var(--v-soft);font-family:inherit;font-weight:800;cursor:pointer}
-    .tab-btn.active{background:var(--v-neon);color:#ffffff;border-color:var(--gold)}
+    .tab-btn{padding:10px;border-radius:13px;border:1px solid rgba(243,232,255,0.24);background:#0c0217;color:var(--v-soft);font-family:inherit;font-weight:800;cursor:pointer}
+    .tab-btn.active{background:linear-gradient(135deg,#7c3aed,#4c1d95);color:#fff;border-color:var(--gold)}
     .media-results{margin-top:10px;display:grid;gap:8px}
-    .track-item{display:flex;align-items:center;gap:10px;padding:10px;border-radius:14px;background:#0c0217;border:1px solid rgba(233,213,255,0.2)}
+    .track-item{display:flex;align-items:center;gap:10px;padding:10px;border-radius:15px;background:#0c0217;border:1px solid rgba(243,232,255,0.2)}
     .track-item img{width:46px;height:46px;border-radius:10px;object-fit:cover;flex-shrink:0}
     .track-meta{flex:1;min-width:0;text-align:right}
-    .track-meta strong{display:block;font-size:12.5px;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .track-meta strong{display:block;font-size:12.5px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .track-meta span{display:block;font-size:11px;color:var(--muted)}
-    .track-dl{padding:6px 10px;border-radius:10px;border:1px solid rgba(212,175,55,0.6);background:#19032c;color:var(--gold-soft);font-size:11.5px;font-weight:800;text-decoration:none}
+    .track-dl{padding:6px 11px;border-radius:10px;border:1px solid rgba(234,179,8,0.65);background:#1f0436;color:var(--gold-soft);font-size:11.5px;font-weight:800;text-decoration:none}
     .cmd-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
-    .cmd-box{background:#090212;border:1px solid rgba(233,213,255,0.2);border-radius:16px;padding:12px}
-    .cmd-box h3{margin:0 0 8px;font-size:13px;color:var(--gold-soft);border-bottom:1px solid rgba(212,175,55,0.3);padding-bottom:6px}
+    .cmd-box{background:rgba(10,2,20,0.92);border:1px solid rgba(243,232,255,0.2);border-radius:17px;padding:12px}
+    .cmd-box h3{margin:0 0 8px;font-size:13px;color:var(--gold-soft);border-bottom:1px solid rgba(234,179,8,0.3);padding-bottom:6px}
     .cmd-list{display:flex;flex-wrap:wrap;gap:6px}
-    .cmd-chip{background:#160327;border:1px solid rgba(168,85,247,0.42);color:#ffffff;font-size:11.5px;font-weight:700;padding:4px 9px;border-radius:9px;cursor:pointer;font-family:inherit}
-    .cmd-chip:hover{border-color:var(--gold);color:var(--gold-soft)}
+    .cmd-chip{background:#18042b;border:1px solid rgba(192,132,252,0.4);color:#fff;font-size:11.5px;font-weight:700;padding:4px 9px;border-radius:10px;cursor:pointer;font-family:inherit;transition:all .14s ease}
+    .cmd-chip:hover{border-color:var(--gold);color:var(--gold-soft);transform:translateY(-1px)}
     label{display:block;font-size:12.5px;font-weight:800;color:var(--gold-soft);margin-bottom:6px}
-    input,select{width:100%;padding:12px 14px;border-radius:13px;background:#000000;color:#fff;border:1px solid rgba(233,213,255,0.28);font-size:15px;font-family:inherit;outline:none}
+    input,select{width:100%;padding:12px 14px;border-radius:14px;background:#030107;color:#fff;border:1px solid rgba(243,232,255,0.28);font-size:15px;font-family:inherit;outline:none}
     #phone{direction:ltr;text-align:center}
-    input:focus,select:focus{border-color:var(--gold)}
+    input:focus,select:focus{border-color:var(--gold);box-shadow:0 0 0 3px rgba(234,179,8,0.16)}
     .quick-opts{margin-top:9px}
-    .toggle-pill{display:flex;align-items:center;justify-content:center;gap:8px;padding:10px 14px;border-radius:12px;background:#140224;border:1px solid rgba(233,213,255,0.24);font-size:12.5px;font-weight:800;color:var(--v-soft);cursor:pointer}
+    .toggle-pill{display:flex;align-items:center;justify-content:center;gap:8px;padding:10px 14px;border-radius:13px;background:#150226;border:1px solid rgba(243,232,255,0.24);font-size:12.5px;font-weight:800;color:var(--v-soft);cursor:pointer}
     .toggle-pill input{width:auto;margin:0;accent-color:var(--gold)}
     .session-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
-    .sess-btn,.sess-link{display:flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;padding:10px 8px;border-radius:12px;border:1px solid rgba(212,175,55,0.5);background:#0c0217;color:var(--gold-soft);font-family:inherit;font-size:12px;font-weight:800;cursor:pointer}
-    .sess-link{border-color:rgba(244,114,182,0.55);background:var(--v-neon);color:#ffffff}
-    .status{margin-top:10px;min-height:20px;text-align:center;font-size:13px;color:var(--v-soft)}
-    .code-box{display:none;margin-top:10px;padding:14px;border-radius:16px;background:#000000;border:1.5px dashed rgba(212,175,55,0.8);text-align:center}
-    .code{font-size:30px;font-weight:900;letter-spacing:5px;color:var(--gold-soft);direction:ltr;user-select:all}
+    .sess-btn,.sess-link{display:flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;padding:10px 8px;border-radius:13px;border:1px solid rgba(234,179,8,0.52);background:#0c0217;color:var(--gold-soft);font-family:inherit;font-size:12px;font-weight:800;cursor:pointer}
+    .sess-link{border-color:rgba(244,114,182,0.55);background:linear-gradient(135deg,#7c3aed,#4c1d95);color:#fff}
+    .status{margin-top:10px;min-height:20px;text-align:center;font-size:13px;color:var(--v-soft);font-weight:700}
+    .code-box{display:none;margin-top:10px;padding:15px;border-radius:18px;background:#030107;border:1.5px dashed rgba(234,179,8,0.85);text-align:center}
+    .code{font-size:31px;font-weight:900;letter-spacing:5px;color:var(--gold-soft);direction:ltr;user-select:all}
     .ttl{margin-top:6px;font-size:12px;color:var(--muted);font-weight:700}
-    .copy-btn{margin-top:10px;width:100%;padding:10px 14px;border-radius:12px;border:1px solid rgba(212,175,55,0.7);background:#19032c;color:#ffffff;font-family:inherit;font-size:13px;font-weight:800;cursor:pointer}
-    .guide-sheet{background:#090212;border:1px solid rgba(233,213,255,0.2);border-radius:16px;padding:14px;font-size:13.5px;line-height:1.85;color:#ffffff;white-space:pre-line}
-    .channel-box{background:#090212;border:1px solid rgba(212,175,55,0.45);border-radius:18px;padding:14px;font-size:12.5px;color:#ffffff;line-height:1.65}
+    .copy-btn{margin-top:10px;width:100%;padding:10px 14px;border-radius:13px;border:1px solid rgba(234,179,8,0.75);background:#1b0330;color:#fff;font-family:inherit;font-size:13px;font-weight:800;cursor:pointer}
+    .guide-sheet{background:#090212;border:1px solid rgba(243,232,255,0.2);border-radius:16px;padding:14px;font-size:13.5px;line-height:1.85;color:#fff;white-space:pre-line}
+    .channel-box{background:#090212;border:1px solid rgba(234,179,8,0.48);border-radius:18px;padding:14px;font-size:12.5px;color:#fff;line-height:1.65}
     .channel-box a{display:inline-block;margin-top:6px;color:var(--gold-soft);font-weight:800;text-decoration:none;word-break:break-all}
+    .safe-marquee{
+      margin-top:13px;overflow:hidden;white-space:nowrap;border-radius:15px;padding:9px 14px;
+      background:#090212;border:1px solid rgba(16,185,129,0.35);
+    }
+    .safe-marquee-track{display:inline-block;padding-right:100%;animation:marquee 18s linear infinite;font-size:12.5px;font-weight:900;color:#a7f3d0}
     .dock{
       position:fixed;bottom:10px;left:50%;transform:translate3d(-50%,0,0);
-      width:calc(100% - 28px);max-width:556px;z-index:20;
+      width:calc(100% - 26px);max-width:576px;z-index:20;
       display:grid;grid-template-columns:repeat(5,1fr);gap:4px;
-      background:#090212;border:1px solid rgba(212,175,55,0.4);border-radius:20px;padding:6px;
+      background:rgba(9,2,18,0.92);border:1px solid rgba(234,179,8,0.45);border-radius:22px;padding:6px;
+      backdrop-filter:blur(12px);box-shadow:0 10px 28px rgba(0,0,0,0.65);
     }
-    .dock a,.dock button{text-decoration:none;border:0;background:transparent;font-family:inherit;cursor:pointer;color:var(--v-soft);font-size:10.5px;font-weight:800;text-align:center;padding:8px 2px;border-radius:13px}
-    .dock a.active{background:var(--v-neon);color:#ffffff;border:1px solid rgba(212,175,55,0.65)}
+    .dock a,.dock button{text-decoration:none;border:0;background:transparent;font-family:inherit;cursor:pointer;color:var(--v-soft);font-size:10.5px;font-weight:800;text-align:center;padding:8px 2px;border-radius:14px}
+    .dock a.active{background:linear-gradient(135deg,#7c3aed,#4c1d95);color:#fff;border:1px solid rgba(234,179,8,0.65)}
     @media (max-width:480px){.cmd-grid,.btn-row,.session-actions{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}}
   </style>
 </head>
@@ -1531,7 +1579,7 @@ app.get('/', (_req, res) => {
 
   <div class="wrap">
     <div class="ticker">
-      <div class="ticker-track">👑 بوتيي امان اربط وانت متطمن يخويا دا بوت 𝒁𝑨𝑰𝑵𝑶 𝑨𝑳𝑴𝑨𝑮𝑨𝑳 • 408/440 SHIELD • PRIVACY LOCK • 👑</div>
+      <div class="ticker-track">👑 بوت 𝒁𝑨𝑰𝑵𝑶 𝑨𝑳𝑴𝑨𝑮𝑨𝑳 • ALWAYS-ON AUTO-RECONNECT • يرجع أكتف تلقائي لو فصل لحد تسجيل الخروج • 👑</div>
     </div>
 
     <div class="topbar">
@@ -1540,21 +1588,21 @@ app.get('/', (_req, res) => {
         <div class="avatar"><img src="/assets/banner.jpg" alt="ZAINO" onerror="this.onerror=null;this.src='/assets/bg.jpg';"></div>
         <div>
           <strong>𝒁𝑨𝑰𝑵𝑶 𝑨𝑳𝑴𝑨𝑮𝑨𝑳</strong>
-          <span>ROYAL GLASS PURPLE • GOLD</span>
+          <span>ROYAL OBSIDIAN • ALWAYS-ON</span>
         </div>
       </div>
     </div>
 
     <section id="home" class="card">
       <div class="hero-art">
-        <span class="hero-badge">👑 ZAINO ROYAL GLASS</span>
+        <span class="hero-badge">👑 ZAINO ROYAL PRO</span>
         <span id="slotBadge" class="slot-badge">0 / ${MAX_ACTIVE_SESSIONS}</span>
       </div>
       <h1 class="crown-title">👑 𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋</h1>
-      <p class="subtitle">بوتيي امان اربط وانت متطمن يخويا دا بوت 𝒁𝑨𝑰𝑵𝑶 𝑨𝑳𝑴𝑨𝑮𝑨𝑳 — حماية كاملة من فصل 408 و440 ومنع تام لظهور الأرقام.</p>
+      <p class="subtitle">بوتيي أمان اربط وانت متطمن يخويا — شغال <b>24/7</b> مع نظام إعادة اتصال تلقائي دائم: لو فصل لأي سبب بيرجع <b>Active</b> على واتساب لوحده بدون إعادة ربط لحد ما تعمل تسجيل خروج بنفسك.</p>
       <div class="guard-strip">
+        <span class="guard-chip emerald">♻️ Auto-Reconnect Always-On</span>
         <span class="guard-chip">🛡️ 408/440 Shield</span>
-        <span class="guard-chip">🔒 Numbers Hidden</span>
         <span id="openChip" class="guard-chip warn">OPEN: 0 • RETRY: 0</span>
       </div>
       <button class="cta-main" type="button" onclick="goPair()">👑 ابدأ التنصيب الآن</button>
@@ -1589,7 +1637,7 @@ app.get('/', (_req, res) => {
         <span>تنصيب البوت برقم الهاتف</span>
         <span class="vip-tag">010 / 2010</span>
       </div>
-      <p class="subtitle" style="text-align:right;margin-top:0">اكتب رقمك بأي صيغة (<b>0109****</b> أو <b>20109***</b>)، وخد الكود ودخّله قبل <b>30 ثانية</b>.</p>
+      <p class="subtitle" style="text-align:right;margin-top:0">اكتب رقمك بأي صيغة (<b>0109****</b> أو <b>20109***</b>)، وخد الكود ودخّله قبل <b>30 ثانية</b>. بعد الربط الجلسة بتفضل محفوظة وترجع تلقائي لو فصلت.</p>
       <form id="f">
         <label for="phone">رقم الواتساب</label>
         <input id="phone" placeholder="01096593329 أو 201096593329" required>
@@ -1609,7 +1657,7 @@ app.get('/', (_req, res) => {
         <button id="copyBtn" type="button" class="copy-btn">نسخ الكود</button>
       </div>
       <div class="safe-marquee" aria-label="شريط الأمان">
-        <div class="safe-marquee-track">🛡️ بوتيي امان اربط وانت متطمن يخويا دا بوت 𝒁𝑨𝑰𝑵𝑶 𝑨𝑳𝑴𝑨𝑮𝑨𝑳 • 🛡️ بوتيي امان اربط وانت متطمن يخويا دا بوت 𝒁𝑨𝑰𝑵𝑶 𝑨𝑳𝑴𝑨𝑮𝑨𝑳 •</div>
+        <div class="safe-marquee-track">♻️ لو البوت فصل بيرجع تلقائي أكتف على واتساب بدون إعادة ربط • يستمر في العمل لحد تسجيل الخروج • ♻️</div>
       </div>
     </section>
 
@@ -1927,12 +1975,14 @@ Link with phone number instead
           if (d.status === 'open') {
             stopSessionPolling();
             clearInterval(ttlTimer);
-            out.textContent = 'تم الربط بنجاح ✅';
+            out.textContent = 'تم الربط بنجاح ✅ البوت شغال تلقائي لحد تسجيل الخروج';
             codeBox.style.display = 'none';
             refreshStats();
-          } else if (d.status === 'paused_408') {
+          } else if (d.status === 'logged_out') {
             stopSessionPolling();
-            out.textContent = 'توقف الاتصال مؤقتاً بسبب 408 — جرب تولد كود جديد.';
+            out.textContent = 'تم تسجيل الخروج من واتساب — ولّد كود جديد للربط.';
+          } else if (d.status === 'cooldown_408') {
+            out.textContent = 'جاري تهدئة الاتصال وإعادة الربط تلقائياً بدون تدخل...';
           }
         } catch {}
       }, 3000);
@@ -2093,6 +2143,7 @@ app.post('/api/pair', async (req, res) => {
     return res.status(429).json({ error: 'انتظر بضع ثوانٍ قبل طلب كود جديد لنفس الرقم' });
   }
   pairCooldown.set(phone, Date.now());
+  loggedOutPhones.delete(phone);
   registerInstallerOwner(phone, privateMode);
 
   let responded = false;
@@ -2109,7 +2160,7 @@ app.post('/api/pair', async (req, res) => {
 
   try {
     await startUserSession(phone, {
-      forceRestart: currentEntry?.status === 'paused_408',
+      forceRestart: currentEntry?.status === 'cooldown_408',
       onCode: (code, err, state) => {
         if (code) return finish(200, { code, state });
         return finish(state === 'open' ? 200 : 500, { error: err || 'فشل توليد الكود', state });
@@ -2125,7 +2176,7 @@ const server = app.listen(PORT, () => {
   console.log('Server running on', PORT);
   setTimeout(() => {
     autoLoadSavedSessions().catch(() => {});
-  }, 2500);
+  }, 2000);
 });
 
 function gracefulShutdown(signal) {
