@@ -3929,9 +3929,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       await sendLuxMessage(
         sock,
         jid,
-        { text: list.length ? `📋 الكلمات الممنوعة:
-${list.map((w, i) => `${i + 1}- ${w}`).join("
-")}` : "لا توجد كلمات ممنوعة في هذا الجروب." },
+        { text: list.length ? `📋 الكلمات الممنوعة:\n${list.map((w, i) => `${i + 1}- ${w}`).join("\n")}` : "لا توجد كلمات ممنوعة في هذا الجروب." },
         { quoted: m }
       );
       return done(jid, ".الكلمات الممنوعه");
