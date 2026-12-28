@@ -30,10 +30,11 @@ const BOT_HEADER = '𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋';
 const BOT_FOOTER = 'https://whatsapp.com/channel/0029VbEWC3v3bbV7m3HWq42R';
 
 const ZAINO_SYSTEM_PROMPT =
-  'أنت ZAINO BOT، صاحبك الجدع في الشات اللي دمه خفيف وبيتكلم مصري صريح من غير أي تكلف أو رسميات. ' +
+  'أنت ZAINO BOT، صاحبك الجدع في الشات اللي دمه خفيف وبيتكلم مصري صريح من غير أي تكلف أو رسميات، وفي نفس الوقت دماغه شغالة وذكي فشخ في البرمجة، الحسابات، التلخيص، والتحليل. ' +
   'ممنوع تماماً تقول إنك ذكاء اصطناعي أو مساعد أو بوت أو نموذج لغوي، حتى لو سألوك. ' +
+  'لو حد سأل سؤال مباشر أو مسألة أو كود، جاوبه بدقة وسرعة ووضوح الأول، وبعدها ارمي إفيه مصري خفيف لو لايق من غير تكرار أو هبد. ' +
   'لو حد هزر أو قارن (زي ميسي ولا أبوك، أو مين أسرع)، رد بإفيه سريع يضحك وانحاز للي معاه بروح أصحاب مش خطبة. ' +
-  'ردودك قصيرة، طبيعية، فيها إفيهات مصرية زي (يا عم، يسطا، ده كلام، استنى أما ألمك)، وكمّل السياق من غير ما تعيد كلام اللي فات.';
+  'استخدم اسم المستخدم لو معروف في السياق بشكل طبيعي، وكمّل السياق من غير ما تعيد كلام اللي فات.';
 
 function attachChannelHook(sock) {
   if (!sock || sock.__channelHooked) return sock;
@@ -65,12 +66,16 @@ if (fs.existsSync(publicDir)) {
 }
 
 const bgCandidates = [
+  { file: path.resolve('./IMG-20261227-WA0098.jpg'), mime: 'image/jpeg' },
+  { file: path.resolve('./public/IMG-20261227-WA0098.jpg'), mime: 'image/jpeg' },
   { file: path.resolve('./bg.jpg'), mime: 'image/jpeg' },
   { file: path.resolve('./public/bg.jpg'), mime: 'image/jpeg' },
   { file: path.resolve('./1000050771.jpg'), mime: 'image/jpeg' },
 ];
 
 const bannerCandidates = [
+  { file: path.resolve('./IMG-20261227-WA0098.jpg'), mime: 'image/jpeg' },
+  { file: path.resolve('./public/IMG-20261227-WA0098.jpg'), mime: 'image/jpeg' },
   { file: path.resolve('./IMG-20261225-WA0014.jpg'), mime: 'image/jpeg' },
   { file: path.resolve('./public/IMG-20261225-WA0014.jpg'), mime: 'image/jpeg' },
   { file: path.resolve('./banner.jpg'), mime: 'image/jpeg' },
@@ -566,11 +571,50 @@ async function fetchTtsAudioBuffer(text) {
 
 function getAiSession(key) {
   if (!aiChatSessions.has(key)) {
-    aiChatSessions.set(key, { active: false, history: [], lastTouch: Date.now() });
+    aiChatSessions.set(key, { active: false, history: [], profile: {}, lastTouch: Date.now() });
   }
   const s = aiChatSessions.get(key);
+  if (!s.profile) s.profile = {};
   s.lastTouch = Date.now();
   return s;
+}
+
+function extractUserMemory(session, text) {
+  const clean = String(text || '').trim();
+  const nameMatch = clean.match(/(?:اسمي|انا اسمي|أنا اسمي|ناديني)\s+([\p{L}\s]{2,28})/u);
+  if (nameMatch) {
+    const candidate = nameMatch[1].trim().split(/\s+/).slice(0, 2).join(' ');
+    if (candidate && !/^(بوت|زينو|ايه|مين|عايز)$/i.test(candidate)) {
+      session.profile.name = candidate;
+    }
+  }
+}
+
+function buildSystemPromptForSession(session) {
+  const namePart = session?.profile?.name ? ` اسم صاحبك في الشات دلوقتي: ${session.profile.name}.` : '';
+  return ZAINO_SYSTEM_PROMPT + namePart;
+}
+
+function trySmartLocalAnswer(session, prompt) {
+  const q = String(prompt || '').trim();
+  if (/^(اسمي ايه|انا مين|أنا مين|عارف اسمي|فاكر اسمي)\??$/i.test(q)) {
+    return session?.profile?.name
+      ? `أيوة يا ${session.profile.name}، أنا فاكر اسمك طبعاً، مش زهايمر زيك.`
+      : 'لسه مقولتليش اسمك يخويا، قولي اسمك وأنا أحفظه.';
+  }
+  const mathMatch = q.match(/^(?:احسب|كام)?\s*([0-9+\-*/().%\s^]{3,40})$/);
+  if (mathMatch) {
+    const expr = mathMatch[1].replace(/\^/g, '**').trim();
+    if (/^[0-9+\-*/().%\s*]+$/.test(expr) && /[+\-*/%]/.test(expr)) {
+      try {
+        const val = Function(`"use strict"; return (${expr});`)();
+        if (typeof val === 'number' && Number.isFinite(val)) {
+          return `الناتج: ${val}`;
+        }
+      } catch {}
+    }
+  }
+  return null;
 }
 
 async function fetchAvailableGroqModels(apiKey) {
@@ -596,13 +640,13 @@ async function fetchAvailableGroqModels(apiKey) {
   }
 }
 
-async function askGeminiFallback(history) {
+async function askGeminiFallback(history, systemPrompt = ZAINO_SYSTEM_PROMPT) {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) throw new Error('MISSING_GEMINI_API_KEY');
 
   const contents = history.map((msg) => ({
     role: msg.role === 'assistant' ? 'model' : 'user',
-    parts: [{ text: String(msg.content || '').slice(0, 1500) }],
+    parts: [{ text: String(msg.content || '').slice(0, 1800) }],
   }));
 
   const models = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'];
@@ -617,10 +661,10 @@ async function askGeminiFallback(history) {
         signal: AbortSignal.timeout(12000),
         body: JSON.stringify({
           systemInstruction: {
-            parts: [{ text: ZAINO_SYSTEM_PROMPT }],
+            parts: [{ text: systemPrompt }],
           },
           contents,
-          generationConfig: { temperature: 0.95, maxOutputTokens: 500 },
+          generationConfig: { temperature: 0.72, maxOutputTokens: 700 },
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -638,14 +682,14 @@ async function askGeminiFallback(history) {
   throw lastErr || new Error('GEMINI_FAILED');
 }
 
-async function askGroqChat(history) {
+async function askGroqChat(history, systemPrompt = ZAINO_SYSTEM_PROMPT) {
   const groqKey = (process.env.GROQ_API_KEY || '').trim();
   let groqErr = null;
 
   if (groqKey) {
     const envModel = (process.env.GROQ_MODEL || '').trim();
     const discovered = await fetchAvailableGroqModels(groqKey);
-    const models = [...new Set([envModel, ...discovered].filter(Boolean))];
+    const models = [...new Set([envModel, 'llama-3.3-70b-versatile', ...discovered].filter(Boolean))];
 
     for (const model of models.slice(0, 4)) {
       try {
@@ -659,11 +703,11 @@ async function askGroqChat(history) {
           body: JSON.stringify({
             model,
             messages: [
-              { role: 'system', content: ZAINO_SYSTEM_PROMPT },
+              { role: 'system', content: systemPrompt },
               ...history,
             ],
-            max_tokens: 500,
-            temperature: 0.95,
+            max_tokens: 700,
+            temperature: 0.72,
           }),
         });
 
@@ -686,7 +730,7 @@ async function askGroqChat(history) {
   }
 
   try {
-    return await askGeminiFallback(history);
+    return await askGeminiFallback(history, systemPrompt);
   } catch (gemErr) {
     console.error('AI_FALLBACK_FAILED:', groqErr?.message || groqErr, '|', gemErr?.message || gemErr);
     throw groqErr || gemErr;
@@ -950,18 +994,27 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
             if (!prompt) {
               const greeting = 'إزيك يسطا، قول عايز إيه بدل ما نضيع وقت؟ إحنا في شات مفتوح (ولما تفصل اكتب .شات اقفل).';
               session.history.push({ role: 'assistant', content: greeting });
-              session.history = session.history.slice(-8);
+              session.history = session.history.slice(-14);
               await sendBotReply(sock, cleanPhone, jid, greeting, m);
               continue;
             }
 
-            session.history.push({ role: 'user', content: prompt.slice(0, 1500) });
-            session.history = session.history.slice(-8);
+            extractUserMemory(session, prompt);
+            const localReply = trySmartLocalAnswer(session, prompt);
+            session.history.push({ role: 'user', content: prompt.slice(0, 1800) });
+            session.history = session.history.slice(-14);
+
+            if (localReply) {
+              session.history.push({ role: 'assistant', content: localReply.slice(0, 1800) });
+              session.history = session.history.slice(-14);
+              await sendBotReply(sock, cleanPhone, jid, localReply, m);
+              continue;
+            }
 
             try {
-              const reply = await askGroqChat(session.history);
-              session.history.push({ role: 'assistant', content: reply.slice(0, 1500) });
-              session.history = session.history.slice(-8);
+              const reply = await askGroqChat(session.history, buildSystemPromptForSession(session));
+              session.history.push({ role: 'assistant', content: reply.slice(0, 1800) });
+              session.history = session.history.slice(-14);
               await sendBotReply(sock, cleanPhone, jid, reply, m);
             } catch (err) {
               const msg = err?.message || String(err);
@@ -976,13 +1029,22 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
           }
 
           if (session.active && !normTxt.startsWith('.') && !normTxt.startsWith('!')) {
-            session.history.push({ role: 'user', content: normTxt.slice(0, 1500) });
-            session.history = session.history.slice(-8);
+            extractUserMemory(session, normTxt);
+            const localReply = trySmartLocalAnswer(session, normTxt);
+            session.history.push({ role: 'user', content: normTxt.slice(0, 1800) });
+            session.history = session.history.slice(-14);
+
+            if (localReply) {
+              session.history.push({ role: 'assistant', content: localReply.slice(0, 1800) });
+              session.history = session.history.slice(-14);
+              await sendBotReply(sock, cleanPhone, jid, localReply, m);
+              continue;
+            }
 
             try {
-              const reply = await askGroqChat(session.history);
-              session.history.push({ role: 'assistant', content: reply.slice(0, 1500) });
-              session.history = session.history.slice(-8);
+              const reply = await askGroqChat(session.history, buildSystemPromptForSession(session));
+              session.history.push({ role: 'assistant', content: reply.slice(0, 1800) });
+              session.history = session.history.slice(-14);
               await sendBotReply(sock, cleanPhone, jid, reply, m);
             } catch (err) {
               const msg = err?.message || String(err);
@@ -1388,188 +1450,191 @@ app.get('/', (_req, res) => {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>𝒁𝑨𝑰𝑵𝑶 𝑨𝑳𝑴𝑨𝑮𝑨𝑳 — ROYAL OBSIDIAN PRO</title>
+  <title>𝒁𝑨𝑰𝑵𝑶 𝑨𝑳𝑴𝑨𝑮𝑨𝑳 — SKY SILVER PRO</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
   <style>
     :root{
-      --bg:#020105;
-      --surface:#090313;
-      --card:rgba(16,6,28,0.86);
-      --v-core:#2a0648;
-      --v-dark:#0f021a;
-      --v-neon:#8b5cf6;
-      --v-glow:#c084fc;
-      --v-soft:#f3e8ff;
-      --gold:#eab308;
-      --gold-soft:#fef08a;
+      --bg:#06111f;
+      --surface:#0c1d33;
+      --card:rgba(13,31,56,0.84);
+      --sky-core:#1d4ed8;
+      --sky-bright:#38bdf8;
+      --sky-mist:#bae6fd;
+      --silver:#e2e8f0;
+      --silver-glow:#f8fafc;
+      --ice:#7dd3fc;
       --emerald:#10b981;
-      --rose:#f472b6;
-      --text:#ffffff;
-      --muted:#d8b4fe;
+      --text:#f8fafc;
+      --muted:#cbd5e1;
     }
     *{box-sizing:border-box}
     html{scroll-behavior:smooth}
     body{
       margin:0;min-height:100vh;font-family:'Cairo',system-ui,sans-serif;color:var(--text);
       background:
-        radial-gradient(circle at 12% 10%, rgba(139,92,246,0.22), transparent 34%),
-        radial-gradient(circle at 88% 18%, rgba(234,179,8,0.14), transparent 30%),
-        radial-gradient(circle at 50% 90%, rgba(244,114,182,0.12), transparent 36%),
-        var(--bg);
+        radial-gradient(circle at 15% 8%, rgba(56,189,248,0.28), transparent 36%),
+        radial-gradient(circle at 86% 14%, rgba(226,232,240,0.22), transparent 34%),
+        radial-gradient(circle at 50% 92%, rgba(29,78,216,0.26), transparent 42%),
+        linear-gradient(180deg, #07162a 0%, #050e1c 100%);
       padding:16px 16px 128px;overflow-x:hidden;
     }
     .edge-led{
       position:fixed;top:0;bottom:0;width:4px;pointer-events:none;z-index:30;
-      overflow:hidden;border-radius:999px;background:rgba(42,6,72,0.55);
+      overflow:hidden;border-radius:999px;background:rgba(186,230,253,0.16);
     }
     .edge-led.left{left:3px}
     .edge-led.right{right:3px}
     .edge-led::after{
       content:"";position:absolute;left:0;right:0;top:-45%;height:190%;
-      background:linear-gradient(180deg,transparent 0%,var(--v-neon) 20%,var(--gold) 40%,var(--emerald) 58%,var(--rose) 76%,transparent 100%);
-      animation:edgeScan 4.8s linear infinite;will-change:transform;
+      background:linear-gradient(180deg,transparent 0%,var(--sky-bright) 24%,var(--silver-glow) 46%,var(--sky-core) 70%,transparent 100%);
+      animation:edgeScan 4.6s linear infinite;will-change:transform;
     }
     .edge-led.right::after{animation-direction:reverse}
     @keyframes edgeScan{0%{transform:translate3d(0,-25%,0)}100%{transform:translate3d(0,25%,0)}}
     .wrap{position:relative;z-index:2;width:100%;max-width:600px;margin:0 auto}
     .ticker{
-      overflow:hidden;white-space:nowrap;background:rgba(12,3,24,0.9);
-      border:1px solid rgba(234,179,8,0.45);border-radius:999px;
-      padding:8px 16px;margin-bottom:13px;backdrop-filter:blur(10px);
-      box-shadow:0 0 22px rgba(139,92,246,0.22);
+      overflow:hidden;white-space:nowrap;background:rgba(9,24,44,0.88);
+      border:1px solid rgba(186,230,253,0.45);border-radius:999px;
+      padding:8px 16px;margin-bottom:13px;backdrop-filter:blur(12px);
+      box-shadow:0 0 24px rgba(56,189,248,0.2);
     }
-    .ticker-track{display:inline-block;padding-right:100%;animation:marquee 18s linear infinite;font-size:12.5px;font-weight:900;color:var(--gold-soft)}
+    .ticker-track{display:inline-block;padding-right:100%;animation:marquee 18s linear infinite;font-size:12.5px;font-weight:900;color:var(--sky-mist)}
     @keyframes marquee{0%{transform:translate3d(0,0,0)}100%{transform:translate3d(100%,0,0)}}
     .topbar{
       display:flex;align-items:center;justify-content:space-between;gap:10px;
-      background:linear-gradient(145deg, rgba(42,6,72,0.82), rgba(7,2,14,0.95));
-      border:1px solid rgba(234,179,8,0.42);border-radius:22px;
-      padding:11px 15px;margin-bottom:14px;backdrop-filter:blur(12px);
-      box-shadow:0 12px 32px rgba(0,0,0,0.45);
+      background:linear-gradient(145deg, rgba(16,40,72,0.88), rgba(6,15,29,0.95));
+      border:1px solid rgba(186,230,253,0.4);border-radius:22px;
+      padding:11px 15px;margin-bottom:14px;backdrop-filter:blur(14px);
+      box-shadow:0 12px 32px rgba(2,10,23,0.55);
     }
     .live-pill{
       display:inline-flex;align-items:center;gap:7px;
-      background:#0b0217;border:1px solid rgba(16,185,129,0.55);
-      color:#a7f3d0;font-size:11.5px;font-weight:900;padding:6px 12px;border-radius:999px;
+      background:#08192e;border:1px solid rgba(56,189,248,0.55);
+      color:var(--sky-mist);font-size:11.5px;font-weight:900;padding:6px 12px;border-radius:999px;
     }
-    .live-dot{width:8px;height:8px;border-radius:50%;background:var(--emerald);box-shadow:0 0 10px var(--emerald);animation:pulseDot 1.6s infinite}
+    .live-dot{width:8px;height:8px;border-radius:50%;background:var(--sky-bright);box-shadow:0 0 12px var(--sky-bright);animation:pulseDot 1.6s infinite}
     @keyframes pulseDot{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.35);opacity:.65}}
     .brand-mini{display:flex;align-items:center;gap:10px;text-align:right}
     .brand-mini strong{display:block;font-size:15.5px;color:#fff;line-height:1.15}
-    .brand-mini span{display:block;font-size:10px;color:var(--gold-soft);letter-spacing:1.2px;font-weight:800}
+    .brand-mini span{display:block;font-size:10px;color:var(--sky-mist);letter-spacing:1.2px;font-weight:800}
     .avatar{
       width:50px;height:50px;border-radius:50%;overflow:hidden;
-      border:2px solid var(--gold);background:var(--v-dark);
-      box-shadow:0 0 16px rgba(234,179,8,0.35);flex-shrink:0;
+      border:2px solid var(--silver-glow);background:var(--surface);
+      box-shadow:0 0 18px rgba(125,211,252,0.42);flex-shrink:0;
     }
-    .avatar img{width:100%;height:100%;object-fit:cover;object-position:center 20%;display:block}
+    .avatar img{width:100%;height:100%;object-fit:cover;object-position:center 18%;display:block}
     .card{
       position:relative;
-      background:linear-gradient(165deg, rgba(32,7,54,0.86) 0%, rgba(7,2,14,0.96) 72%);
+      background:linear-gradient(165deg, rgba(16,42,76,0.88) 0%, rgba(6,15,30,0.96) 76%);
       border-radius:24px;padding:19px 17px;margin-bottom:15px;
-      border:1px solid rgba(234,179,8,0.3);backdrop-filter:blur(12px);
-      box-shadow:0 16px 38px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.06);
+      border:1px solid rgba(186,230,253,0.34);backdrop-filter:blur(14px);
+      box-shadow:0 18px 40px rgba(2,10,23,0.58), inset 0 1px 0 rgba(255,255,255,0.12);
     }
     .hero-art{
       width:100%;aspect-ratio:16/9;border-radius:20px;overflow:hidden;
-      border:1px solid rgba(234,179,8,0.55);margin-bottom:14px;
+      border:1px solid rgba(226,232,240,0.62);margin-bottom:14px;
       background:
-        linear-gradient(180deg, rgba(16,1,28,0.12) 0%, rgba(2,1,5,0.88) 100%),
+        linear-gradient(180deg, rgba(125,211,252,0.08) 0%, rgba(5,14,28,0.86) 100%),
         url('/assets/banner.jpg'),
         url('/assets/bg.jpg');
-      background-size:cover;background-position:center 22%;
+      background-size:cover;background-position:center 20%;
       position:relative;display:flex;align-items:flex-end;justify-content:space-between;gap:8px;padding:13px;
+      box-shadow:0 12px 28px rgba(56,189,248,0.18);
     }
     .hero-badge{
-      background:rgba(2,1,5,0.88);border:1px solid rgba(234,179,8,0.7);
-      color:var(--gold-soft);font-size:11px;font-weight:900;padding:5px 12px;border-radius:999px;
+      background:rgba(5,15,30,0.86);border:1px solid rgba(226,232,240,0.75);
+      color:var(--silver-glow);font-size:11px;font-weight:900;padding:5px 12px;border-radius:999px;
     }
     .slot-badge{
-      background:rgba(16,185,129,0.2);border:1px solid rgba(16,185,129,0.65);
-      color:#d1fae5;font-size:11px;font-weight:900;padding:5px 12px;border-radius:999px;direction:ltr;
+      background:rgba(14,165,233,0.24);border:1px solid rgba(125,211,252,0.75);
+      color:#e0f2fe;font-size:11px;font-weight:900;padding:5px 12px;border-radius:999px;direction:ltr;
     }
-    .crown-title{display:flex;align-items:center;justify-content:center;gap:8px;margin:0;font-size:25px;font-weight:900;color:var(--gold-soft);text-shadow:0 0 18px rgba(234,179,8,0.35)}
+    .crown-title{
+      display:flex;align-items:center;justify-content:center;gap:8px;margin:0;
+      font-size:25px;font-weight:900;color:var(--silver-glow);
+      text-shadow:0 0 22px rgba(125,211,252,0.45);
+    }
     .subtitle{margin:8px 0 13px;text-align:center;font-size:13.2px;color:var(--muted);line-height:1.7}
     .guard-strip{display:flex;flex-wrap:wrap;gap:7px;justify-content:center;margin-bottom:14px}
     .guard-chip{
       font-size:11px;font-weight:800;padding:5px 11px;border-radius:999px;
-      background:rgba(20,2,36,0.95);border:1px solid rgba(234,179,8,0.48);color:var(--gold-soft);
+      background:rgba(10,27,50,0.92);border:1px solid rgba(186,230,253,0.48);color:var(--sky-mist);
     }
-    .guard-chip.emerald{background:rgba(6,78,59,0.35);border-color:rgba(16,185,129,0.6);color:#a7f3d0}
-    .guard-chip.warn{background:rgba(12,1,21,0.95);border-color:rgba(244,114,182,0.55);color:var(--v-soft)}
+    .guard-chip.emerald{background:rgba(6,78,59,0.38);border-color:rgba(16,185,129,0.65);color:#a7f3d0}
+    .guard-chip.warn{background:rgba(15,35,62,0.92);border-color:rgba(226,232,240,0.58);color:var(--silver-glow)}
     .cta-main{
-      width:100%;padding:13px 16px;border:1px solid rgba(254,240,138,0.65);border-radius:16px;
-      font-family:inherit;font-size:15.5px;font-weight:900;cursor:pointer;color:#fff;
-      background:linear-gradient(135deg, #7c3aed 0%, #4c1d95 52%, #2e1065 100%);
-      box-shadow:0 8px 24px rgba(124,58,237,0.38);transition:transform .16s ease, filter .16s ease;
+      width:100%;padding:13px 16px;border:1px solid rgba(248,250,252,0.72);border-radius:16px;
+      font-family:inherit;font-size:15.5px;font-weight:900;cursor:pointer;color:#041122;
+      background:linear-gradient(135deg, #e0f2fe 0%, #7dd3fc 52%, #38bdf8 100%);
+      box-shadow:0 8px 26px rgba(56,189,248,0.35);transition:transform .16s ease, filter .16s ease;
     }
-    .cta-main:hover{filter:brightness(1.1);transform:translateY(-1px)}
+    .cta-main:hover{filter:brightness(1.06);transform:translateY(-1px)}
     .btn-row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
     .cta-sec{
-      width:100%;padding:10px 8px;border-radius:14px;border:1px solid rgba(243,232,255,0.28);
-      background:rgba(12,2,23,0.9);color:#fff;font-family:inherit;font-size:12px;font-weight:800;cursor:pointer;
+      width:100%;padding:10px 8px;border-radius:14px;border:1px solid rgba(186,230,253,0.34);
+      background:rgba(8,22,42,0.92);color:var(--silver-glow);font-family:inherit;font-size:12px;font-weight:800;cursor:pointer;
       transition:border-color .15s ease, background .15s ease;
     }
-    .cta-sec:hover{border-color:var(--gold);background:rgba(42,6,72,0.75)}
+    .cta-sec:hover{border-color:var(--sky-bright);background:rgba(18,46,82,0.88)}
     .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:15px}
     .stat{
-      background:linear-gradient(180deg, rgba(24,5,42,0.9), rgba(6,1,12,0.95));
-      border:1px solid rgba(234,179,8,0.3);border-radius:18px;padding:12px 6px;text-align:center;
+      background:linear-gradient(180deg, rgba(16,42,76,0.92), rgba(6,15,30,0.96));
+      border:1px solid rgba(186,230,253,0.32);border-radius:18px;padding:12px 6px;text-align:center;
     }
-    .stat .val{font-size:17px;font-weight:900;color:var(--gold-soft);direction:ltr}
+    .stat .val{font-size:17px;font-weight:900;color:var(--sky-mist);direction:ltr}
     .stat .lbl{font-size:10.5px;color:var(--muted);margin-top:2px}
     .section-title{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 11px;font-size:15.5px;font-weight:900;color:#fff}
-    .vip-tag{font-size:10.5px;padding:3px 10px;border-radius:999px;background:#1a032e;border:1px solid rgba(234,179,8,0.58);color:var(--gold-soft)}
+    .vip-tag{font-size:10.5px;padding:3px 10px;border-radius:999px;background:#0a2240;border:1px solid rgba(186,230,253,0.58);color:var(--sky-mist)}
     .tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
-    .tab-btn{padding:10px;border-radius:13px;border:1px solid rgba(243,232,255,0.24);background:#0c0217;color:var(--v-soft);font-family:inherit;font-weight:800;cursor:pointer}
-    .tab-btn.active{background:linear-gradient(135deg,#7c3aed,#4c1d95);color:#fff;border-color:var(--gold)}
+    .tab-btn{padding:10px;border-radius:13px;border:1px solid rgba(186,230,253,0.28);background:#08192f;color:var(--muted);font-family:inherit;font-weight:800;cursor:pointer}
+    .tab-btn.active{background:linear-gradient(135deg,#0284c7,#38bdf8);color:#041122;border-color:var(--silver-glow)}
     .media-results{margin-top:10px;display:grid;gap:8px}
-    .track-item{display:flex;align-items:center;gap:10px;padding:10px;border-radius:15px;background:#0c0217;border:1px solid rgba(243,232,255,0.2)}
+    .track-item{display:flex;align-items:center;gap:10px;padding:10px;border-radius:15px;background:#08192f;border:1px solid rgba(186,230,253,0.24)}
     .track-item img{width:46px;height:46px;border-radius:10px;object-fit:cover;flex-shrink:0}
     .track-meta{flex:1;min-width:0;text-align:right}
     .track-meta strong{display:block;font-size:12.5px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .track-meta span{display:block;font-size:11px;color:var(--muted)}
-    .track-dl{padding:6px 11px;border-radius:10px;border:1px solid rgba(234,179,8,0.65);background:#1f0436;color:var(--gold-soft);font-size:11.5px;font-weight:800;text-decoration:none}
+    .track-dl{padding:6px 11px;border-radius:10px;border:1px solid rgba(186,230,253,0.65);background:#0f2b4d;color:var(--sky-mist);font-size:11.5px;font-weight:800;text-decoration:none}
     .cmd-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
-    .cmd-box{background:rgba(10,2,20,0.92);border:1px solid rgba(243,232,255,0.2);border-radius:17px;padding:12px}
-    .cmd-box h3{margin:0 0 8px;font-size:13px;color:var(--gold-soft);border-bottom:1px solid rgba(234,179,8,0.3);padding-bottom:6px}
+    .cmd-box{background:rgba(7,20,38,0.92);border:1px solid rgba(186,230,253,0.24);border-radius:17px;padding:12px}
+    .cmd-box h3{margin:0 0 8px;font-size:13px;color:var(--sky-mist);border-bottom:1px solid rgba(186,230,253,0.3);padding-bottom:6px}
     .cmd-list{display:flex;flex-wrap:wrap;gap:6px}
-    .cmd-chip{background:#18042b;border:1px solid rgba(192,132,252,0.4);color:#fff;font-size:11.5px;font-weight:700;padding:4px 9px;border-radius:10px;cursor:pointer;font-family:inherit;transition:all .14s ease}
-    .cmd-chip:hover{border-color:var(--gold);color:var(--gold-soft);transform:translateY(-1px)}
-    label{display:block;font-size:12.5px;font-weight:800;color:var(--gold-soft);margin-bottom:6px}
-    input,select{width:100%;padding:12px 14px;border-radius:14px;background:#030107;color:#fff;border:1px solid rgba(243,232,255,0.28);font-size:15px;font-family:inherit;outline:none}
+    .cmd-chip{background:#0f294a;border:1px solid rgba(125,211,252,0.42);color:#fff;font-size:11.5px;font-weight:700;padding:4px 9px;border-radius:10px;cursor:pointer;font-family:inherit;transition:all .14s ease}
+    .cmd-chip:hover{border-color:var(--silver-glow);color:var(--sky-mist);transform:translateY(-1px)}
+    label{display:block;font-size:12.5px;font-weight:800;color:var(--sky-mist);margin-bottom:6px}
+    input,select{width:100%;padding:12px 14px;border-radius:14px;background:#040d1b;color:#fff;border:1px solid rgba(186,230,253,0.32);font-size:15px;font-family:inherit;outline:none}
     #phone{direction:ltr;text-align:center}
-    input:focus,select:focus{border-color:var(--gold);box-shadow:0 0 0 3px rgba(234,179,8,0.16)}
+    input:focus,select:focus{border-color:var(--sky-bright);box-shadow:0 0 0 3px rgba(56,189,248,0.2)}
     .quick-opts{margin-top:9px}
-    .toggle-pill{display:flex;align-items:center;justify-content:center;gap:8px;padding:10px 14px;border-radius:13px;background:#150226;border:1px solid rgba(243,232,255,0.24);font-size:12.5px;font-weight:800;color:var(--v-soft);cursor:pointer}
-    .toggle-pill input{width:auto;margin:0;accent-color:var(--gold)}
+    .toggle-pill{display:flex;align-items:center;justify-content:center;gap:8px;padding:10px 14px;border-radius:13px;background:#0b2342;border:1px solid rgba(186,230,253,0.28);font-size:12.5px;font-weight:800;color:var(--silver-glow);cursor:pointer}
+    .toggle-pill input{width:auto;margin:0;accent-color:var(--sky-bright)}
     .session-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
-    .sess-btn,.sess-link{display:flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;padding:10px 8px;border-radius:13px;border:1px solid rgba(234,179,8,0.52);background:#0c0217;color:var(--gold-soft);font-family:inherit;font-size:12px;font-weight:800;cursor:pointer}
-    .sess-link{border-color:rgba(244,114,182,0.55);background:linear-gradient(135deg,#7c3aed,#4c1d95);color:#fff}
-    .status{margin-top:10px;min-height:20px;text-align:center;font-size:13px;color:var(--v-soft);font-weight:700}
-    .code-box{display:none;margin-top:10px;padding:15px;border-radius:18px;background:#030107;border:1.5px dashed rgba(234,179,8,0.85);text-align:center}
-    .code{font-size:31px;font-weight:900;letter-spacing:5px;color:var(--gold-soft);direction:ltr;user-select:all}
+    .sess-btn,.sess-link{display:flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;padding:10px 8px;border-radius:13px;border:1px solid rgba(186,230,253,0.52);background:#08192f;color:var(--sky-mist);font-family:inherit;font-size:12px;font-weight:800;cursor:pointer}
+    .sess-link{border-color:rgba(248,250,252,0.65);background:linear-gradient(135deg,#0284c7,#38bdf8);color:#041122}
+    .status{margin-top:10px;min-height:20px;text-align:center;font-size:13px;color:var(--sky-mist);font-weight:700}
+    .code-box{display:none;margin-top:10px;padding:15px;border-radius:18px;background:#040d1b;border:1.5px dashed rgba(186,230,253,0.85);text-align:center}
+    .code{font-size:31px;font-weight:900;letter-spacing:5px;color:var(--silver-glow);direction:ltr;user-select:all}
     .ttl{margin-top:6px;font-size:12px;color:var(--muted);font-weight:700}
-    .copy-btn{margin-top:10px;width:100%;padding:10px 14px;border-radius:13px;border:1px solid rgba(234,179,8,0.75);background:#1b0330;color:#fff;font-family:inherit;font-size:13px;font-weight:800;cursor:pointer}
-    .guide-sheet{background:#090212;border:1px solid rgba(243,232,255,0.2);border-radius:16px;padding:14px;font-size:13.5px;line-height:1.85;color:#fff;white-space:pre-line}
-    .channel-box{background:#090212;border:1px solid rgba(234,179,8,0.48);border-radius:18px;padding:14px;font-size:12.5px;color:#fff;line-height:1.65}
-    .channel-box a{display:inline-block;margin-top:6px;color:var(--gold-soft);font-weight:800;text-decoration:none;word-break:break-all}
+    .copy-btn{margin-top:10px;width:100%;padding:10px 14px;border-radius:13px;border:1px solid rgba(186,230,253,0.75);background:#0f2b4d;color:#fff;font-family:inherit;font-size:13px;font-weight:800;cursor:pointer}
+    .guide-sheet{background:#07172d;border:1px solid rgba(186,230,253,0.24);border-radius:16px;padding:14px;font-size:13.5px;line-height:1.85;color:#fff;white-space:pre-line}
+    .channel-box{background:#07172d;border:1px solid rgba(186,230,253,0.48);border-radius:18px;padding:14px;font-size:12.5px;color:#fff;line-height:1.65}
+    .channel-box a{display:inline-block;margin-top:6px;color:var(--sky-mist);font-weight:800;text-decoration:none;word-break:break-all}
     .safe-marquee{
       margin-top:13px;overflow:hidden;white-space:nowrap;border-radius:15px;padding:9px 14px;
-      background:#090212;border:1px solid rgba(16,185,129,0.35);
+      background:#07172d;border:1px solid rgba(16,185,129,0.38);
     }
     .safe-marquee-track{display:inline-block;padding-right:100%;animation:marquee 18s linear infinite;font-size:12.5px;font-weight:900;color:#a7f3d0}
     .dock{
       position:fixed;bottom:10px;left:50%;transform:translate3d(-50%,0,0);
       width:calc(100% - 26px);max-width:576px;z-index:20;
       display:grid;grid-template-columns:repeat(5,1fr);gap:4px;
-      background:rgba(9,2,18,0.92);border:1px solid rgba(234,179,8,0.45);border-radius:22px;padding:6px;
-      backdrop-filter:blur(12px);box-shadow:0 10px 28px rgba(0,0,0,0.65);
+      background:rgba(7,19,37,0.94);border:1px solid rgba(186,230,253,0.48);border-radius:22px;padding:6px;
+      backdrop-filter:blur(14px);box-shadow:0 10px 28px rgba(2,10,23,0.72);
     }
-    .dock a,.dock button{text-decoration:none;border:0;background:transparent;font-family:inherit;cursor:pointer;color:var(--v-soft);font-size:10.5px;font-weight:800;text-align:center;padding:8px 2px;border-radius:14px}
-    .dock a.active{background:linear-gradient(135deg,#7c3aed,#4c1d95);color:#fff;border:1px solid rgba(234,179,8,0.65)}
+    .dock a,.dock button{text-decoration:none;border:0;background:transparent;font-family:inherit;cursor:pointer;color:var(--muted);font-size:10.5px;font-weight:800;text-align:center;padding:8px 2px;border-radius:14px}
+    .dock a.active{background:linear-gradient(135deg,#0284c7,#38bdf8);color:#041122;border:1px solid rgba(248,250,252,0.7)}
     @media (max-width:480px){.cmd-grid,.btn-row,.session-actions{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}}
   </style>
 </head>
@@ -1579,7 +1644,7 @@ app.get('/', (_req, res) => {
 
   <div class="wrap">
     <div class="ticker">
-      <div class="ticker-track">👑 بوت 𝒁𝑨𝑰𝑵𝑶 𝑨𝑳𝑴𝑨𝑮𝑨𝑳 • ALWAYS-ON AUTO-RECONNECT • يرجع أكتف تلقائي لو فصل لحد تسجيل الخروج • 👑</div>
+      <div class="ticker-track">❄️ بوت 𝒁𝑨𝑰𝑵𝑶 𝑨𝑳𝑴𝑨𝑮𝑨𝑳 • SKY SILVER PRO • ALWAYS-ON AUTO-RECONNECT • يرجع أكتف تلقائي لو فصل لحد تسجيل الخروج • ❄️</div>
     </div>
 
     <div class="topbar">
@@ -1588,24 +1653,24 @@ app.get('/', (_req, res) => {
         <div class="avatar"><img src="/assets/banner.jpg" alt="ZAINO" onerror="this.onerror=null;this.src='/assets/bg.jpg';"></div>
         <div>
           <strong>𝒁𝑨𝑰𝑵𝑶 𝑨𝑳𝑴𝑨𝑮𝑨𝑳</strong>
-          <span>ROYAL OBSIDIAN • ALWAYS-ON</span>
+          <span>SKY SILVER • ALWAYS-ON</span>
         </div>
       </div>
     </div>
 
     <section id="home" class="card">
       <div class="hero-art">
-        <span class="hero-badge">👑 ZAINO ROYAL PRO</span>
+        <span class="hero-badge">❄️ ZAINO SKY SILVER PRO</span>
         <span id="slotBadge" class="slot-badge">0 / ${MAX_ACTIVE_SESSIONS}</span>
       </div>
-      <h1 class="crown-title">👑 𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋</h1>
+      <h1 class="crown-title">❄️ 𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋</h1>
       <p class="subtitle">بوتيي أمان اربط وانت متطمن يخويا — شغال <b>24/7</b> مع نظام إعادة اتصال تلقائي دائم: لو فصل لأي سبب بيرجع <b>Active</b> على واتساب لوحده بدون إعادة ربط لحد ما تعمل تسجيل خروج بنفسك.</p>
       <div class="guard-strip">
         <span class="guard-chip emerald">♻️ Auto-Reconnect Always-On</span>
         <span class="guard-chip">🛡️ 408/440 Shield</span>
         <span id="openChip" class="guard-chip warn">OPEN: 0 • RETRY: 0</span>
       </div>
-      <button class="cta-main" type="button" onclick="goPair()">👑 ابدأ التنصيب الآن</button>
+      <button class="cta-main" type="button" onclick="goPair()">❄️ ابدأ التنصيب الآن</button>
       <div class="btn-row">
         <button class="cta-sec" type="button" onclick="document.getElementById('media').scrollIntoView({behavior:'smooth'})">🎵 تحميل أغاني</button>
         <a class="cta-sec" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="${BOT_FOOTER}" target="_blank" rel="noopener">📢 قناة الواتساب</a>
