@@ -1340,6 +1340,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
               cleanPhone,
               jid,
               'قائمة أوامريي:\n' +
+                '- استرجاع ريك (استرجاع الريكوردات الممسوحة)\n' +
                 '- .قول <أي جملة> (فويس)\n' +
                 '- .ai <سؤال أو بدون>\n' +
                 '- .شات افتح / .شات اقفل\n' +
@@ -1885,6 +1886,104 @@ app.post('/api/media/download', async (req, res) => {
   }
 });
 
+
+const COMMAND_CATEGORIES = {
+  bot: {
+    id: 'bot',
+    title: 'أوامر البوت (.امر)',
+    icon: '👑',
+    count: 21,
+    commands: [
+      { cmd: 'استرجاع ريك', desc: 'استرجاع الريكوردات الممسوحة' },
+      { cmd: '.قول انت عبيط ولا اي', desc: 'تحويل نص لفويس' },
+      { cmd: '.شات افتح', desc: 'فتح شات مفتوح' },
+      { cmd: '.شات اقفل', desc: 'قفل الشات المفتوح' },
+      { cmd: '.اوامر', desc: 'قائمة الأوامر' },
+      { cmd: '.امر', desc: 'قائمة أوامر البوت' },
+      { cmd: '.وقف', desc: 'إيقاف طوابير الشات' },
+      { cmd: '.بوت نام', desc: 'إيقاف مؤقت للبوت' },
+      { cmd: '.بوت اصحي', desc: 'تشغيل البوت' },
+      { cmd: '.بوت خاص', desc: 'الوضع الخاص' },
+      { cmd: '.فحص_مكتبات', desc: 'فحص المكتبات' },
+      { cmd: '.حاله_كرتش', desc: 'حالة الكراش' },
+      { cmd: '.mp3', desc: 'تحويل لصوت MP3' },
+      { cmd: '.رابط', desc: 'استخراج رابط' },
+      { cmd: '.ستيكر', desc: 'تحويل لملصق' },
+      { cmd: '.استرجاع_رسائل', desc: 'استرجاع الرسائل المحذوفة' },
+      { cmd: '.استرجاع_صوره', desc: 'استرجاع الصور المحذوفة' },
+      { cmd: '.استرجاع فيديو', desc: 'استرجاع الفيديوهات المحذوفة' },
+      { cmd: '.فك', desc: 'فك الميديا والرسائل' },
+      { cmd: 'منشن', desc: 'منشن جماعي' },
+      { cmd: '.زرف', desc: 'أمر زرف' },
+    ],
+  },
+  crash: {
+    id: 'crash',
+    title: 'قسم الكراش',
+    icon: '💥',
+    count: 9,
+    commands: [
+      { cmd: '.طير 100', desc: 'كراش طير' },
+      { cmd: '.كراش 30', desc: 'كراش قياسي' },
+      { cmd: '.كراش تدمير 20', desc: 'كراش تدمير' },
+      { cmd: '.كرتش 15', desc: 'كرتش' },
+      { cmd: '.كراتش 15', desc: 'كراتش' },
+      { cmd: '.رخامه 20', desc: 'رخامة' },
+      { cmd: '.رخامهه 100', desc: 'رخامهه' },
+      { cmd: '.رشق', desc: 'رشق' },
+      { cmd: '.رشقق', desc: 'رشقق' },
+    ],
+  },
+  games: {
+    id: 'games',
+    title: 'الألعاب',
+    icon: '🎮',
+    count: 14,
+    commands: [
+      { cmd: 'xo', desc: 'لعبة إكس أو' },
+      { cmd: '.ممنوع', desc: 'لعبة الممنوع' },
+      { cmd: '.فيلم', desc: 'حزورة فيلم' },
+      { cmd: '.مافيا', desc: 'لعبة مافيا' },
+      { cmd: '.تصويت 1', desc: 'تصويت' },
+      { cmd: '.غاره', desc: 'غارة' },
+      { cmd: '.مبارزه', desc: 'مبارزة' },
+      { cmd: '.روليت_روسي', desc: 'روليت روسي' },
+      { cmd: '.رهان_نرد', desc: 'رهان نرد' },
+      { cmd: '.بروفايلي', desc: 'عرض البروفايل' },
+      { cmd: '.بنك', desc: 'رصيد البنك' },
+      { cmd: '.توب', desc: 'المتصدرين' },
+      { cmd: '.درع', desc: 'تفعيل درع' },
+      { cmd: '.سرقه', desc: 'محاولة سرقة' },
+    ],
+  },
+  fun: {
+    id: 'fun',
+    title: 'ترفيهية',
+    icon: '😂',
+    count: 14,
+    commands: [
+      { cmd: '.نكته', desc: 'نكتة سريعة' },
+      { cmd: '.انصحني', desc: 'نصيحة' },
+      { cmd: '.ديني', desc: 'معلومة دينية' },
+      { cmd: '.رعب', desc: 'قصة رعب' },
+      { cmd: '.فضيحه', desc: 'إفيه فضيحة' },
+      { cmd: '.تحقيق', desc: 'تحقيق كوميدي' },
+      { cmd: '.حظك', desc: 'حظك اليوم' },
+      { cmd: '.حب', desc: 'نسبة حب' },
+      { cmd: '.نسبه_غباء', desc: 'نسبة غباء' },
+      { cmd: '.نسبه_ذكاء', desc: 'نسبة ذكاء' },
+      { cmd: '.نسبه_هبد', desc: 'نسبة هبد' },
+      { cmd: '.زينو', desc: 'إفيه زينو' },
+      { cmd: '.عمك', desc: 'إفيه عمك' },
+      { cmd: '.بوت', desc: 'فحص البوت' },
+    ],
+  },
+};
+
+app.get('/api/commands-menu', (_req, res) => {
+  res.json({ categories: Object.values(COMMAND_CATEGORIES) });
+});
+
 app.get('/', (_req, res) => {
   const initialLinked = countSavedSessions();
   res.send(`<!doctype html>
@@ -2217,88 +2316,17 @@ app.get('/', (_req, res) => {
 
     <section id="commands" class="card">
       <div class="section-title">
-        <span>أقسام الأوامر (اضغط للنسخ)</span>
+        <span>قائمة الأوامر (اختار قسم لعرض أوامره)</span>
         <span class="vip-tag">VIP</span>
       </div>
-      <input id="cmdSearch" placeholder="ابحث عن أمر (مثال: .قول، .كراش، .بوت نام، xo)..." style="margin-bottom:10px;text-align:right;direction:rtl;">
-      <div class="cmd-grid">
-        <div class="cmd-box">
-          <h3>👑 أوامر البوت (.امر)</h3>
-          <div class="cmd-list">
-            <button class="cmd-chip" type="button" data-cmd=".قول انت عبيط ولا اي">.قول (فويس)</button>
-            <button class="cmd-chip" type="button" data-cmd=".شات افتح">.شات افتح</button>
-            <button class="cmd-chip" type="button" data-cmd=".شات اقفل">.شات اقفل</button>
-            <button class="cmd-chip" type="button" data-cmd=".اوامر">.اوامر</button>
-            <button class="cmd-chip" type="button" data-cmd=".امر">.امر</button>
-            <button class="cmd-chip" type="button" data-cmd=".وقف">.وقف</button>
-            <button class="cmd-chip" type="button" data-cmd=".بوت نام">.بوت نام</button>
-            <button class="cmd-chip" type="button" data-cmd=".بوت اصحي">.بوت اصحي</button>
-            <button class="cmd-chip" type="button" data-cmd=".بوت خاص">.بوت خاص</button>
-            <button class="cmd-chip" type="button" data-cmd=".فحص_مكتبات">.فحص_مكتبات</button>
-            <button class="cmd-chip" type="button" data-cmd=".حاله_كرتش">.حاله_كرتش</button>
-            <button class="cmd-chip" type="button" data-cmd=".mp3">.mp3</button>
-            <button class="cmd-chip" type="button" data-cmd=".رابط">.رابط</button>
-            <button class="cmd-chip" type="button" data-cmd=".ستيكر">.ستيكر</button>
-            <button class="cmd-chip" type="button" data-cmd=".استرجاع_رسائل">.استرجاع_رسائل</button>
-            <button class="cmd-chip" type="button" data-cmd=".استرجاع_صوره">.استرجاع_صوره</button>
-            <button class="cmd-chip" type="button" data-cmd=".استرجاع فيديو">.استرجاع فيديو</button>
-            <button class="cmd-chip" type="button" data-cmd=".فك">.فك</button>
-            <button class="cmd-chip" type="button" data-cmd="منشن">منشن</button>
-            <button class="cmd-chip" type="button" data-cmd=".زرف">.زرف</button>
-          </div>
+      <input id="cmdSearch" placeholder="ابحث عن أمر (مثال: استرجاع ريك، .قول، .كراش، xo)..." style="margin-bottom:10px;text-align:right;direction:rtl;">
+      <div id="catGrid" class="cmd-grid"></div>
+      <div id="catDrawer" style="display:none;margin-top:12px;background:#061428;border:1px solid rgba(186,230,253,0.55);border-radius:18px;padding:14px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
+          <strong id="drawerTitle" style="color:var(--sky-mist);font-size:14.5px;"></strong>
+          <button type="button" onclick="closeDrawer()" style="background:#0f294a;color:#fff;border:1px solid rgba(186,230,253,0.4);border-radius:10px;padding:4px 10px;cursor:pointer;font-family:inherit;font-weight:800;">إغلاق ✕</button>
         </div>
-        <div class="cmd-box">
-          <h3>💥 قسم الكراش</h3>
-          <div class="cmd-list">
-            <button class="cmd-chip" type="button" data-cmd=".طير 100">.طير</button>
-            <button class="cmd-chip" type="button" data-cmd=".كراش 30">.كراش</button>
-            <button class="cmd-chip" type="button" data-cmd=".كراش تدمير 20">.كراش تدمير</button>
-            <button class="cmd-chip" type="button" data-cmd=".كرتش 15">.كرتش</button>
-            <button class="cmd-chip" type="button" data-cmd=".كراتش 15">.كراتش</button>
-            <button class="cmd-chip" type="button" data-cmd=".رخامه 20">.رخامه</button>
-            <button class="cmd-chip" type="button" data-cmd=".رخامهه 100">.رخامهه</button>
-            <button class="cmd-chip" type="button" data-cmd=".رشق">.رشق</button>
-            <button class="cmd-chip" type="button" data-cmd=".رشقق">.رشقق</button>
-          </div>
-        </div>
-        <div class="cmd-box">
-          <h3>🎮 قسم الألعاب</h3>
-          <div class="cmd-list">
-            <button class="cmd-chip" type="button" data-cmd="xo">xo</button>
-            <button class="cmd-chip" type="button" data-cmd=".ممنوع">.ممنوع</button>
-            <button class="cmd-chip" type="button" data-cmd=".فيلم">.فيلم</button>
-            <button class="cmd-chip" type="button" data-cmd=".مافيا">.مافيا</button>
-            <button class="cmd-chip" type="button" data-cmd=".تصويت 1">.تصويت</button>
-            <button class="cmd-chip" type="button" data-cmd=".غاره">.غاره</button>
-            <button class="cmd-chip" type="button" data-cmd=".مبارزه">.مبارزه</button>
-            <button class="cmd-chip" type="button" data-cmd=".روليت_روسي">.روليت_روسي</button>
-            <button class="cmd-chip" type="button" data-cmd=".رهان_نرد">.رهان_نرد</button>
-            <button class="cmd-chip" type="button" data-cmd=".بروفايلي">.بروفايلي</button>
-            <button class="cmd-chip" type="button" data-cmd=".بنك">.بنك</button>
-            <button class="cmd-chip" type="button" data-cmd=".توب">.توب</button>
-            <button class="cmd-chip" type="button" data-cmd=".درع">.درع</button>
-            <button class="cmd-chip" type="button" data-cmd=".سرقه">.سرقه</button>
-          </div>
-        </div>
-        <div class="cmd-box">
-          <h3>😂 أوامر ترفيهية</h3>
-          <div class="cmd-list">
-            <button class="cmd-chip" type="button" data-cmd=".نكته">.نكته</button>
-            <button class="cmd-chip" type="button" data-cmd=".انصحني">.انصحني</button>
-            <button class="cmd-chip" type="button" data-cmd=".ديني">.ديني</button>
-            <button class="cmd-chip" type="button" data-cmd=".رعب">.رعب</button>
-            <button class="cmd-chip" type="button" data-cmd=".فضيحه">.فضيحه</button>
-            <button class="cmd-chip" type="button" data-cmd=".تحقيق">.تحقيق</button>
-            <button class="cmd-chip" type="button" data-cmd=".حظك">.حظك</button>
-            <button class="cmd-chip" type="button" data-cmd=".حب">.حب</button>
-            <button class="cmd-chip" type="button" data-cmd=".نسبه_غباء">.نسبه_غباء</button>
-            <button class="cmd-chip" type="button" data-cmd=".نسبه_ذكاء">.نسبه_ذكاء</button>
-            <button class="cmd-chip" type="button" data-cmd=".نسبه_هبد">.نسبه_هبد</button>
-            <button class="cmd-chip" type="button" data-cmd=".زينو">.زينو</button>
-            <button class="cmd-chip" type="button" data-cmd=".عمك">.عمك</button>
-            <button class="cmd-chip" type="button" data-cmd=".بوت">.بوت</button>
-          </div>
-        </div>
+        <div id="drawerList" style="display:grid;gap:7px;"></div>
       </div>
       <div id="cmdToast" class="status"></div>
     </section>
@@ -2555,27 +2583,83 @@ Link with phone number instead
       if (sec) observer.observe(sec);
     });
 
-    document.getElementById('cmdSearch')?.addEventListener('input', (e) => {
-      const q = e.target.value.trim().toLowerCase();
-      document.querySelectorAll('.cmd-box').forEach((box) => {
-        let anyVisible = false;
-        box.querySelectorAll('.cmd-chip').forEach((chip) => {
-          const match = !q || chip.textContent.toLowerCase().includes(q) || (chip.dataset.cmd || '').toLowerCase().includes(q);
-          chip.style.display = match ? '' : 'none';
-          if (match) anyVisible = true;
-        });
-        box.style.display = anyVisible ? '' : 'none';
+    let menuCategories = [];
+    function renderCategoryGrid(filterText = '') {
+      const grid = document.getElementById('catGrid');
+      if (!grid) return;
+      const q = filterText.trim().toLowerCase();
+      const filtered = menuCategories.filter((cat) => {
+        if (!q) return true;
+        if (cat.title.toLowerCase().includes(q)) return true;
+        return (cat.commands || []).some((c) => c.cmd.toLowerCase().includes(q) || c.desc.toLowerCase().includes(q));
       });
-    });
-
-    document.querySelectorAll('.cmd-chip').forEach((chip) => {
-      chip.addEventListener('click', async () => {
-        const cmd = chip.dataset.cmd || '';
-        try { await navigator.clipboard.writeText(cmd); } catch {}
-        const t = document.getElementById('cmdToast');
+      grid.innerHTML = filtered.map((cat) => \`
+        <button type="button" class="cmd-box" onclick="openCategory('\${cat.id}')" style="text-align:center;cursor:pointer;width:100%;transition:transform .14s ease,border-color .14s ease;">
+          <div style="font-size:26px;line-height:1.2;">\${cat.icon}</div>
+          <div style="font-size:14px;font-weight:900;color:#fff;margin-top:4px;">\${cat.title}</div>
+          <div style="font-size:12px;color:var(--sky-mist);margin-top:3px;">\${cat.count} أمر</div>
+        </button>
+      \`).join('');
+      if (q) {
+        const matches = [];
+        for (const cat of menuCategories) {
+          for (const item of cat.commands || []) {
+            if (item.cmd.toLowerCase().includes(q) || item.desc.toLowerCase().includes(q)) {
+              matches.push({ ...item, catTitle: cat.title });
+            }
+          }
+        }
+        if (matches.length) showDrawerList('نتائج البحث (' + matches.length + ')', matches);
+      }
+    }
+    function showDrawerList(title, items) {
+      const drawer = document.getElementById('catDrawer');
+      const dTitle = document.getElementById('drawerTitle');
+      const dList = document.getElementById('drawerList');
+      if (!drawer || !dTitle || !dList) return;
+      dTitle.textContent = title;
+      dList.innerHTML = items.map((it) => \`
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;background:#0b2342;border:1px solid rgba(125,211,252,0.35);border-radius:12px;padding:9px 12px;">
+          <div style="text-align:right;">
+            <strong style="color:#fff;font-size:13px;">\${it.cmd}</strong>
+            <div style="color:var(--muted);font-size:11px;">\${it.desc}</div>
+          </div>
+          <button type="button" onclick="copyCmd('\${it.cmd.replace(/'/g, "\\'")}', this)" style="background:#0284c7;color:#041122;border:0;border-radius:9px;padding:6px 11px;font-family:inherit;font-weight:900;font-size:11.5px;cursor:pointer;">نسخ</button>
+        </div>
+      \`).join('');
+      drawer.style.display = 'block';
+    }
+    function openCategory(catId) {
+      const cat = menuCategories.find((c) => c.id === catId);
+      if (!cat) return;
+      showDrawerList(cat.icon + ' ' + cat.title + ' (' + cat.count + ' أمر)', cat.commands || []);
+    }
+    function closeDrawer() {
+      const drawer = document.getElementById('catDrawer');
+      if (drawer) drawer.style.display = 'none';
+    }
+    async function copyCmd(cmd, btnEl) {
+      try { await navigator.clipboard.writeText(cmd); } catch {}
+      if (btnEl) {
+        const prev = btnEl.textContent;
+        btnEl.textContent = 'تم ✓';
+        setTimeout(() => (btnEl.textContent = prev), 1400);
+      }
+      const t = document.getElementById('cmdToast');
+      if (t) {
         t.textContent = 'تم نسخ الأمر: ' + cmd;
         setTimeout(() => (t.textContent = ''), 1800);
-      });
+      }
+    }
+    fetch('/api/commands-menu')
+      .then((r) => r.json())
+      .then((d) => {
+        menuCategories = d.categories || [];
+        renderCategoryGrid();
+      })
+      .catch(() => {});
+    document.getElementById('cmdSearch')?.addEventListener('input', (e) => {
+      renderCategoryGrid(e.target.value || '');
     });
 
     const f = document.getElementById('f');
