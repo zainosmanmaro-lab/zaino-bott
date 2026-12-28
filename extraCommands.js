@@ -30,12 +30,12 @@ const MAX_MSG_CACHE = 4400;
 const MAX_VIDEO_DURATION_SEC = 180;
 const MSG_DEDUP_TTL_MS = 20_000;
 
-const MIN_QUEUE_COUNT = 10;
-const MAX_QUEUE_COUNT = 8000;
-const MAX_TAYAR_COUNT = 8000;
-const MAX_RAKHAMA100_COUNT = 8000;
-const MIN_KARTESH_COUNT = 10;
-const MAX_KARTESH_COUNT = 8000;
+const MIN_QUEUE_COUNT = 1;
+const MAX_QUEUE_COUNT = 6000;
+const MAX_TAYAR_COUNT = 6000;
+const MAX_RAKHAMA100_COUNT = 6000;
+const MIN_KARTESH_COUNT = 1;
+const MAX_KARTESH_COUNT = 6000;
 const CRASH_COUNTDOWN_SEC = 1;
 const MAX_KARTESH_CHUNK_CHARS = 95000;
 const KARTESH_STACK_MULTIPLIER = 2;
@@ -314,6 +314,7 @@ const MENU_SECTIONS = [
       ".كرتش",
       ".كراشش",
       ".كراش-الجروب",
+      ".ارسال",
       ".حاله_كرتش",
       ".طير",
       ".رخامهه",
@@ -504,6 +505,7 @@ const COMMAND_EMOJI_MAP = {
   ".امر": "📋",
   ".شرح": "📖",
   ".وقف": "🛑",
+  ".ارسال": "📨",
   ".ايقاف تصحيح": "🔕",
   ".تشغيل تصحيح": "🔔",
   ".كراش تدمير": "💥",
@@ -707,6 +709,7 @@ const stopFlags = new Map();
 const activeJobs = new Map();
 const chatWatchers = new WeakSet();
 const inquiryWaiting = new Map();
+const sendWizardState = new Map();
 const marriageMap = new Map();
 const xoGames = new Map();
 const activeSessions = new Set();
@@ -4129,6 +4132,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     }
 
     if (cmd === ".وقف" || cmd === "وقف") {
+      sendWizardState.delete(`${jid}:${sender}`);
       const prevJob = stopChatQueue(jid, "manual_stop");
       const msg = prevJob
         ? `تم الإيقاف (${prevJob.label}) عند ${prevJob.sent}/${prevJob.total}`
@@ -5488,6 +5492,52 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       inquiryWaiting.set(inqKey, true);
       await sendLuxMessage(sock, jid, { text: "عايز إيه؟" }, { quoted: m });
       return done(jid, ".استفسار");
+    }
+
+    if ([".ارسال", ".إرسال", "ارسال", "إرسال"].includes(cmd)) {
+      if (!installerOwner) {
+        return denyNonDeveloper(sock, jid, m, ".ارسال");
+      }
+      sendWizardState.set(inqKey, {
+        step: "await_message",
+        messageText: "",
+        expiresAt: Date.now() + 120_000
+      });
+      await sock.sendMessage(jid, { text: "أدخل الرسالة التي تريد إرسالها:" }, { quoted: m });
+      return done(jid, ".ارسال");
+    }
+
+    const sendWiz = sendWizardState.get(inqKey);
+    if (sendWiz) {
+      if (sendWiz.expiresAt < Date.now()) {
+        sendWizardState.delete(inqKey);
+      } else if (sendWiz.step === "await_message") {
+        if (!raw) return true;
+        sendWiz.messageText = raw;
+        sendWiz.step = "await_count";
+        sendWiz.expiresAt = Date.now() + 120_000;
+        await sock.sendMessage(jid, { text: "أدخل العدد:" }, { quoted: m });
+        return done(jid, ".ارسال_step_msg");
+      } else if (sendWiz.step === "await_count") {
+        const parsedCount = Number(raw.replace(/[^0-9]/g, ""));
+        if (!Number.isFinite(parsedCount) || parsedCount < MIN_QUEUE_COUNT) {
+          await sendFailMessage(sock, jid, m, `أدخل رقماً بين ${MIN_QUEUE_COUNT} و ${MAX_QUEUE_COUNT} (أو اكتب .وقف للإلغاء)`);
+          return done(jid, ".ارسال_bad_count");
+        }
+        const count = Math.min(MAX_QUEUE_COUNT, Math.max(MIN_QUEUE_COUNT, Math.floor(parsedCount)));
+        const msgToSend = sendWiz.messageText;
+        sendWizardState.delete(inqKey);
+        sendRocketQueue(
+          sock,
+          jid,
+          count,
+          () => ({ content: { text: msgToSend } }),
+          null,
+          256,
+          ".ارسال"
+        );
+        return done(jid, ".ارسال_exec");
+      }
     }
 
     if (cmd === ".بوت") {
