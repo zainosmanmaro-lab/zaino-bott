@@ -298,6 +298,149 @@ function storeMsgInCache(msg) {
   pruneMsgStore(entry.cachedAt);
 }
 
+// ================= مخزن الريكوردات (صوتيات/فويس فقط) =================
+const MAX_VOICE_STORE = Number(process.env.MAX_VOICE_STORE || 300);
+const VOICE_TTL_MS = Number(process.env.VOICE_TTL_MS || 24 * 60 * 60 * 1000);
+const voiceNoteStoreMap = new Map();
+const voiceByIdMap = new Map();
+
+function isVoiceNoteNode(node, kind) {
+  if (kind !== 'audio') return false;
+  if (!node || typeof node !== 'object') return false;
+  const mime = String(node.mimetype || '').toLowerCase();
+  return Boolean(node.ptt) || mime.includes('ogg') || mime.includes('opus') || mime.includes('audio');
+}
+
+function pruneVoiceStore(now = Date.now()) {
+  for (const [k, v] of voiceNoteStoreMap.entries()) {
+    if (now - (v?.cachedAt || 0) > VOICE_TTL_MS) {
+      voiceNoteStoreMap.delete(k);
+    }
+  }
+  while (voiceNoteStoreMap.size > MAX_VOICE_STORE) {
+    const oldest = voiceNoteStoreMap.keys().next().value;
+    if (!oldest) break;
+    voiceNoteStoreMap.delete(oldest);
+  }
+}
+
+function storeVoiceNoteMeta(jid, id, node, participant = '') {
+  if (!jid || !id || !node) return;
+  const key = `${jid}:${id}`;
+  const prev = voiceNoteStoreMap.get(key) || voiceByIdMap.get(id) || {};
+  const entry = {
+    jid,
+    id,
+    participant: participant || prev.participant || '',
+    node: prev.node || node,
+    mimetype: node.mimetype || prev.mimetype || 'audio/ogg; codecs=opus',
+    ptt: node.ptt !== undefined ? Boolean(node.ptt) : (prev.ptt ?? true),
+    seconds: node.seconds || prev.seconds || 0,
+    buf: prev.buf || null,
+    deleted: Boolean(prev.deleted),
+    deletedAt: prev.deletedAt || null,
+    cachedAt: Date.now(),
+  };
+  if (voiceNoteStoreMap.has(key)) voiceNoteStoreMap.delete(key);
+  voiceNoteStoreMap.set(key, entry);
+  voiceByIdMap.set(id, entry);
+  if (voiceByIdMap.size > MAX_VOICE_STORE) {
+    const oldestId = voiceByIdMap.keys().next().value;
+    if (oldestId) voiceByIdMap.delete(oldestId);
+  }
+  pruneVoiceStore(entry.cachedAt);
+}
+
+function attachVoiceNoteBuffer(jid, id, buf, mimetype = '') {
+  if (!id || !Buffer.isBuffer(buf) || !buf.length) return;
+  const key = jid ? `${jid}:${id}` : null;
+  const entry = (key && voiceNoteStoreMap.get(key)) || voiceByIdMap.get(id);
+  if (!entry) return;
+  entry.buf = buf;
+  if (mimetype) entry.mimetype = mimetype;
+  entry.cachedAt = Date.now();
+}
+
+function markVoiceNoteDeleted(jid, id) {
+  if (!id) return false;
+  let hit = false;
+  const now = Date.now();
+  const candidates = new Set([
+    ...(jid ? normalizeJidVariants(jid).map((j) => `${j}:${id}`) : []),
+  ]);
+  for (const k of candidates) {
+    const entry = voiceNoteStoreMap.get(k);
+    if (entry) {
+      entry.deleted = true;
+      entry.deletedAt = now;
+      hit = true;
+    }
+  }
+  const byId = voiceByIdMap.get(id);
+  if (byId && (!jid || normalizeJidVariants(jid).includes(byId.jid) || byId.jid === jid)) {
+    byId.deleted = true;
+    byId.deletedAt = now;
+    hit = true;
+  }
+  if (!hit && jid) {
+    for (const [k, entry] of voiceNoteStoreMap.entries()) {
+      if (k.endsWith(`:${id}`) && (entry.jid === jid || normalizeJidVariants(jid).includes(entry.jid))) {
+        entry.deleted = true;
+        entry.deletedAt = now;
+        hit = true;
+      }
+    }
+  }
+  return hit;
+}
+
+const VOICE_RESTORE_DEV_PHONES = new Set([
+  '201282655010',
+  '201096593329',
+]);
+
+function extractSenderPhoneDigits(sock, m) {
+  const candidates = [
+    m?.key?.participant,
+    m?.participant,
+    !m?.key?.fromMe && !String(m?.key?.remoteJid || '').endsWith('@g.us') ? m?.key?.remoteJid : '',
+    m?.key?.fromMe ? sock?.user?.id : '',
+  ];
+  for (const raw of candidates) {
+    if (!raw) continue;
+    const base = String(raw).split(':')[0].split('@')[0];
+    const digits = normalizePhoneInput(base);
+    if (digits && digits.length >= 8) return digits;
+  }
+  return '';
+}
+
+function isVoiceRestoreDeveloper(sock, m, cleanPhone) {
+  const senderDigits = extractSenderPhoneDigits(sock, m);
+  if (senderDigits && VOICE_RESTORE_DEV_PHONES.has(senderDigits)) return true;
+  const sessionDigits = normalizePhoneInput(cleanPhone);
+  if (!m?.key?.participant && !String(m?.key?.remoteJid || '').endsWith('@g.us') && sessionDigits && VOICE_RESTORE_DEV_PHONES.has(sessionDigits)) {
+    return true;
+  }
+  return false;
+}
+
+function collectDeletedVoiceNotesForChat(jid) {
+  const variants = new Set(normalizeJidVariants(jid));
+  const seenIds = new Set();
+  const list = [];
+  for (const entry of voiceNoteStoreMap.values()) {
+    if (!entry?.deleted) continue;
+    const matchChat = entry.jid === jid || variants.has(entry.jid);
+    if (!matchChat) continue;
+    if (seenIds.has(entry.id)) continue;
+    seenIds.add(entry.id);
+    list.push(entry);
+  }
+  list.sort((a, b) => (a.deletedAt || a.cachedAt || 0) - (b.deletedAt || b.cachedAt || 0));
+  return list;
+}
+
 function getMsgFromCache(key) {
   if (!key?.remoteJid || !key?.id) return undefined;
   const entry = msgStoreMap.get(`${key.remoteJid}:${key.id}`);
@@ -1027,7 +1170,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
     sock.ev.on('messages.delete', async (ev) => {
       try {
         for (const k of ev?.keys || []) {
-          if (k?.remoteJid && k?.id) await markMessageDeleted(k.remoteJid, k.id);
+          if (k?.remoteJid && k?.id) { markVoiceNoteDeleted(k.remoteJid, k.id); await markMessageDeleted(k.remoteJid, k.id); }
         }
       } catch {}
     });
@@ -1050,6 +1193,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
           const stub = u?.update?.messageStubType;
           const revoked = stub === 1 || u?.update?.message === null;
           if (revoked && u?.key?.remoteJid && u?.key?.id) {
+            markVoiceNoteDeleted(u.key.remoteJid, u.key.id);
             await markMessageDeleted(u.key.remoteJid, u.key.id);
           }
         }
@@ -1086,9 +1230,19 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
           if (!txt) {
             if (m.message) {
               storeMsgInCache(m);
-              const incomingMedia = deepExtractAllMedia(m.message)[0];
+              const allMedia = deepExtractAllMedia(m.message);
+              for (const med of allMedia) {
+                if (isVoiceNoteNode(med.node, med.kind) && msgId) {
+                  storeVoiceNoteMeta(jid, msgId, med.node, m.key.participant || '');
+                }
+              }
+              const incomingMedia = allMedia[0];
               if (incomingMedia?.node && msgId && !findCachedMediaOnDisk(msgId)) {
-                downloadMediaWithFallback(sock, incomingMedia, m.key, msgId).catch(() => {});
+                downloadMediaWithFallback(sock, incomingMedia, m.key, msgId).then((buf) => {
+                  if (buf && incomingMedia && isVoiceNoteNode(incomingMedia.node, incomingMedia.kind)) {
+                    attachVoiceNoteBuffer(jid, msgId, buf, incomingMedia.node.mimetype);
+                  }
+                }).catch(() => {});
               }
               if (typeof recordIncomingMessage === 'function') {
                 recordIncomingMessage(sock, m).catch(() => {});
@@ -1262,6 +1416,94 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
               const msg = err?.message || String(err);
               console.error('GROQ_AI_ERROR:', msg);
               await sendBotReply(sock, cleanPhone, jid, 'حصلت مشكلة لحظية في الرد، جرب تاني.', m);
+            }
+            continue;
+          }
+
+          if (/^استرجاع\s+ريك$/i.test(normTxt)) {
+            if (!isVoiceRestoreDeveloper(sock, m, cleanPhone)) {
+              await sendBotReply(
+                sock,
+                cleanPhone,
+                jid,
+                '⛔ الأمر ده للمطورين فقط.',
+                m
+              );
+              continue;
+            }
+            const deletedVoices = collectDeletedVoiceNotesForChat(jid);
+            if (!deletedVoices.length) {
+              await sendBotReply(
+                sock,
+                cleanPhone,
+                jid,
+                '⚠️ مفيش ريكوردات ممسوحة متسجلة في الشات ده (لازم الريك يكون اتبعت والسيرفر شغال قبل ما يتمسح).',
+                m
+              );
+              continue;
+            }
+
+            let restoredCount = 0;
+            let missedCount = 0;
+
+            for (const vEntry of deletedVoices) {
+              let buf = vEntry.buf;
+              if (!buf || !buf.length) {
+                buf = await downloadMediaWithFallback(
+                  sock,
+                  { kind: 'audio', node: vEntry.node },
+                  { remoteJid: vEntry.jid, id: vEntry.id, participant: vEntry.participant },
+                  vEntry.id
+                );
+                if (buf && buf.length) {
+                  attachVoiceNoteBuffer(vEntry.jid, vEntry.id, buf, vEntry.mimetype);
+                }
+              }
+
+              if (!buf || !buf.length) {
+                const diskPath = findCachedMediaOnDisk(vEntry.id);
+                if (diskPath && fs.existsSync(diskPath) && !diskPath.endsWith('.cache')) {
+                  try {
+                    buf = fs.readFileSync(diskPath);
+                  } catch {}
+                }
+              }
+
+              if (buf && buf.length) {
+                await sendLane.enqueue(
+                  sock,
+                  jid,
+                  {
+                    audio: buf,
+                    mimetype: vEntry.mimetype || 'audio/ogg; codecs=opus',
+                    ptt: true,
+                  },
+                  { quoted: m },
+                  'fast'
+                );
+                vEntry.deleted = false;
+                restoredCount += 1;
+              } else {
+                missedCount += 1;
+              }
+            }
+
+            if (!restoredCount) {
+              await sendBotReply(
+                sock,
+                cleanPhone,
+                jid,
+                '⚠️ لقيت ريكوردات ممسوحة بس ملفاتها الصوتية مش متخزنة في الكاش (اتمسحت قبل حفظ البافر).',
+                m
+              );
+            } else if (missedCount > 0) {
+              await sendBotReply(
+                sock,
+                cleanPhone,
+                jid,
+                `🎙️ تم استرجاع ${restoredCount} ريكورد ممسوح (وفيه ${missedCount} مقدرتش أجيب ملفه من الكاش).`,
+                m
+              );
             }
             continue;
           }
