@@ -2695,7 +2695,7 @@ function saveData(data) {
   saveTimer = setTimeout(() => {
     saveTimer = null;
     flushSaveData();
-  }, 1);
+  }, 0);
 }
 
 function norm(s = "") {
@@ -3614,6 +3614,111 @@ function buildCommandsGuide() {
   return lines.join("\n");
 }
 
+
+// ── Turbo v7 Engine: Ultra Image Edit + Pro Video Edit + Instant Cache ──
+async function editImageUltraFfmpeg(buf, captionText = "") {
+  const safeCap = String(captionText || "")
+    .replace(/[:'\\]/g, " ")
+    .replace(/[\r\n]+/g, " ")
+    .trim()
+    .slice(0, 90);
+
+  const baseVf = [
+    "scale='min(1600,iw)':-2:flags=lanczos",
+    "eq=contrast=1.48:saturation=1.75:brightness=0.06:gamma=1.14",
+    "curves=preset=strong_contrast",
+    "colorbalance=rs=0.09:gs=-0.02:bs=0.11:rm=0.05:bm=0.07",
+    "unsharp=9:9:2.2:5:5:1.2",
+    "vignette=PI/4.5"
+  ];
+
+  if (safeCap) {
+    baseVf.push(
+      `drawbox=x=0:y=ih-110:w=iw:h=110:color=black@0.55:t=fill`,
+      `drawtext=text='${safeCap}':fontcolor=white:fontsize=34:x=(w-text_w)/2:y=ih-72:borderw=2:bordercolor=black@0.85`
+    );
+  }
+
+  try {
+    return await runFfmpegTemp(
+      ["-vf", baseVf.join(","), "-q:v", "2", "-frames:v", "1"],
+      buf,
+      "jpg",
+      "jpg"
+    );
+  } catch {
+    // Fallback without drawtext if fontconfig/freetype is not installed
+    const fallbackVf = [
+      "scale='min(1600,iw)':-2:flags=lanczos",
+      "eq=contrast=1.48:saturation=1.75:brightness=0.06:gamma=1.14",
+      "unsharp=7:7:1.8:5:5:1.0"
+    ].join(",");
+    return await runFfmpegTemp(
+      ["-vf", fallbackVf, "-q:v", "2", "-frames:v", "1"],
+      buf,
+      "jpg",
+      "jpg"
+    );
+  }
+}
+
+async function editVideoUltraFfmpeg(buf, customCaption = "") {
+  const safeCap = String(customCaption || "")
+    .replace(/[:'\\]/g, " ")
+    .replace(/[\r\n]+/g, " ")
+    .trim()
+    .slice(0, 80);
+
+  const vfParts = [
+    "scale='min(1280,iw)':-2:flags=lanczos",
+    "eq=contrast=1.62:saturation=1.95:brightness=0.08:gamma=1.16",
+    "curves=preset=strong_contrast",
+    "colorbalance=rs=0.11:gs=-0.02:bs=0.12:rm=0.06:bm=0.09",
+    "unsharp=9:9:2.4:5:5:1.25",
+    "vignette=PI/4.2"
+  ];
+
+  if (safeCap) {
+    vfParts.push(
+      `drawbox=x=0:y=ih-96:w=iw:h=96:color=black@0.5:t=fill`,
+      `drawtext=text='${safeCap}':fontcolor=white:fontsize=30:x=(w-text_w)/2:y=ih-62:borderw=2:bordercolor=black@0.85`
+    );
+  }
+
+  try {
+    return await runFfmpegTemp(
+      [
+        "-vf", vfParts.join(","),
+        "-af", "loudnorm,bass=g=5:f=110,treble=g=2.5:f=3500",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "17",
+        "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+        "-c:a", "aac", "-b:a", "192k"
+      ],
+      buf,
+      "mp4",
+      "mp4"
+    );
+  } catch {
+    const fallbackVf = [
+      "scale='min(1280,iw)':-2:flags=lanczos",
+      "eq=contrast=1.55:saturation=1.85:brightness=0.07:gamma=1.12",
+      "unsharp=7:7:2.0:5:5:1.1"
+    ].join(",");
+    return await runFfmpegTemp(
+      [
+        "-vf", fallbackVf,
+        "-af", "loudnorm",
+        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "20",
+        "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+        "-c:a", "aac", "-b:a", "160k"
+      ],
+      buf,
+      "mp4",
+      "mp4"
+    );
+  }
+}
+
 export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhone }) {
   const jid = jidStr(rawJid) || jidStr(m?.key?.remoteJid);
   if (!jid) {
@@ -4328,30 +4433,45 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       return done(jid, ".ازاله خلفيه");
     }
 
-    if (cmd === ".ايديت" || cmd.startsWith(".ايديت ") || cmd === "ايديت" || cmd.startsWith("ايديت ")) {
+    if (
+      cmd === ".ايديت" || cmd.startsWith(".ايديت ") ||
+      cmd === "ايديت" || cmd.startsWith("ايديت ") ||
+      cmd === ".ايديت صوره" || cmd.startsWith(".ايديت صوره ") ||
+      cmd === ".ايديت صورة" || cmd.startsWith(".ايديت صورة ") ||
+      cmd === "ايديت صوره" || cmd.startsWith("ايديت صوره ") ||
+      cmd === "ايديت صورة" || cmd.startsWith("ايديت صورة ")
+    ) {
+      const rawCap = raw
+        .replace(/^\.?ايديت(?:\s+صور[ةه])?\s*/i, "")
+        .trim();
+
+      if (quoted.image) {
+        sock.sendMessage(jid, { react: { text: "⚡", key: m.key } }).catch(() => {});
+        const buf = await downloadMediaBuffer(quoted.image, "image");
+        const editedImg = await editImageUltraFfmpeg(buf, rawCap);
+        const capText = rawCap ? `تم إيديت الصورة — ${rawCap}` : "تم إيديت الصورة بجودة خارقة وفلتر فخم";
+        await sock.sendMessage(
+          jid,
+          { image: editedImg, mimetype: "image/jpeg", caption: decorateLuxuryText(capText, "success") },
+          { quoted: m }
+        );
+        return done(jid, ".ايديت صوره");
+      }
+
       if (!quoted.video) {
-        await sendFailMessage(sock, jid, m, "يجب عمل ريبلاي على فيديو");
+        await sendFailMessage(sock, jid, m, "اعمل ريبلاي على صورة أو فيديو مع الأمر");
         return done(jid, ".ايديت");
       }
-      const customCaption = raw.replace(/^\.?ايديت\s*/i, "").trim();
-      await sendLuxMessage(sock, jid, { text: execBanner(".ايديت", "رفع جودة + مؤثرات + كابشن") }, { quoted: m });
+
+      sock.sendMessage(jid, { react: { text: "⚡", key: m.key } }).catch(() => {});
       const buf = await downloadMediaBuffer(quoted.video, "video");
-      const vf = [
-        "scale='min(1280,iw)':-2:flags=lanczos",
-        "eq=contrast=1.52:saturation=1.85:brightness=0.07:gamma=1.12",
-        "curves=preset=strong_contrast",
-        "colorbalance=rs=0.08:gs=-0.02:bs=0.10:rm=0.05:bm=0.08",
-        "unsharp=9:9:2.0:5:5:1.1",
-        "vignette=PI/4"
-      ].join(",");
-      const edited = await runFfmpegTemp(
-        ["-vf", vf, "-af", "loudnorm,bass=g=4:f=110", "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-c:a", "aac", "-b:a", "192k"],
-        buf,
-        "mp4",
-        "mp4"
+      const editedVid = await editVideoUltraFfmpeg(buf, rawCap);
+      const capText = rawCap ? `تم إيديت الفيديو — ${rawCap}` : "تم إيديت الفيديو بجودة خارقة وألوان واضحة";
+      await sock.sendMessage(
+        jid,
+        { video: editedVid, mimetype: "video/mp4", caption: decorateLuxuryText(capText, "success") },
+        { quoted: m }
       );
-      const capText = customCaption ? `تم الإيديت — ${customCaption}` : "تم الإيديت بجودة عالية";
-      await sock.sendMessage(jid, { video: edited, caption: decorateLuxuryText(capText, "success") }, { quoted: m });
       return done(jid, ".ايديت");
     }
 
@@ -5937,7 +6057,7 @@ export function applyTurboConnection(sock, opts = {}) {
 
 export function getTurboCommandsCatalog() {
   return {
-    version: "turbo-v5-max",
+    version: "turbo-v7-rocket",
     sections: MENU_SECTIONS.length,
     totalCommands: MENU_SECTIONS.reduce((acc, s) => acc + s.commands.length, 0),
     features: [
