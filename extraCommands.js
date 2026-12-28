@@ -642,6 +642,7 @@ const COMMAND_EMOJI_MAP = {
   ".غاره": "🏴‍☠️",
   ".مبارزه": "🤺",
   ".قبول": "🤝",
+  ".ستوب قبول": "🛑",
   ".رفض": "🙅",
   ".ضرب": "🥊",
   ".مراوغه": "🌀",
@@ -715,6 +716,78 @@ const movieGames = new Map();
 const duels = new Map();
 const mediaBufferCache = new Map();
 const mediaIdCache = new Map();
+const autoApproveGroups = new Map();
+
+async function approvePendingJoinRequests(sock, jid) {
+  const target = jidStr(jid);
+  if (!target || !target.endsWith("@g.us")) return 0;
+  let approved = 0;
+  try {
+    if (typeof sock?.groupRequestParticipantsList === "function") {
+      const pending = await sock.groupRequestParticipantsList(target).catch(() => []);
+      const jids = (Array.isArray(pending) ? pending : [])
+        .map((item) => jidStr(item?.jid || item?.participant || item))
+        .filter(Boolean);
+      if (jids.length && typeof sock?.groupRequestParticipantsUpdate === "function") {
+        await sock.groupRequestParticipantsUpdate(target, jids, "approve");
+        approved = jids.length;
+      }
+    }
+  } catch {}
+  return approved;
+}
+
+export function startAutoApproveGroup(sock, jid) {
+  const target = jidStr(jid);
+  if (!target || !target.endsWith("@g.us")) return null;
+  stopAutoApproveGroup(target);
+
+  const state = {
+    startedAt: Date.now(),
+    approvedCount: 0,
+    intervalId: null
+  };
+
+  const runOnce = async () => {
+    const count = await approvePendingJoinRequests(sock, target);
+    if (count > 0) state.approvedCount += count;
+  };
+
+  runOnce().catch(() => {});
+  state.intervalId = setInterval(() => {
+    runOnce().catch(() => {});
+  }, 10_000);
+  if (state.intervalId.unref) state.intervalId.unref();
+
+  autoApproveGroups.set(target, state);
+
+  if (sock?.ev && !sock.__zainoJoinReqBound) {
+    sock.__zainoJoinReqBound = true;
+    sock.ev.on("group.join-request", async (ev) => {
+      const gJid = jidStr(ev?.id || ev?.jid);
+      const reqState = autoApproveGroups.get(gJid);
+      if (!reqState) return;
+      const pJid = jidStr(ev?.participant);
+      if (!pJid || typeof sock?.groupRequestParticipantsUpdate !== "function") return;
+      try {
+        await sock.groupRequestParticipantsUpdate(gJid, [pJid], "approve");
+        reqState.approvedCount += 1;
+      } catch {}
+    });
+  }
+
+  return state;
+}
+
+export function stopAutoApproveGroup(jid) {
+  const target = jidStr(jid);
+  const state = autoApproveGroups.get(target);
+  if (!state) return false;
+  if (state.intervalId) clearInterval(state.intervalId);
+  autoApproveGroups.delete(target);
+  return true;
+}
+
 
 const FORBIDDEN_LETTERS = ["ا", "م", "ر", "س", "ل", "ن"];
 
@@ -1919,16 +1992,21 @@ async function tryLoadQuotedFromStore(sock, jid, stanzaId, participant) {
 
 
 function deepFindAnyViewOnceMedia(obj, depth = 0) {
-  if (!obj || typeof obj !== "object" || depth > 8) return null;
-  for (const k of ["imageMessage", "videoMessage", "audioMessage", "documentMessage"]) {
+  if (!obj || typeof obj !== "object" || depth > 10) return null;
+  for (const k of ["imageMessage", "videoMessage", "audioMessage", "documentMessage", "stickerMessage"]) {
     if (obj[k] && typeof obj[k] === "object") {
-      const kind = k === "imageMessage" ? "image" : k === "videoMessage" ? "video" : k === "audioMessage" ? "audio" : "document";
+      const kind =
+        k === "imageMessage" ? "image" :
+        k === "videoMessage" ? "video" :
+        k === "audioMessage" ? "audio" :
+        k === "stickerMessage" ? "sticker" : "document";
       return { kind, msg: obj[k] };
     }
   }
   const wrappers = [
     "message", "ephemeralMessage", "viewOnceMessage", "viewOnceMessageV2",
-    "viewOnceMessageV2Extension", "documentWithCaptionMessage", "editedMessage"
+    "viewOnceMessageV2Extension", "documentWithCaptionMessage", "editedMessage",
+    "associatedChildMessage"
   ];
   for (const w of wrappers) {
     if (obj[w] && typeof obj[w] === "object") {
@@ -1993,7 +2071,7 @@ async function unlockAnyViewOnceUltra(sock, jid, m, data, quoted) {
 
       ensureDirs();
       const id = stanzaId || `kashf_${Date.now()}`;
-      const extMap = { image: "jpg", video: "mp4", audio: "ogg", document: "bin" };
+      const extMap = { image: "jpg", video: "mp4", audio: "ogg", sticker: "webp", document: "bin" };
       const fp = path.join(CACHE_DIR, `${id}.${extMap[cand.kind] || "bin"}`);
       cacheMediaBuffer(fp, buf, id);
       await fs.promises.writeFile(fp, buf).catch(() => {});
@@ -2034,6 +2112,13 @@ async function unlockAnyViewOnceUltra(sock, jid, m, data, quoted) {
           mimetype: cleanMsg.mimetype || "application/octet-stream",
           fileName: cleanMsg.fileName || `viewonce_${id}`,
           caption: buildSingleRecoveryMessage("كشف ملف View Once", ["• النوع: مستند/ملف"])
+        }, { quoted: m });
+        return { ok: true };
+      }
+      if (cand.kind === "sticker") {
+        await sock.sendMessage(jid, {
+          sticker: buf,
+          mimetype: cleanMsg.mimetype || "image/webp"
         }, { quoted: m });
         return { ok: true };
       }
@@ -2610,7 +2695,7 @@ function saveData(data) {
   saveTimer = setTimeout(() => {
     saveTimer = null;
     flushSaveData();
-  }, 2);
+  }, 1);
 }
 
 function norm(s = "") {
@@ -4752,6 +4837,48 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       duels.delete(`${jid}:${sender}`);
       await sendLuxMessage(sock, jid, { text: "تم الرفض." }, { quoted: m });
       return done(jid, ".رفض");
+    }
+
+    if (cmd === ".ستوب قبول" || cmd === "ستوب قبول" || cmd === ".ايقاف قبول" || cmd === ".إيقاف قبول") {
+      if (!isGroup) {
+        await sendFailMessage(sock, jid, m, "الأمر مخصص للجروبات فقط");
+        return done(jid, ".ستوب قبول");
+      }
+      const stopped = stopAutoApproveGroup(jid);
+      await sendLuxMessage(
+        sock,
+        jid,
+        { text: stopped ? "🛑 تم إيقاف القبول التلقائي لطلبات الانضمام في هذا الجروب." : "القبول التلقائي غير مفعل في هذا الجروب." },
+        { quoted: m },
+        "success",
+        ".ستوب قبول"
+      );
+      return done(jid, ".ستوب قبول");
+    }
+
+    if (cmd === ".قبول" && !duels.has(`${jid}:${sender}`)) {
+      if (!isGroup) {
+        await sendFailMessage(sock, jid, m, "الأمر مخصص للجروبات فقط");
+        return done(jid, ".قبول");
+      }
+      const state = startAutoApproveGroup(sock, jid);
+      const immediate = await approvePendingJoinRequests(sock, jid);
+      if (state && immediate > 0) state.approvedCount += immediate;
+      await sendLuxMessage(
+        sock,
+        jid,
+        {
+          text: [
+            "✅ تم تفعيل القبول التلقائي لأي طلب انضمام للجروب.",
+            `• المقبولون الآن: ${immediate}`,
+            "• لإيقافه: *.ستوب قبول*"
+          ].join("\n")
+        },
+        { quoted: m },
+        "success",
+        ".قبول"
+      );
+      return done(jid, ".قبول");
     }
 
     if (cmd === ".قبول" && duels.has(`${jid}:${sender}`)) {
