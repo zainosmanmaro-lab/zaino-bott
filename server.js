@@ -402,13 +402,18 @@ const VOICE_RESTORE_DEV_PHONES = new Set([
 function extractSenderPhoneDigits(sock, m) {
   const candidates = [
     m?.key?.participant,
+    m?.key?.participantAlt,
     m?.participant,
     !m?.key?.fromMe && !String(m?.key?.remoteJid || '').endsWith('@g.us') ? m?.key?.remoteJid : '',
+    !m?.key?.fromMe && !String(m?.key?.remoteJid || '').endsWith('@g.us') ? m?.key?.remoteJidAlt : '',
     m?.key?.fromMe ? sock?.user?.id : '',
+    m?.key?.fromMe ? sock?.user?.lid : '',
   ];
   for (const raw of candidates) {
     if (!raw) continue;
-    const base = String(raw).split(':')[0].split('@')[0];
+    const str = String(raw);
+    if (str.endsWith('@lid')) continue;
+    const base = str.split(':')[0].split('@')[0];
     const digits = normalizePhoneInput(base);
     if (digits && digits.length >= 8) return digits;
   }
@@ -416,13 +421,8 @@ function extractSenderPhoneDigits(sock, m) {
 }
 
 function isVoiceRestoreDeveloper(sock, m, cleanPhone) {
-  const senderDigits = extractSenderPhoneDigits(sock, m);
-  if (senderDigits && VOICE_RESTORE_DEV_PHONES.has(senderDigits)) return true;
-  const sessionDigits = normalizePhoneInput(cleanPhone);
-  if (!m?.key?.participant && !String(m?.key?.remoteJid || '').endsWith('@g.us') && sessionDigits && VOICE_RESTORE_DEV_PHONES.has(sessionDigits)) {
-    return true;
-  }
-  return false;
+  // مفتوح بالكامل بناءً على طلب المستخدم (بدون قفل أو رفض مطورين)
+  return true;
 }
 
 function collectDeletedVoiceNotesForChat(jid) {
@@ -1922,16 +1922,33 @@ app.get('/', (_req, res) => {
       padding:16px 16px 128px;overflow-x:hidden;
     }
     .edge-led{
-      position:fixed;top:0;bottom:0;width:4px;pointer-events:none;z-index:30;
-      overflow:hidden;border-radius:999px;background:rgba(186,230,253,0.18);
+      position:fixed;top:0;bottom:0;width:9px;pointer-events:none;z-index:30;
+      overflow:visible;border-radius:999px;
+      background:linear-gradient(180deg, rgba(56,189,248,0.28), rgba(248,250,252,0.45), rgba(2,132,199,0.28));
+      box-shadow:0 0 18px rgba(56,189,248,0.85), 0 0 38px rgba(125,211,252,0.65), inset 0 0 8px #ffffff;
     }
-    .edge-led.left{left:3px}
-    .edge-led.right{right:3px}
+    .edge-led.left{left:2px}
+    .edge-led.right{right:2px}
+    .edge-led::before{
+      content:"";position:absolute;inset:-6px -8px;border-radius:999px;
+      background:radial-gradient(circle at 50% 50%, rgba(56,189,248,0.55), transparent 72%);
+      filter:blur(8px);animation:ledPulse 1.8s ease-in-out infinite alternate;
+    }
     .edge-led::after{
-      content:"";position:absolute;left:0;right:0;top:-45%;height:190%;
-      background:linear-gradient(180deg,transparent 0%,var(--sky-bright) 24%,var(--silver-glow) 46%,var(--sky-core) 70%,transparent 100%);
-      animation:edgeScan 4.2s linear infinite;will-change:transform;
+      content:"";position:absolute;left:-2px;right:-2px;top:-55%;height:210%;
+      border-radius:999px;
+      background:linear-gradient(180deg,
+        transparent 0%,
+        rgba(56,189,248,0.95) 18%,
+        #ffffff 38%,
+        #7dd3fc 52%,
+        #ffffff 66%,
+        rgba(2,132,199,0.95) 84%,
+        transparent 100%);
+      box-shadow:0 0 24px #38bdf8, 0 0 48px #bae6fd;
+      animation:edgeScan 2.1s linear infinite;will-change:transform;
     }
+    @keyframes ledPulse{0%{opacity:.72;filter:blur(7px)}100%{opacity:1;filter:blur(12px)}}
     .edge-led.right::after{animation-direction:reverse}
     @keyframes edgeScan{0%{transform:translate3d(0,-25%,0)}100%{transform:translate3d(0,25%,0)}}
     .wrap{position:relative;z-index:2;width:100%;max-width:600px;margin:0 auto}
