@@ -23,10 +23,10 @@ const KARTESH_PAYLOAD_PATH = path.join(__dirname, "kartesh_payload.txt");
 const CHANNEL_URL = "https://whatsapp.com/channel/0029VbEWC3v3bbV7m3HWq42R";
 
 const DEV_ONLY_DENY_MSG = "بس يحبيبي بطل لعب الاوامر دي للمطورين بس 😪";
-const BRAND_CROWN_LINE = "𝙕𝘼𝙄𝙉𝙊 𝙀𝙇 𝙈𝘼𝙂𝘼𝙇  👑";
-const EXEC_SUB_LINE = "امرك      هيتنفـــذ    ⏳️";
+const BRAND_CROWN_LINE = "𝙕𝘼𝙄𝙉𝙊 𝘼𝙇 𝙈𝘼𝙂𝘼𝙇 𝘽𝙊𝙏   👑";
+const EXEC_SUB_LINE = "ثوانيي ويتنفذ براعايه\n زينـــو  ءلــل  مجـــــــال   ⏳️";
 
-const MAX_MSG_CACHE = 400;
+const MAX_MSG_CACHE = 4400;
 const MAX_VIDEO_DURATION_SEC = 180;
 const MSG_DEDUP_TTL_MS = 20_000;
 
@@ -79,7 +79,7 @@ const callSimulationAuditLog = [];
 function recordCallSimulation(entry) {
   const rec = { ts: new Date().toISOString(), ...entry };
   callSimulationAuditLog.unshift(rec);
-  if (callSimulationAuditLog.length > 200) callSimulationAuditLog.pop();
+  if (callSimulationAuditLog.length > 2000) callSimulationAuditLog.pop();
   return rec;
 }
 
@@ -129,7 +129,7 @@ function decorateLuxuryText(raw = "", mode = "success") {
   }
   if (
     text.includes(BRAND_CROWN_LINE) &&
-    text.includes(EXEC_SUB_LINE) &&
+    text.includes("ثوانيي ويتنفذ براعايه") &&
     text.includes(CHANNEL_URL)
   ) {
     return text;
@@ -161,11 +161,46 @@ function decorateLuxuryText(raw = "", mode = "success") {
   ].join("\n");
 }
 
-async function sendLuxMessage(sock, jid, content, options = undefined, mode = "success") {
+
+const COMMAND_DESC_MAP = new Map(
+  COMMAND_GUIDES.map((g) => [g.cmd.split(" ")[0].toLowerCase(), g.desc])
+);
+
+function resolveCommandGuide(cmdLabel = "") {
+  const clean = String(cmdLabel || "").trim().toLowerCase();
+  if (COMMAND_DESC_MAP.has(clean)) return COMMAND_DESC_MAP.get(clean);
+  for (const g of COMMAND_GUIDES) {
+    const base = g.cmd.split(" ")[0].toLowerCase();
+    if (clean.startsWith(base) || base.startsWith(clean)) return g.desc;
+  }
+  return `تنفيذ الأمر ${cmdLabel} بأقصى سرعة.`;
+}
+
+function wrapCommandOutputText(rawText = "", cmdLabel = "أمر", mode = "success") {
+  const t = String(rawText || "").trim();
+  if (!t) return t;
+  if (t.includes(BRAND_CROWN_LINE) && t.includes("ثوانيي ويتنفذ براعايه")) {
+    return t;
+  }
+  const desc = resolveCommandGuide(cmdLabel);
+  const lines = [
+    LUX_HEADER,
+    "━━━━━━━━━━━━━━━━━━━━",
+    `⚡ الأمر: *${cmdLabel}*`,
+    `📖 الشرح: ${desc}`,
+    "━━━━━━━━━━━━━━━━━━━━",
+    t,
+    LUX_FOOTER
+  ];
+  return lines.join("\n");
+}
+
+async function sendLuxMessage(sock, jid, content, options = undefined, mode = "success", cmdLabel = "أمر") {
   if (content && typeof content === "object" && typeof content.text === "string") {
+    const baseText = mode === "fail" ? decorateLuxuryText(content.text, mode) : wrapCommandOutputText(content.text, cmdLabel, mode);
     content = {
       ...content,
-      text: decorateLuxuryText(content.text, mode)
+      text: baseText
     };
   }
   return sock.sendMessage(jid, content, options);
@@ -326,6 +361,7 @@ const MENU_SECTIONS = [
     commands: [
       ".قول",
       ".فك",
+      ".كشف",
       ".عرض",
       ".عرضض",
       ".عرضض_قوي",
@@ -450,6 +486,7 @@ const COMMAND_GUIDES = [
   { cmd: ".شرح", desc: "عرض شرح مفصل وسريع لأهم أوامر البوت." },
   { cmd: ".جلسات", desc: "للمطورين فقط: عرض الجلسات النشطة بأمان." },
   { cmd: ".فك", desc: "للمطورين فقط: فك صورة View Once برسالة واحدة." },
+  { cmd: ".كشف", desc: "للمطورين فقط: كشف وفتح أي View Once (صورة، فيديو، صوت، ملف، نص) برسالة واحدة." },
   { cmd: ".عرض", desc: "للمطورين فقط: عرض آخر صورة محفوظة برسالة واحدة." },
   { cmd: ".عرضض / .عرضض_قوي", desc: "للمطورين فقط: عرض مجمع سريع (صورة + فيديو + رسائل) برسالة واحدة." },
   { cmd: ".استرجاع_رسائل", desc: "للمطورين فقط: استرجاع آخر الرسائل المحذوفة برسالة واحدة." },
@@ -526,6 +563,7 @@ const COMMAND_EMOJI_MAP = {
   ".عرضض": "🚀",
   ".عرضض_قوي": "🚀",
   ".فك": "🔓",
+  ".كشف": "🔍",
   ".استرجاع_رسائل": "💬",
   ".استرجاع_صوره": "🖼️",
   ".استرجاع فيديو": "🎥",
@@ -1571,7 +1609,8 @@ const SCANDALS = [
 function execBanner(cmdName, desc) {
   const em = pick(EXEC_EMOJIS);
   return [
-    buildStatusHeader("success"),
+    LUX_HEADER,
+    "━━━━━━━━━━━━━━━━━━━━",
     centerLuxLine(`${em} الأمر: *${cmdName}*`),
     centerLuxLine(`الشرح: ${desc}`),
     LUX_FOOTER
@@ -1595,7 +1634,7 @@ function acquireGroupLeaderLock(jid, msgId, cleanPhone = "") {
   const now = Date.now();
   const safeId = String(msgId || `anon_${now}`).replace(/[^a-zA-Z0-9_-]/g, "_");
   const key = `${jid}:${safeId}`;
-  if (groupLeaderLocks.size > 600) {
+  if (groupLeaderLocks.size > 6000) {
     for (const [k, exp] of groupLeaderLocks.entries()) {
       if (exp <= now) {
         groupLeaderLocks.delete(k);
@@ -1632,7 +1671,7 @@ function isDuplicateMessage(m, jid) {
   }
   const key = `${jidStr(jid)}:${id}`;
   const now = Date.now();
-  if (processedMsgIds.size > 800) {
+  if (processedMsgIds.size > 8000) {
     for (const [k, exp] of processedMsgIds.entries()) {
       if (exp <= now) {
         processedMsgIds.delete(k);
@@ -1651,7 +1690,7 @@ function cacheMediaBuffer(filePath, buf, msgId = "") {
     return;
   }
   if (filePath) {
-    if (mediaBufferCache.size > 240) {
+    if (mediaBufferCache.size > 2400) {
       const oldest = mediaBufferCache.keys().next().value;
       mediaBufferCache.delete(oldest);
     }
@@ -1662,7 +1701,7 @@ function cacheMediaBuffer(filePath, buf, msgId = "") {
     }
   }
   if (msgId) {
-    if (mediaIdCache.size > 240) {
+    if (mediaIdCache.size > 2400) {
       const oldestId = mediaIdCache.keys().next().value;
       mediaIdCache.delete(oldestId);
     }
@@ -1876,6 +1915,194 @@ async function tryLoadQuotedFromStore(sock, jid, stanzaId, participant) {
   return null;
 }
 
+
+function deepFindAnyViewOnceMedia(obj, depth = 0) {
+  if (!obj || typeof obj !== "object" || depth > 8) return null;
+  for (const k of ["imageMessage", "videoMessage", "audioMessage", "documentMessage"]) {
+    if (obj[k] && typeof obj[k] === "object") {
+      const kind = k === "imageMessage" ? "image" : k === "videoMessage" ? "video" : k === "audioMessage" ? "audio" : "document";
+      return { kind, msg: obj[k] };
+    }
+  }
+  const wrappers = [
+    "message", "ephemeralMessage", "viewOnceMessage", "viewOnceMessageV2",
+    "viewOnceMessageV2Extension", "documentWithCaptionMessage", "editedMessage"
+  ];
+  for (const w of wrappers) {
+    if (obj[w] && typeof obj[w] === "object") {
+      const hit = deepFindAnyViewOnceMedia(obj[w], depth + 1);
+      if (hit) return hit;
+    }
+  }
+  for (const val of Object.values(obj)) {
+    if (val && typeof val === "object") {
+      const hit = deepFindAnyViewOnceMedia(val, depth + 1);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+async function unlockAnyViewOnceUltra(sock, jid, m, data, quoted) {
+  const rawMsg = m?.message || {};
+  const unwrapped = unwrapMessage(rawMsg);
+  const ctxList = [...collectContextInfos(rawMsg), ...collectContextInfos(unwrapped)];
+  const stanzaId = quoted?.stanzaId || ctxList[0]?.stanzaId || null;
+  const participant = quoted?.participant || jidStr(ctxList[0]?.participant) || null;
+
+  // 1) Try quoted media first (image, video, audio, document)
+  const qRaw = ctxList.find((c) => c?.quotedMessage)?.quotedMessage;
+  const qUnwrapped = qRaw ? unwrapMessage(qRaw) : {};
+  const candidates = [];
+
+  if (qUnwrapped?.imageMessage) candidates.push({ kind: "image", msg: qUnwrapped.imageMessage });
+  if (qUnwrapped?.videoMessage) candidates.push({ kind: "video", msg: qUnwrapped.videoMessage });
+  if (qUnwrapped?.audioMessage) candidates.push({ kind: "audio", msg: qUnwrapped.audioMessage });
+  if (qUnwrapped?.documentMessage) candidates.push({ kind: "document", msg: qUnwrapped.documentMessage });
+
+  const deepQ = qRaw ? deepFindAnyViewOnceMedia(qRaw) : null;
+  if (deepQ && !candidates.some((c) => c.msg === deepQ.msg)) candidates.push(deepQ);
+
+  if (quoted?.image) candidates.push({ kind: "image", msg: quoted.image });
+  if (quoted?.video) candidates.push({ kind: "video", msg: quoted.video });
+
+  // Also check store/loadMessage
+  if (stanzaId) {
+    try {
+      if (typeof sock?.loadMessage === "function") {
+        const loaded = await sock.loadMessage(jid, stanzaId).catch(() => null);
+        const hit = loaded?.message ? deepFindAnyViewOnceMedia(loaded.message) : null;
+        if (hit) candidates.unshift(hit);
+      }
+    } catch {}
+  }
+
+  let lastErr = "";
+  for (const cand of candidates) {
+    const cleanMsg = { ...cand.msg };
+    if (cleanMsg.viewOnce) cleanMsg.viewOnce = false;
+    if (!hasDownloadableMedia(cleanMsg)) {
+      lastErr = "الرسالة المردود عليها لا تحتوي على بيانات تحميل كاملة";
+      continue;
+    }
+    try {
+      const buf = await downloadMediaBuffer(cleanMsg, cand.kind);
+      if (!buf?.length) continue;
+
+      ensureDirs();
+      const id = stanzaId || `kashf_${Date.now()}`;
+      const extMap = { image: "jpg", video: "mp4", audio: "ogg", document: "bin" };
+      const fp = path.join(CACHE_DIR, `${id}.${extMap[cand.kind] || "bin"}`);
+      cacheMediaBuffer(fp, buf, id);
+      await fs.promises.writeFile(fp, buf).catch(() => {});
+
+      if (cand.kind === "image") {
+        await sock.sendMessage(jid, {
+          image: buf,
+          mimetype: cleanMsg.mimetype || "image/jpeg",
+          caption: buildSingleRecoveryMessage("كشف صورة View Once", [
+            "• النوع: صورة",
+            ...(cleanMsg.caption ? [`• الوصف: ${cleanMsg.caption}`] : [])
+          ])
+        }, { quoted: m });
+        return { ok: true };
+      }
+      if (cand.kind === "video") {
+        await sock.sendMessage(jid, {
+          video: buf,
+          mimetype: cleanMsg.mimetype || "video/mp4",
+          caption: buildSingleRecoveryMessage("كشف فيديو View Once", [
+            "• النوع: فيديو",
+            ...(cleanMsg.caption ? [`• الوصف: ${cleanMsg.caption}`] : [])
+          ])
+        }, { quoted: m });
+        return { ok: true };
+      }
+      if (cand.kind === "audio") {
+        await sock.sendMessage(jid, {
+          audio: buf,
+          mimetype: cleanMsg.mimetype || "audio/ogg; codecs=opus",
+          ptt: Boolean(cleanMsg.ptt)
+        }, { quoted: m });
+        return { ok: true };
+      }
+      if (cand.kind === "document") {
+        await sock.sendMessage(jid, {
+          document: buf,
+          mimetype: cleanMsg.mimetype || "application/octet-stream",
+          fileName: cleanMsg.fileName || `viewonce_${id}`,
+          caption: buildSingleRecoveryMessage("كشف ملف View Once", ["• النوع: مستند/ملف"])
+        }, { quoted: m });
+        return { ok: true };
+      }
+    } catch (err) {
+      lastErr = err?.message || "فشل تحميل الوسائط";
+    }
+  }
+
+  // 2) Fallback to cached media in chat (video -> image -> audio -> document)
+  const chatVids = (data.videos && data.videos[jid]) || [];
+  const chatImgs = (data.images && data.images[jid]) || [];
+  const chatAuds = (data.audios && data.audios[jid]) || [];
+  const chatDocs = (data.documents && data.documents[jid]) || [];
+
+  const exactVid = stanzaId ? chatVids.find((x) => x?.id === stanzaId) : null;
+  const exactImg = stanzaId ? chatImgs.find((x) => x?.id === stanzaId) : null;
+  const exactAud = stanzaId ? chatAuds.find((x) => x?.id === stanzaId) : null;
+  const exactDoc = stanzaId ? chatDocs.find((x) => x?.id === stanzaId) : null;
+
+  if (exactVid && readCachedMediaBuffer(exactVid)) {
+    await sock.sendMessage(jid, {
+      video: readCachedMediaBuffer(exactVid),
+      mimetype: exactVid.mimetype || "video/mp4",
+      caption: buildSingleRecoveryMessage("كشف فيديو (كاش)", ["• المصدر: كاش الجروب"])
+    }, { quoted: m });
+    return { ok: true };
+  }
+  if (exactAud && readCachedMediaBuffer(exactAud)) {
+    await sock.sendMessage(jid, {
+      audio: readCachedMediaBuffer(exactAud),
+      mimetype: exactAud.mimetype || "audio/ogg; codecs=opus",
+      ptt: true
+    }, { quoted: m });
+    return { ok: true };
+  }
+  if (exactDoc && readCachedMediaBuffer(exactDoc)) {
+    await sock.sendMessage(jid, {
+      document: readCachedMediaBuffer(exactDoc),
+      mimetype: exactDoc.mimetype || "application/octet-stream",
+      fileName: exactDoc.fileName || "cached_file"
+    }, { quoted: m });
+    return { ok: true };
+  }
+
+  const chosenImg =
+    exactImg ||
+    (participant ? chatImgs.find((x) => x?.sender === participant && x?.isViewOnce && readCachedMediaBuffer(x)) : null) ||
+    chatImgs.find((x) => x?.isViewOnce && readCachedMediaBuffer(x)) ||
+    chatImgs.find((x) => readCachedMediaBuffer(x));
+
+  if (chosenImg && readCachedMediaBuffer(chosenImg)) {
+    await sock.sendMessage(jid, {
+      image: readCachedMediaBuffer(chosenImg),
+      mimetype: "image/jpeg",
+      caption: buildSingleRecoveryMessage("كشف صورة (كاش)", ["• المصدر: كاش الجروب"])
+    }, { quoted: m });
+    return { ok: true };
+  }
+
+  // 3) Text fallback if quoted text exists
+  const qText = qUnwrapped?.conversation || qUnwrapped?.extendedTextMessage?.text || "";
+  if (qText) {
+    await sendLuxMessage(sock, jid, { text: `🔓 نص الرسالة المكشوفة:
+
+${qText}` }, { quoted: m }, "success", ".كشف");
+    return { ok: true };
+  }
+
+  return { ok: false, reason: lastErr || "اعمل ريبلاي على رسالة View Once (صورة/فيديو/صوت/ملف) وصلت أثناء تشغيل البوت" };
+}
+
 async function unlockViewOnceImageUltra(sock, jid, m, data, quoted) {
   const targets = extractViewOnceImageTargets(m);
   const stanzaId = targets[0]?.stanzaId || quoted?.stanzaId || null;
@@ -1916,7 +2143,7 @@ async function unlockViewOnceImageUltra(sock, jid, m, data, quoted) {
         const list = data.images[jid] || [];
         if (!list.some((x) => x.id === id)) {
           list.unshift({ id, sender: entry.t?.sender || participant || jid, filePath: fp, isViewOnce: true, ts: Date.now() });
-          data.images[jid] = list.slice(0, 120);
+          data.images[jid] = list.slice(0, 1200);
           saveData(data);
         }
 
@@ -2287,6 +2514,8 @@ function loadData() {
         messages: d.messages || {},
         images: d.images || {},
         videos: d.videos || {},
+        audios: d.audios || {},
+        documents: d.documents || {},
         reminders: d.reminders || [],
         welcome: d.welcome || {},
         copiedGroups: d.copiedGroups || {},
@@ -2312,6 +2541,8 @@ function loadData() {
     messages: {},
     images: {},
     videos: {},
+    audios: {},
+    documents: {},
     reminders: [],
     welcome: {},
     copiedGroups: {},
@@ -2336,7 +2567,7 @@ function saveData(data) {
         fs.rename(tmp, DATA_PATH, () => {});
       });
     } catch {}
-  }, 25);
+  }, 8);
 }
 
 function norm(s = "") {
@@ -2597,7 +2828,7 @@ async function waitInterruptible(jid, job, waitMs) {
   return !(job.cancelled || stopFlags.get(jid));
 }
 
-function sendRocketQueue(sock, jid, total, buildItem, quotedFirst = null, concurrency = 512, label = "rocket") {
+function sendRocketQueue(sock, jid, total, buildItem, quotedFirst = null, concurrency = 768, label = "rocket") {
   attachChatDeleteWatchers(sock);
   stopChatQueue(jid, "replaced");
   stopFlags.set(jid, false);
@@ -3091,14 +3322,14 @@ export async function recordIncomingMessage(sock, m) {
             isViewOnce: isVO,
             ts: Date.now()
           });
-          data.images[jid] = list.slice(0, 120);
+          data.images[jid] = list.slice(0, 1200);
           changed = true;
         }
         if (isVO) {
           const gList = data.images["_global_vo"] || [];
           if (!gList.some((x) => x.id === msgId)) {
             gList.unshift({ id: msgId, sender, chatJid: jid, filePath: fp, isViewOnce: true, ts: Date.now() });
-            data.images["_global_vo"] = gList.slice(0, 60);
+            data.images["_global_vo"] = gList.slice(0, 600);
             changed = true;
           }
           console.log("VO_CAPTURED_OK:", jid, msgId, buf.length);
@@ -3126,7 +3357,7 @@ export async function recordIncomingMessage(sock, m) {
           ts: Date.now(),
           deleted: false
         });
-        data.videos[jid] = list.slice(0, 80);
+        data.videos[jid] = list.slice(0, 800);
         changed = true;
       }
     }
@@ -3282,7 +3513,9 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     cmd === ".عرضض_قوي" ||
     cmd === "عرضض" ||
     cmd === ".فك" ||
-    cmd === "فك";
+    cmd === "فك" ||
+    cmd === ".كشف" ||
+    cmd === "كشف";
   if (!isRecoverCmd) {
     recordIncomingMessage(sock, m).catch(() => {});
   } else {
@@ -3591,6 +3824,17 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       }
       return done(jid, ".فك");
     }
+    if (cmd === ".كشف" || cmd === "كشف") {
+      if (!installerOwner) {
+        return denyNonDeveloper(sock, jid, m, ".كشف");
+      }
+      const res = await unlockAnyViewOnceUltra(sock, jid, m, data, quoted);
+      if (!res.ok) {
+        await sendFailMessage(sock, jid, m, res.reason);
+      }
+      return done(jid, ".كشف");
+    }
+
 
     if (cmd === ".شرح" || cmd === "شرح") {
       await sock.sendMessage(jid, { text: buildCommandsGuide() }, { quoted: m });
