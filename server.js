@@ -148,7 +148,7 @@ const mediaCache = new BoundedMediaCache({
 });
 
 class SafeSendLane {
-  constructor({ fastConcurrency = 10, bulkConcurrency = 14, batchGapMs = 15 } = {}) {
+  constructor({ fastConcurrency = 32, bulkConcurrency = 40, batchGapMs = 0 } = {}) {
     this.fastConcurrency = fastConcurrency;
     this.bulkConcurrency = bulkConcurrency;
     this.batchGapMs = batchGapMs;
@@ -225,7 +225,7 @@ class SafeSendLane {
             }
           })
         );
-        if (this.bulkQueue.length) {
+        if (this.bulkQueue.length && this.batchGapMs > 0) {
           await new Promise((r) => setTimeout(r, this.batchGapMs));
         }
       }
@@ -644,6 +644,58 @@ const runtimeOwners = new Set(
     .filter(Boolean)
 );
 const extraDataPath = path.resolve('./extraData.json');
+
+const autoApprovePath = path.resolve('./autoApproveState.json');
+function loadAutoApproveState() {
+  try {
+    if (fs.existsSync(autoApprovePath)) {
+      const d = JSON.parse(fs.readFileSync(autoApprovePath, 'utf8'));
+      return {
+        globalEnabled: Boolean(d?.globalEnabled),
+        groups: d?.groups && typeof d.groups === 'object' ? d.groups : {},
+      };
+    }
+  } catch {}
+  return { globalEnabled: false, groups: {} };
+}
+function saveAutoApproveState(state) {
+  try { writeJsonAtomic(autoApprovePath, state); } catch {}
+}
+function isGroupAutoApproveEnabled(groupJid) {
+  const st = loadAutoApproveState();
+  if (groupJid && Object.prototype.hasOwnProperty.call(st.groups, groupJid)) {
+    return Boolean(st.groups[groupJid]);
+  }
+  return Boolean(st.globalEnabled);
+}
+function setGroupAutoApprove(enabled, groupJid = '') {
+  const st = loadAutoApproveState();
+  if (groupJid && groupJid.endsWith('@g.us')) {
+    st.groups[groupJid] = Boolean(enabled);
+  } else {
+    st.globalEnabled = Boolean(enabled);
+    if (!enabled) {
+      for (const k of Object.keys(st.groups)) st.groups[k] = false;
+    }
+  }
+  saveAutoApproveState(st);
+  return st;
+}
+async function approvePendingJoinRequests(sock, groupJid) {
+  if (!sock || !groupJid || typeof sock.groupRequestParticipantsList !== 'function' || typeof sock.groupRequestParticipantsUpdate !== 'function') {
+    return 0;
+  }
+  try {
+    const list = await sock.groupRequestParticipantsList(groupJid);
+    const jids = (Array.isArray(list) ? list : []).map((x) => x?.jid || x?.participant || x).filter(Boolean);
+    if (!jids.length) return 0;
+    await sock.groupRequestParticipantsUpdate(groupJid, jids, 'approve');
+    return jids.length;
+  } catch {
+    return 0;
+  }
+}
+
 const sessionsDir = path.resolve(process.env.SESSION_DIR || './sessions');
 fs.mkdirSync(sessionsDir, { recursive: true });
 
@@ -1132,8 +1184,8 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
       browser: ['Ubuntu', 'Chrome', '22.04.4'],
       connectTimeoutMs: 60000,
       defaultQueryTimeoutMs: 60000,
-      keepAliveIntervalMs: 18000,
-      retryRequestDelayMs: 650,
+      keepAliveIntervalMs: 10000,
+      retryRequestDelayMs: 120,
       markOnlineOnConnect: false,
       syncFullHistory: false,
       getMessage: async (key) => getMsgFromCache(key),
@@ -1206,6 +1258,22 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
     });
 
     attachBotEvents(sock, cleanPhone);
+
+    sock.ev.on('group.join-request', async (ev) => {
+      try {
+        const items = Array.isArray(ev) ? ev : [ev];
+        for (const item of items) {
+          const groupJid = item?.id || item?.jid || item?.groupJid;
+          const participant = item?.participant || item?.jid;
+          if (!groupJid || !participant) continue;
+          if (!isGroupAutoApproveEnabled(groupJid)) continue;
+          if (typeof sock.groupRequestParticipantsUpdate === 'function') {
+            await sock.groupRequestParticipantsUpdate(groupJid, [participant], 'approve').catch(() => {});
+          }
+        }
+      } catch {}
+    });
+
 
     // SERVER_DIRECT_PING
     sock.ev.on('messages.upsert', async ({ messages, type }) => {
@@ -1284,6 +1352,38 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
           }
 
           const session = getAiSession(chatKey);
+
+
+          if (normTxt === '.قبول' || normTxt.startsWith('.قبول ')) {
+            const arg = normTxt.replace(/^\.قبول\s*/, '').trim();
+            const targetGroup = arg.endsWith('@g.us') ? arg : (jid.endsWith('@g.us') ? jid : '');
+            setGroupAutoApprove(true, targetGroup);
+            const approvedNow = targetGroup ? await approvePendingJoinRequests(sock, targetGroup) : 0;
+            await sendBotReply(
+              sock,
+              cleanPhone,
+              jid,
+              approvedNow > 0
+                ? `✅ تم تفعيل القبول التلقائي (.قبول) وتم قبول ${approvedNow} طلب معلق فوراً.`
+                : '✅ تم تفعيل القبول التلقائي (.قبول) — أي طلب انضمام جديد هيتقبل فوراً.',
+              m
+            );
+            continue;
+          }
+
+          if (normTxt === '.ستوب قبول' || normTxt.startsWith('.ستوب قبول ')) {
+            const arg = normTxt.replace(/^\.ستوب قبول\s*/, '').trim();
+            const targetGroup = arg.endsWith('@g.us') ? arg : (jid.endsWith('@g.us') ? jid : '');
+            setGroupAutoApprove(false, targetGroup);
+            await sendBotReply(
+              sock,
+              cleanPhone,
+              jid,
+              '⛔ تم إيقاف القبول التلقائي (.ستوب قبول).',
+              m
+            );
+            continue;
+          }
 
           if (normTxt === '.وقف') {
             sendLane.stopChat(jid);
@@ -1641,7 +1741,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
         } catch (e) {
           onCode(null, e?.message || 'فشل طلب كود الربط', 'error');
         }
-      }, 2200);
+      }, 600);
     }
 
     sock.ev.on('connection.update', ({ connection, lastDisconnect }) => {
@@ -1915,6 +2015,8 @@ const COMMAND_CATEGORIES = {
       { cmd: '.فك', desc: 'فك الميديا والرسائل' },
       { cmd: 'منشن', desc: 'منشن جماعي' },
       { cmd: '.زرف', desc: 'أمر زرف' },
+      { cmd: '.قبول', desc: 'قبول طلبات الجروب تلقائياً' },
+      { cmd: '.ستوب قبول', desc: 'إيقاف القبول التلقائي' },
     ],
   },
   crash: {
@@ -1979,6 +2081,19 @@ const COMMAND_CATEGORIES = {
     ],
   },
 };
+
+
+app.get('/api/auto-approve', (req, res) => {
+  const st = loadAutoApproveState();
+  res.json(st);
+});
+
+app.post('/api/auto-approve', (req, res) => {
+  const enabled = Boolean(req.body?.enabled);
+  const groupJid = String(req.body?.groupJid || '').trim();
+  const st = setGroupAutoApprove(enabled, groupJid);
+  res.json({ ok: true, state: st });
+});
 
 app.get('/api/commands-menu', (_req, res) => {
   res.json({ categories: Object.values(COMMAND_CATEGORIES) });
@@ -2320,7 +2435,17 @@ app.get('/', (_req, res) => {
         <span class="vip-tag">VIP</span>
       </div>
       <input id="cmdSearch" placeholder="ابحث عن أمر (مثال: استرجاع ريك، .قول، .كراش، xo)..." style="margin-bottom:10px;text-align:right;direction:rtl;">
-      <div id="catGrid" class="cmd-grid"></div>
+      
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px;background:#07172d;border:1px solid rgba(186,230,253,0.35);border-radius:14px;padding:10px;">
+        <label class="toggle-pill" style="margin:0;flex:1;min-width:220px;">
+          <input id="autoApproveChk" type="checkbox">
+          <span>قبول طلبات الانضمام تلقائياً (.قبول / .ستوب قبول)</span>
+        </label>
+        <button type="button" class="cta-sec" style="width:auto;padding:8px 12px;" onclick="selectAllCmds(true)">تحديد الكل</button>
+        <button type="button" class="cta-sec" style="width:auto;padding:8px 12px;" onclick="selectAllCmds(false)">إلغاء التحديد</button>
+        <button type="button" class="cta-sec" style="width:auto;padding:8px 12px;" onclick="copySelectedCmds()">نسخ المحدد</button>
+      </div>
+<div id="catGrid" class="cmd-grid"></div>
       <div id="catDrawer" style="display:none;margin-top:12px;background:#061428;border:1px solid rgba(186,230,253,0.55);border-radius:18px;padding:14px;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
           <strong id="drawerTitle" style="color:var(--sky-mist);font-size:14.5px;"></strong>
@@ -2651,6 +2776,54 @@ Link with phone number instead
         setTimeout(() => (t.textContent = ''), 1800);
       }
     }
+    
+    let selectedCmdSet = new Set();
+    function toggleCmdSelect(cmd, checked) {
+      if (checked) selectedCmdSet.add(cmd);
+      else selectedCmdSet.delete(cmd);
+    }
+    function selectAllCmds(flag) {
+      selectedCmdSet.clear();
+      if (flag) {
+        for (const cat of menuCategories) {
+          for (const it of cat.commands || []) selectedCmdSet.add(it.cmd);
+        }
+      }
+      const drawer = document.getElementById('catDrawer');
+      if (drawer && drawer.style.display !== 'none') {
+        const activeTitle = document.getElementById('drawerTitle')?.textContent || '';
+        const cat = menuCategories.find((c) => activeTitle.includes(c.title));
+        if (cat) showDrawerList(cat.icon + ' ' + cat.title + ' (' + cat.count + ' أمر)', cat.commands || []);
+      }
+      const t = document.getElementById('cmdToast');
+      if (t) t.textContent = flag ? 'تم تحديد كل الأوامر (' + selectedCmdSet.size + ')' : 'تم إلغاء التحديد';
+    }
+    async function copySelectedCmds() {
+      if (!selectedCmdSet.size) {
+        const t = document.getElementById('cmdToast');
+        if (t) t.textContent = 'اختر أمر أو أكتر بالـ Checkbox الأول';
+        return;
+      }
+      const text = [...selectedCmdSet].join('\n');
+      try { await navigator.clipboard.writeText(text); } catch {}
+      const t = document.getElementById('cmdToast');
+      if (t) t.textContent = 'تم نسخ ' + selectedCmdSet.size + ' أمر ✓';
+    }
+    fetch('/api/auto-approve').then((r) => r.json()).then((d) => {
+      const chk = document.getElementById('autoApproveChk');
+      if (chk) chk.checked = Boolean(d?.globalEnabled);
+    }).catch(() => {});
+    document.getElementById('autoApproveChk')?.addEventListener('change', async (e) => {
+      const enabled = Boolean(e.target.checked);
+      await fetch('/api/auto-approve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled })
+      }).catch(() => {});
+      const t = document.getElementById('cmdToast');
+      if (t) t.textContent = enabled ? 'تم تفعيل .قبول تلقائياً ✅' : 'تم إيقاف .ستوب قبول ⛔';
+    });
+
     fetch('/api/commands-menu')
       .then((r) => r.json())
       .then((d) => {
