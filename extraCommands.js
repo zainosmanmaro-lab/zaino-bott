@@ -162,10 +162,6 @@ function decorateLuxuryText(raw = "", mode = "success") {
 }
 
 
-const COMMAND_DESC_MAP = new Map(
-  COMMAND_GUIDES.map((g) => [g.cmd.split(" ")[0].toLowerCase(), g.desc])
-);
-
 function resolveCommandGuide(cmdLabel = "") {
   const clean = String(cmdLabel || "").trim().toLowerCase();
   if (COMMAND_DESC_MAP.has(clean)) return COMMAND_DESC_MAP.get(clean);
@@ -362,6 +358,7 @@ const MENU_SECTIONS = [
       ".قول",
       ".فك",
       ".كشف",
+      ".كشف_قوي",
       ".عرض",
       ".عرضض",
       ".عرضض_قوي",
@@ -498,6 +495,10 @@ const COMMAND_GUIDES = [
   { cmd: ".ستيكر / .ازاله خلفيه / .ايديت / .شيل", desc: "أدوات معالجة الصور والفيديو عبر FFmpeg." }
 ];
 
+const COMMAND_DESC_MAP = new Map(
+  COMMAND_GUIDES.map((g) => [g.cmd.split(" ")[0].toLowerCase(), g.desc])
+);
+
 const COMMAND_EMOJI_MAP = {
   ".اوامر": "📜",
   ".امر": "📋",
@@ -564,6 +565,7 @@ const COMMAND_EMOJI_MAP = {
   ".عرضض_قوي": "🚀",
   ".فك": "🔓",
   ".كشف": "🔍",
+  ".كشف_قوي": "🕵️‍♂️",
   ".استرجاع_رسائل": "💬",
   ".استرجاع_صوره": "🖼️",
   ".استرجاع فيديو": "🎥",
@@ -2076,10 +2078,13 @@ async function unlockAnyViewOnceUltra(sock, jid, m, data, quoted) {
     return { ok: true };
   }
 
+  const globalVo = (data.images && data.images["_global_vo"]) || [];
   const chosenImg =
     exactImg ||
+    (stanzaId ? globalVo.find((x) => x?.id === stanzaId) : null) ||
     (participant ? chatImgs.find((x) => x?.sender === participant && x?.isViewOnce && readCachedMediaBuffer(x)) : null) ||
     chatImgs.find((x) => x?.isViewOnce && readCachedMediaBuffer(x)) ||
+    globalVo.find((x) => x?.isViewOnce && readCachedMediaBuffer(x)) ||
     chatImgs.find((x) => readCachedMediaBuffer(x));
 
   if (chosenImg && readCachedMediaBuffer(chosenImg)) {
@@ -2089,6 +2094,28 @@ async function unlockAnyViewOnceUltra(sock, jid, m, data, quoted) {
       caption: buildSingleRecoveryMessage("كشف صورة (كاش)", ["• المصدر: كاش الجروب"])
     }, { quoted: m });
     return { ok: true };
+  }
+
+  // 2.5) Disk cache fallback for recent VO/media
+  const diskFallback = findDiskMediaByExt([".mp4", ".jpg", ".jpeg", ".webp"]);
+  if (diskFallback) {
+    const dBuf = readCachedMediaBuffer(diskFallback.fp);
+    if (dBuf?.length) {
+      if (diskFallback.fp.endsWith(".mp4")) {
+        await sock.sendMessage(jid, {
+          video: dBuf,
+          mimetype: "video/mp4",
+          caption: buildSingleRecoveryMessage("كشف فيديو قوي (أرشيف)", ["• المصدر: أرشيف الكاش المحلي"])
+        }, { quoted: m });
+        return { ok: true };
+      }
+      await sock.sendMessage(jid, {
+        image: dBuf,
+        mimetype: "image/jpeg",
+        caption: buildSingleRecoveryMessage("كشف صورة قوي (أرشيف)", ["• المصدر: أرشيف الكاش المحلي"])
+      }, { quoted: m });
+      return { ok: true };
+    }
   }
 
   // 3) Text fallback if quoted text exists
@@ -2554,19 +2581,35 @@ function loadData() {
   return memData;
 }
 
+let savePending = false;
+let saveWriting = false;
+
+function flushSaveData() {
+  if (saveWriting || !memData) return;
+  saveWriting = true;
+  savePending = false;
+  const tmp = `${DATA_PATH}.${process.pid}.tmp`;
+  const payload = JSON.stringify(memData);
+  fs.writeFile(tmp, payload, (err) => {
+    if (err) {
+      saveWriting = false;
+      if (savePending) flushSaveData();
+      return;
+    }
+    fs.rename(tmp, DATA_PATH, () => {
+      saveWriting = false;
+      if (savePending) flushSaveData();
+    });
+  });
+}
+
 function saveData(data) {
   memData = data;
-  if (saveTimer) {
-    return;
-  }
+  savePending = true;
+  if (saveTimer) return;
   saveTimer = setTimeout(() => {
     saveTimer = null;
-    try {
-      const tmp = `${DATA_PATH}.${process.pid}.tmp`;
-      fs.writeFile(tmp, JSON.stringify(memData), () => {
-        fs.rename(tmp, DATA_PATH, () => {});
-      });
-    } catch {}
+    flushSaveData();
   }, 8);
 }
 
@@ -2922,7 +2965,7 @@ async function downloadMediaBuffer(mediaMsg, type = "image") {
   const mime = String(mediaMsg.mimetype || "").toLowerCase();
   if (type === "image" || mime.startsWith("image/")) candidates.push("image");
   if (type === "video" || mime.startsWith("video/")) candidates.push("video");
-  for (const t of ["image", "video", "document"]) {
+  for (const t of ["image", "video", "audio", "document"]) {
     if (!candidates.includes(t)) candidates.push(t);
   }
   let lastErr = null;
@@ -3824,7 +3867,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       }
       return done(jid, ".فك");
     }
-    if (cmd === ".كشف" || cmd === "كشف") {
+    if (cmd === ".كشف" || cmd === "كشف" || cmd === ".كشف_قوي" || cmd === ".كشف قوي") {
       if (!installerOwner) {
         return denyNonDeveloper(sock, jid, m, ".كشف");
       }
