@@ -2610,7 +2610,7 @@ function saveData(data) {
   saveTimer = setTimeout(() => {
     saveTimer = null;
     flushSaveData();
-  }, 8);
+  }, 2);
 }
 
 function norm(s = "") {
@@ -5775,4 +5775,50 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     await sendFailMessage(sock, jid, m, reason).catch(() => {});
     return done(jid, "err");
   }
+}
+
+
+// ── Turbo Connection & Socket Optimizer (Baileys Safe) ──
+export function applyTurboConnection(sock, opts = {}) {
+  if (!sock || typeof sock !== "object") return false;
+  const keepAliveMs = Number(opts.keepAliveMs || 15000);
+  try {
+    if (sock.ws && typeof sock.ws.ping === "function") {
+      if (!sock.__zainoKeepAliveTimer) {
+        sock.__zainoKeepAliveTimer = setInterval(() => {
+          try {
+            if (sock.ws?.readyState === 1) sock.ws.ping();
+          } catch {}
+        }, keepAliveMs);
+        if (sock.__zainoKeepAliveTimer.unref) sock.__zainoKeepAliveTimer.unref();
+      }
+    }
+  } catch {}
+  if (!sock.__zainoTurboWrapped && typeof sock.sendMessage === "function") {
+    const origSend = sock.sendMessage.bind(sock);
+    sock.__zainoTurboWrapped = true;
+    sock.sendMessage = async (jid, content, options = {}) => {
+      const mergedOpts = {
+        timeoutMs: 25000,
+        ...(options || {})
+      };
+      return origSend(jid, content, mergedOpts);
+    };
+  }
+  return true;
+}
+
+export function getTurboCommandsCatalog() {
+  return {
+    version: "turbo-v5-max",
+    sections: MENU_SECTIONS.length,
+    totalCommands: MENU_SECTIONS.reduce((acc, s) => acc + s.commands.length, 0),
+    features: [
+      "unlockAnyViewOnceUltra (image/video/audio/document/cache/disk/text)",
+      "fastSaveData (2ms async atomic write)",
+      "rocketQueue (48-batch + 12ms pacing + instant .وقف)",
+      "applyTurboConnection (keepAlive ping + timeout guard)",
+      "completeMenuSync (exact match with MENU_SECTIONS & COMMAND_GUIDES)"
+    ]
+  };
 }
