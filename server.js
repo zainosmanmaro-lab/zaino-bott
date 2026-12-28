@@ -1,5 +1,9 @@
 import express from 'express';
-import makeWASocket, { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion } from '@whiskeysockets/baileys';
+import makeWASocket, {
+  useMultiFileAuthState,
+  DisconnectReason,
+  fetchLatestBaileysVersion,
+} from '@whiskeysockets/baileys';
 import fs from 'fs';
 import path from 'path';
 import pino from 'pino';
@@ -97,12 +101,166 @@ app.get('/assets/banner.jpg', (_req, res) => {
   fs.createReadStream(found.file).pipe(res);
 });
 
+// ================= كاش وسائط محدود (LRU) + طوابير آمنة =================
+const mediaCacheDir = path.resolve('./media_cache');
+fs.mkdirSync(mediaCacheDir, { recursive: true });
+
+class BoundedMediaCache {
+  constructor({ maxBytes = 64 * 1024 * 1024, cacheDir = null } = {}) {
+    this.maxBytes = maxBytes;
+    this.cacheDir = cacheDir;
+    this.totalBytes = 0;
+    this.map = new Map();
+  }
+
+  set(key, buf, filePath = null) {
+    if (!key || !Buffer.isBuffer(buf) || !buf.length) return;
+    const size = buf.length;
+    if (size > this.maxBytes) return;
+    if (this.map.has(key)) {
+      const prev = this.map.get(key);
+      this.totalBytes -= prev.size;
+      this.map.delete(key);
+    }
+    while (this.totalBytes + size > this.maxBytes && this.map.size > 0) {
+      const oldestKey = this.map.keys().next().value;
+      const oldest = this.map.get(oldestKey);
+      this.totalBytes -= oldest.size;
+      this.map.delete(oldestKey);
+    }
+    this.map.set(key, { buf, size, filePath });
+    this.totalBytes += size;
+  }
+
+  get(key) {
+    const entry = this.map.get(key);
+    if (!entry) return null;
+    this.map.delete(key);
+    this.map.set(key, entry);
+    return entry.buf;
+  }
+}
+
+const MAX_CACHE_MB = Number(process.env.MAX_CACHE_MB || 64);
+const mediaCache = new BoundedMediaCache({
+  maxBytes: Math.max(16, MAX_CACHE_MB) * 1024 * 1024,
+  cacheDir: mediaCacheDir,
+});
+
+class SafeSendLane {
+  constructor({ fastConcurrency = 10, bulkConcurrency = 14, batchGapMs = 15 } = {}) {
+    this.fastConcurrency = fastConcurrency;
+    this.bulkConcurrency = bulkConcurrency;
+    this.batchGapMs = batchGapMs;
+    this.fastQueue = [];
+    this.bulkQueue = [];
+    this.pausedChats = new Set();
+    this.drainingFast = false;
+    this.drainingBulk = false;
+  }
+
+  stopChat(jid) {
+    if (!jid) return;
+    this.pausedChats.add(jid);
+    this.fastQueue = this.fastQueue.filter((t) => t.jid !== jid);
+    this.bulkQueue = this.bulkQueue.filter((t) => t.jid !== jid);
+  }
+
+  allowChat(jid) {
+    if (!jid) return;
+    this.pausedChats.delete(jid);
+  }
+
+  enqueue(sock, jid, content, options = {}, priority = 'fast') {
+    if (!sock || !jid || this.pausedChats.has(jid)) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      const task = { sock, jid, content, options, resolve };
+      if (priority === 'bulk') {
+        this.bulkQueue.push(task);
+        this._drainBulk();
+      } else {
+        this.fastQueue.push(task);
+        this._drainFast();
+      }
+    });
+  }
+
+  async _drainFast() {
+    if (this.drainingFast) return;
+    this.drainingFast = true;
+    try {
+      while (this.fastQueue.length) {
+        const batch = this.fastQueue.splice(0, this.fastConcurrency);
+        await Promise.allSettled(
+          batch.map(async (t) => {
+            if (this.pausedChats.has(t.jid)) return t.resolve(null);
+            try {
+              const res = await t.sock.sendMessage(t.jid, t.content, t.options);
+              t.resolve(res);
+            } catch {
+              t.resolve(null);
+            }
+          })
+        );
+      }
+    } finally {
+      this.drainingFast = false;
+    }
+  }
+
+  async _drainBulk() {
+    if (this.drainingBulk) return;
+    this.drainingBulk = true;
+    try {
+      while (this.bulkQueue.length) {
+        const batch = this.bulkQueue.splice(0, this.bulkConcurrency);
+        await Promise.allSettled(
+          batch.map(async (t) => {
+            if (this.pausedChats.has(t.jid)) return t.resolve(null);
+            try {
+              const res = await t.sock.sendMessage(t.jid, t.content, t.options);
+              t.resolve(res);
+            } catch {
+              t.resolve(null);
+            }
+          })
+        );
+        if (this.bulkQueue.length) {
+          await new Promise((r) => setTimeout(r, this.batchGapMs));
+        }
+      }
+    } finally {
+      this.drainingBulk = false;
+    }
+  }
+}
+
+const sendLane = new SafeSendLane();
+
+// كاش مؤقت لبيانات الجروبات لتقليل ضغط الشبكة
+const groupMetaCache = new Map();
+const GROUP_META_TTL_MS = 5 * 60 * 1000;
+
+// Dedup للرسائل المكررة لمنع إعادة المعالجة
+const seenMsgIds = new Map();
+function isDuplicateMsg(id) {
+  if (!id) return false;
+  const now = Date.now();
+  const prev = seenMsgIds.get(id);
+  if (prev && now - prev < 15000) return true;
+  seenMsgIds.set(id, now);
+  if (seenMsgIds.size > 6000) {
+    const oldest = seenMsgIds.keys().next().value;
+    if (oldest) seenMsgIds.delete(oldest);
+  }
+  return false;
+}
+
+// ================= مخزن الرسائل =================
 const MAX_MSG_STORE = Number(process.env.MAX_MSG_STORE || 8000);
 const MSG_TTL_MS = Number(process.env.MSG_TTL_MS || 24 * 60 * 60 * 1000);
 const msgStoreMap = new Map();
 const msgByIdMap = new Map();
-const mediaCacheDir = path.resolve('./media_cache');
-fs.mkdirSync(mediaCacheDir, { recursive: true });
 
 function pruneMsgStore(now = Date.now()) {
   for (const [k, v] of msgStoreMap.entries()) {
@@ -189,7 +347,6 @@ function deepExtractAllMedia(rawMsg) {
   const walk = (node, depth = 0) => {
     if (!node || typeof node !== 'object' || depth > 12 || seen.has(node)) return;
     seen.add(node);
-
     const kinds = [
       ['imageMessage', 'image'],
       ['videoMessage', 'video'],
@@ -202,7 +359,6 @@ function deepExtractAllMedia(rawMsg) {
         roots.push({ kind, node: node[prop] });
       }
     }
-
     for (const v of Object.values(node)) {
       if (v && typeof v === 'object') walk(v, depth + 1);
     }
@@ -213,6 +369,7 @@ function deepExtractAllMedia(rawMsg) {
 
 function persistMediaToCache(id, kind, buf) {
   if (!id || !buf || !buf.length) return null;
+  mediaCache.set(id, buf);
   const extMap = { image: 'jpg', video: 'mp4', audio: 'ogg', sticker: 'webp', document: 'bin' };
   const ext = extMap[kind] || 'bin';
   const filePath = path.join(mediaCacheDir, `${id}.${ext}`);
@@ -227,6 +384,7 @@ function persistMediaToCache(id, kind, buf) {
 function findCachedMediaOnDisk(stanzaId, fallbackId) {
   const ids = [stanzaId, fallbackId].filter(Boolean);
   for (const id of ids) {
+    if (mediaCache.get(id)) return path.join(mediaCacheDir, `${id}.cache`);
     try {
       const files = fs.readdirSync(mediaCacheDir);
       const hit = files.find((f) => f.startsWith(id + '.'));
@@ -293,6 +451,9 @@ async function resolveTargetForFakPro(sock, jid, m) {
 
 async function downloadMediaWithFallback(sock, mediaInfo, fallbackKey, cacheId = '') {
   if (!mediaInfo?.node) return null;
+  const memHit = cacheId ? mediaCache.get(cacheId) : null;
+  if (memHit?.length) return memHit;
+
   const { kind, node } = mediaInfo;
   const { downloadContentFromMessage } = await import('@whiskeysockets/baileys');
 
@@ -330,7 +491,7 @@ const pairCooldown = new Map();
 const ipRateMap = new Map();
 const statusRateMap = new Map();
 const restartTimers = new Map();
-const loggedOutPhones = new Set(); // فقط لو المستخدم عمل تسجيل خروج فعلي (401/loggedOut)
+const loggedOutPhones = new Set();
 const aiChatSessions = new Map();
 const recentBotTexts = new Map();
 const runtimeOwners = new Set(
@@ -362,7 +523,6 @@ function maskPhone(digits) {
   return s.slice(0, 4) + '*'.repeat(Math.max(2, s.length - 7)) + s.slice(-3);
 }
 
-// استعادة الجلسة تلقائياً من SESSION_B64 أو WA_CREDS_B64 لو creds.json غير موجود
 function restoreCredsFromEnvIfNeeded(phone, authDir) {
   const credsPath = path.join(authDir, 'creds.json');
   if (fs.existsSync(credsPath)) return false;
@@ -451,6 +611,9 @@ setInterval(() => {
   for (const [k, v] of recentBotTexts.entries()) {
     if (now - (v?.lastTouch || 0) > maxIdle) recentBotTexts.delete(k);
   }
+  for (const [k, v] of groupMetaCache.entries()) {
+    if (now - (v?.ts || 0) > GROUP_META_TTL_MS) groupMetaCache.delete(k);
+  }
   for (const [ip, v] of ipRateMap.entries()) {
     if (now > (v?.resetAt || 0)) ipRateMap.delete(ip);
   }
@@ -521,7 +684,11 @@ function isEchoFromBot(key, m, txt) {
 
 async function sendBotReply(sock, cleanPhone, jid, text, quoted) {
   rememberBotText(`${cleanPhone}:${jid}`, text);
-  return sock.sendMessage(jid, { text }, quoted ? { quoted } : undefined).catch(() => {});
+  return sendLane.enqueue(sock, jid, { text }, quoted ? { quoted } : undefined, 'fast');
+}
+
+function isInstantFastCmd(normTxt) {
+  return ['ping', '!ping', '.بوت', '.اوامر', 'اوامر', 'معلومات'].includes(normTxt);
 }
 
 function sanitizeTtsText(text) {
@@ -660,9 +827,7 @@ async function askGeminiFallback(history, systemPrompt = ZAINO_SYSTEM_PROMPT) {
         headers: { 'Content-Type': 'application/json' },
         signal: AbortSignal.timeout(12000),
         body: JSON.stringify({
-          systemInstruction: {
-            parts: [{ text: systemPrompt }],
-          },
+          systemInstruction: { parts: [{ text: systemPrompt }] },
           contents,
           generationConfig: { temperature: 0.72, maxOutputTokens: 700 },
         }),
@@ -702,10 +867,7 @@ async function askGroqChat(history, systemPrompt = ZAINO_SYSTEM_PROMPT) {
           signal: AbortSignal.timeout(12000),
           body: JSON.stringify({
             model,
-            messages: [
-              { role: 'system', content: systemPrompt },
-              ...history,
-            ],
+            messages: [{ role: 'system', content: systemPrompt }, ...history],
             max_tokens: 700,
             temperature: 0.72,
           }),
@@ -753,10 +915,12 @@ function hasSavedCreds(cleanPhone) {
   return fs.existsSync(credsPath);
 }
 
-function scheduleSessionRestart(cleanPhone, delayMs = 20000, reasonCode = '') {
+function scheduleSessionRestart(cleanPhone, delayMs = 15000, reasonCode = '') {
   if (loggedOutPhones.has(cleanPhone)) return;
   if (restartTimers.has(cleanPhone)) return;
-  console.log(`SAFE_RESTART_QUEUED: ${maskPhone(cleanPhone)} code=${reasonCode || 'none'} in ${delayMs}ms`);
+  const jitter = Math.floor(Math.random() * 1500);
+  const finalDelay = delayMs + jitter;
+  console.log(`SAFE_RESTART_QUEUED: ${maskPhone(cleanPhone)} code=${reasonCode || 'none'} in ${finalDelay}ms`);
   const timer = setTimeout(() => {
     restartTimers.delete(cleanPhone);
     if (loggedOutPhones.has(cleanPhone)) return;
@@ -764,7 +928,7 @@ function scheduleSessionRestart(cleanPhone, delayMs = 20000, reasonCode = '') {
       console.error('SAFE_RESTART_ERR:', maskPhone(cleanPhone), err?.message || err);
       scheduleSessionRestart(cleanPhone, 60000, 'RETRY_ERR');
     });
-  }, delayMs);
+  }, finalDelay);
   timer.unref?.();
   restartTimers.set(cleanPhone, timer);
 }
@@ -825,11 +989,22 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
       browser: ['Ubuntu', 'Chrome', '22.04.4'],
       connectTimeoutMs: 60000,
       defaultQueryTimeoutMs: 60000,
-      keepAliveIntervalMs: 25000,
-      retryRequestDelayMs: 1000,
+      keepAliveIntervalMs: 18000,
+      retryRequestDelayMs: 650,
       markOnlineOnConnect: false,
       syncFullHistory: false,
       getMessage: async (key) => getMsgFromCache(key),
+      cachedGroupMetadata: async (jid) => {
+        const hit = groupMetaCache.get(jid);
+        if (hit && Date.now() - hit.ts < GROUP_META_TTL_MS) return hit.data;
+        try {
+          const meta = await sock.groupMetadata(jid);
+          if (meta) groupMetaCache.set(jid, { data: meta, ts: Date.now() });
+          return meta;
+        } catch {
+          return hit?.data || undefined;
+        }
+      },
     });
 
     attachChannelHook(sock);
@@ -869,7 +1044,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
             };
             storeMsgInCache(merged);
             if (typeof recordIncomingMessage === 'function') {
-              await recordIncomingMessage(sock, merged).catch(() => {});
+              recordIncomingMessage(sock, merged).catch(() => {});
             }
           }
           const stub = u?.update?.messageStubType;
@@ -882,6 +1057,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
     });
 
     sock.ev.on('group-participants.update', async (ev) => {
+      if (ev?.id) groupMetaCache.delete(ev.id);
       try { await handleGroupParticipantsEvent(sock, ev); } catch {}
     });
 
@@ -895,32 +1071,71 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
         try {
           if (!m?.key) continue;
           const jid = m.key.remoteJid || '';
+          const msgId = m.key.id || '';
 
-          if (m.message) {
-            storeMsgInCache(m);
-            const incomingMedia = deepExtractAllMedia(m.message)[0];
-            if (incomingMedia?.node && m.key?.id && !findCachedMediaOnDisk(m.key.id)) {
-              downloadMediaWithFallback(sock, incomingMedia, m.key, m.key.id).catch(() => {});
-            }
-          }
-          if (m.message && typeof recordIncomingMessage === 'function') {
-            try {
-              await recordIncomingMessage(sock, m);
-            } catch (err) {
-              console.error('RECORD_MEDIA_ERR:', jid, m.key.id, err?.message || err);
-            }
+          if (type === 'notify' && msgId && isDuplicateMsg(`${cleanPhone}:${jid}:${msgId}`)) {
+            continue;
           }
 
-          if (type !== 'notify') continue;
+          if (type !== 'notify') {
+            if (m.message) storeMsgInCache(m);
+            continue;
+          }
 
           const txt = getTextFromMessage(m);
-          if (!txt) continue;
+          if (!txt) {
+            if (m.message) {
+              storeMsgInCache(m);
+              const incomingMedia = deepExtractAllMedia(m.message)[0];
+              if (incomingMedia?.node && msgId && !findCachedMediaOnDisk(msgId)) {
+                downloadMediaWithFallback(sock, incomingMedia, m.key, msgId).catch(() => {});
+              }
+              if (typeof recordIncomingMessage === 'function') {
+                recordIncomingMessage(sock, m).catch(() => {});
+              }
+            }
+            continue;
+          }
 
           const chatKey = `${cleanPhone}:${jid}`;
           if (isEchoFromBot(chatKey, m, txt)) continue;
 
           const normTxt = normalizeCmdText(txt);
+
+          // رد فوري للأوامر السريعة قبل أي كاش أو تسجيل أو ميديا
+          if (isInstantFastCmd(normTxt)) {
+            if (normTxt === 'اوامر' || normTxt === '.اوامر') {
+              await sendBotReply(sock, cleanPhone, jid, 'الأوامر التجريبية شغالة:\n- .قول <نص>\n- ping\n- اوامر\n- معلومات', m);
+            } else if (normTxt === 'معلومات') {
+              await sendBotReply(sock, cleanPhone, jid, 'البوت شغال بأمان وبنظام إعادة الاتصال التلقائي الدائم ✅', m);
+            } else {
+              await sendBotReply(sock, cleanPhone, jid, 'DIRECT_OK ✅ ' + txt, m);
+            }
+            if (m.message) storeMsgInCache(m);
+            continue;
+          }
+
+          // تسجيل الكاش والميديا في الخلفية لعدم تعطيل الرد
+          if (m.message) {
+            storeMsgInCache(m);
+            const incomingMedia = deepExtractAllMedia(m.message)[0];
+            if (incomingMedia?.node && msgId && !findCachedMediaOnDisk(msgId)) {
+              downloadMediaWithFallback(sock, incomingMedia, m.key, msgId).catch(() => {});
+            }
+            if (typeof recordIncomingMessage === 'function') {
+              recordIncomingMessage(sock, m).catch((err) => {
+                console.error('RECORD_MEDIA_ERR:', jid, msgId, err?.message || err);
+              });
+            }
+          }
+
           const session = getAiSession(chatKey);
+
+          if (normTxt === '.وقف') {
+            sendLane.stopChat(jid);
+            await sendBotReply(sock, cleanPhone, jid, '⛔ تم إيقاف طوابير الشات ده فوراً.', m);
+            continue;
+          }
 
           const sayMatch = normTxt.match(/^\.قول(?:\s+([\s\S]+))?$/i);
           if (sayMatch) {
@@ -929,18 +1144,15 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
               await sendBotReply(sock, cleanPhone, jid, 'اكتب الكلام بعد الأمر، مثال: .قول انت عبيط ولا اي', m);
               continue;
             }
-
             try {
               const audioBuf = await fetchTtsAudioBuffer(phrase);
               if (!audioBuf?.length) throw new Error('EMPTY_TTS');
-              await sock.sendMessage(
+              await sendLane.enqueue(
+                sock,
                 jid,
-                {
-                  audio: audioBuf,
-                  mimetype: 'audio/mpeg',
-                  ptt: true,
-                },
-                { quoted: m }
+                { audio: audioBuf, mimetype: 'audio/mpeg', ptt: true },
+                { quoted: m },
+                'fast'
               );
             } catch (err) {
               console.error('SAY_TTS_ERR:', err?.message || err);
@@ -976,8 +1188,8 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
               'قائمة أوامريي:\n' +
                 '- .قول <أي جملة> (فويس)\n' +
                 '- .ai <سؤال أو بدون>\n' +
-                '- .شات افتح\n' +
-                '- .شات اقفل\n' +
+                '- .شات افتح / .شات اقفل\n' +
+                '- .وقف (إيقاف طوابير الشات)\n' +
                 '- .اوامر / اوامر\n' +
                 '- .بوت / ping\n' +
                 '- معلومات',
@@ -1054,14 +1266,6 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
             continue;
           }
 
-          if (txt === 'اوامر' || txt === '.اوامر') {
-            await sendBotReply(sock, cleanPhone, jid, 'الأوامر التجريبية شغالة:\n- .قول <نص>\n- ping\n- اوامر\n- معلومات', m);
-            continue;
-          }
-          if (txt === 'معلومات') {
-            await sendBotReply(sock, cleanPhone, jid, 'البوت شغال بأمان وبنظام إعادة الاتصال التلقائي الدائم ✅', m);
-            continue;
-          }
           if (/^(\.فك|فك|\.فك_ميديا|\.فك_الكل)(?:\s|$)/i.test(normTxt)) {
             const target = await resolveTargetForFakPro(sock, jid, m);
             const extraSnap = (() => {
@@ -1108,19 +1312,22 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
               );
               if (!buf || !buf.length) continue;
               if (cand.kind === 'image') {
-                await sock.sendMessage(jid, { image: buf, caption }, { quoted: m });
+                await sendLane.enqueue(sock, jid, { image: buf, caption }, { quoted: m }, 'fast');
               } else if (cand.kind === 'video') {
-                await sock.sendMessage(jid, { video: buf, caption }, { quoted: m });
+                await sendLane.enqueue(sock, jid, { video: buf, caption }, { quoted: m }, 'fast');
               } else if (cand.kind === 'audio') {
-                await sock.sendMessage(
+                await sendLane.enqueue(
+                  sock,
                   jid,
                   { audio: buf, mimetype: cand.node?.mimetype || 'audio/mp4', ptt: Boolean(cand.node?.ptt) },
-                  { quoted: m }
+                  { quoted: m },
+                  'fast'
                 );
               } else if (cand.kind === 'sticker') {
-                await sock.sendMessage(jid, { sticker: buf }, { quoted: m });
+                await sendLane.enqueue(sock, jid, { sticker: buf }, { quoted: m }, 'fast');
               } else {
-                await sock.sendMessage(
+                await sendLane.enqueue(
+                  sock,
                   jid,
                   {
                     document: buf,
@@ -1128,23 +1335,24 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
                     fileName: cand.node?.fileName || 'unlocked_file',
                     caption,
                   },
-                  { quoted: m }
+                  { quoted: m },
+                  'fast'
                 );
               }
               sentSomething = true;
               break;
             }
 
-            if (!sentSomething && extraMediaPath && fs.existsSync(extraMediaPath)) {
+            if (!sentSomething && extraMediaPath && fs.existsSync(extraMediaPath) && !extraMediaPath.endsWith('.cache')) {
               const diskBuf = fs.readFileSync(extraMediaPath);
               if (diskBuf.length > 0) {
                 const ext = path.extname(extraMediaPath).toLowerCase();
-                if (['.jpg', '.jpeg', '.png'].includes(ext)) await sock.sendMessage(jid, { image: diskBuf, caption }, { quoted: m });
-                else if (['.mp4', '.mov', '.mkv'].includes(ext)) await sock.sendMessage(jid, { video: diskBuf, caption }, { quoted: m });
+                if (['.jpg', '.jpeg', '.png'].includes(ext)) await sendLane.enqueue(sock, jid, { image: diskBuf, caption }, { quoted: m }, 'fast');
+                else if (['.mp4', '.mov', '.mkv'].includes(ext)) await sendLane.enqueue(sock, jid, { video: diskBuf, caption }, { quoted: m }, 'fast');
                 else if (['.ogg', '.mp3', '.m4a', '.opus'].includes(ext)) {
-                  await sock.sendMessage(jid, { audio: diskBuf, mimetype: 'audio/ogg; codecs=opus', ptt: true }, { quoted: m });
-                } else if (ext === '.webp') await sock.sendMessage(jid, { sticker: diskBuf }, { quoted: m });
-                else await sock.sendMessage(jid, { document: diskBuf, fileName: path.basename(extraMediaPath), caption }, { quoted: m });
+                  await sendLane.enqueue(sock, jid, { audio: diskBuf, mimetype: 'audio/ogg; codecs=opus', ptt: true }, { quoted: m }, 'fast');
+                } else if (ext === '.webp') await sendLane.enqueue(sock, jid, { sticker: diskBuf }, { quoted: m }, 'fast');
+                else await sendLane.enqueue(sock, jid, { document: diskBuf, fileName: path.basename(extraMediaPath), caption }, { quoted: m }, 'fast');
                 sentSomething = true;
               }
             }
@@ -1160,7 +1368,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
                 sock,
                 cleanPhone,
                 jid,
-                '⚠️ الرسالة دي وصلت من واتساب بدون mediaKey/مفاتيح تشفير في الـ payload (وده بيحصل في بعض رسائل View Once أو القديمة اللي وصلت قبل الاتصال)؛ لو الميديا وصلت بعد تشغيل السيرفر بتتسجل تلقائي في media_cache.',
+                '⚠️ الرسالة دي وصلت من واتساب بدون mediaKey/مفاتيح تشفير في الـ payload؛ لو الميديا وصلت بعد تشغيل السيرفر بتتسجل تلقائي في media_cache.',
                 m
               );
             }
@@ -1171,9 +1379,6 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
             if (await handleExtraCommands({ sock, m, jid, txt, cleanPhone })) continue;
           } catch (e) {
             console.error('EXTRA_CMD_ERR:', e?.message || e);
-          }
-          if (['ping', '!ping', '.بوت'].includes(txt)) {
-            await sendBotReply(sock, cleanPhone, jid, 'DIRECT_OK ✅ ' + txt, m);
           }
         } catch (msgErr) {
           console.error('MSG_HANDLER_ERR:', msgErr?.message || msgErr);
@@ -1193,7 +1398,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
         } catch (e) {
           onCode(null, e?.message || 'فشل طلب كود الربط', 'error');
         }
-      }, 2500);
+      }, 2200);
     }
 
     sock.ev.on('connection.update', ({ connection, lastDisconnect }) => {
@@ -1215,7 +1420,6 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
         }
         closeSocketSafely(sock);
 
-        // الحالة الوحيدة التي لا يُعاد فيها الاتصال: تسجيل خروج فعلي من واتساب (401 / loggedOut)
         if (statusCode === DisconnectReason.loggedOut || statusCode === 401) {
           console.warn('SESSION_LOGGED_OUT:', maskPhone(cleanPhone));
           loggedOutPhones.add(cleanPhone);
@@ -1232,7 +1436,6 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
         const nextRetries = (entry.retries || 0) + 1;
         const next408 = is408 ? (entry.count408 || 0) + 1 : 0;
 
-        // لو تكرر 408 كثيراً، نعمل تهدئة آمنة ثم نعيد الاتصال تلقائياً بدون إيقاف نهائي
         if (is408 && next408 >= MAX_408_BEFORE_COOLDOWN) {
           console.warn('SESSION_COOLDOWN_408:', maskPhone(cleanPhone), 'auto-retry in 5m');
           sessions.set(cleanPhone, {
@@ -1248,8 +1451,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
           return;
         }
 
-        // Backoff تصاعدي آمن يعيد الاتصال تلقائياً للأبد حتى يعود نشطاً على واتساب
-        const baseDelay = isConflict440 ? 35000 : is408 ? 20000 : 10000;
+        const baseDelay = isConflict440 ? 35000 : is408 ? 18000 : 9000;
         const delayMs = Math.min(5 * 60 * 1000, baseDelay * Math.pow(2, Math.max(0, nextRetries - 1)));
 
         sessions.set(cleanPhone, {
@@ -1304,7 +1506,7 @@ async function autoLoadSavedSessions() {
         console.error('AUTO_LOAD_ERR:', maskPhone(phone), err?.message || err);
       });
       loaded += 1;
-      await new Promise((r) => setTimeout(r, 3500));
+      await new Promise((r) => setTimeout(r, 3200));
     }
   } catch (e) {
     console.error('AUTO_LOAD_SCAN_ERR:', e?.message || e);
@@ -1314,34 +1516,32 @@ async function autoLoadSavedSessions() {
   return loaded;
 }
 
-// حارس دائم (ALWAYS-ON WATCHDOG): أي جلسة ليست open وليست loggedOut يُعاد تشغيلها تلقائياً
+// حارس دائم (ALWAYS-ON WATCHDOG)
 setInterval(() => {
   const now = Date.now();
-
-  // 1) فحص الجلسات الموجودة في الذاكرة
   for (const [phone, entry] of sessions.entries()) {
     if (loggedOutPhones.has(phone)) continue;
     if (entry.status === 'open' || entry.status === 'pairing') continue;
     if (entry.status === 'connecting' && now - (entry.updatedAt || 0) <= 150 * 1000) continue;
     if (restartTimers.has(phone) || startingLocks.has(phone)) continue;
-    if (now - (entry.updatedAt || 0) > 90 * 1000) {
+    if (now - (entry.updatedAt || 0) > 85 * 1000) {
       console.log('WATCHDOG_AUTO_RECONNECT:', maskPhone(phone), entry.status);
-      scheduleSessionRestart(phone, 12000, 'WATCHDOG');
+      scheduleSessionRestart(phone, 10000, 'WATCHDOG');
     }
   }
-
-  // 2) فحص أي جلسة محفوظة على القرص وسقطت من الذاكرة
   autoLoadSavedSessions().catch(() => {});
-}, 90 * 1000).unref();
+}, 85 * 1000).unref();
 
 app.get('/health', (_req, res) => {
   const state = summarizeSessionStates();
+  const memMb = Number((process.memoryUsage().rss / (1024 * 1024)).toFixed(1));
   res.json({
     ok: true,
     activeSessions: sessions.size,
     openSessions: state.openCount,
     backoffSessions: state.backoffCount,
     maxSessions: MAX_ACTIVE_SESSIONS,
+    rssMb: memMb,
     uptimeSec: Math.floor((Date.now() - SERVER_BOOT_AT) / 1000),
   });
 });
@@ -1450,16 +1650,15 @@ app.get('/', (_req, res) => {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>𝒁𝑨𝑰𝑵𝑶 𝑨𝑳𝑴𝑨𝑮𝑨𝑳 — SKY SILVER PRO</title>
+  <title>𝒁𝑨𝑰𝑵𝑶 𝑨𝑳𝑴𝑨𝑮𝑨𝑳 — SKY SILVER ULTRA</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
   <style>
     :root{
-      --bg:#06111f;
+      --bg:#050f1d;
       --surface:#0c1d33;
-      --card:rgba(13,31,56,0.84);
-      --sky-core:#1d4ed8;
+      --sky-core:#0284c7;
       --sky-bright:#38bdf8;
       --sky-mist:#bae6fd;
       --silver:#e2e8f0;
@@ -1474,167 +1673,170 @@ app.get('/', (_req, res) => {
     body{
       margin:0;min-height:100vh;font-family:'Cairo',system-ui,sans-serif;color:var(--text);
       background:
-        radial-gradient(circle at 15% 8%, rgba(56,189,248,0.28), transparent 36%),
-        radial-gradient(circle at 86% 14%, rgba(226,232,240,0.22), transparent 34%),
-        radial-gradient(circle at 50% 92%, rgba(29,78,216,0.26), transparent 42%),
-        linear-gradient(180deg, #07162a 0%, #050e1c 100%);
+        radial-gradient(ellipse at 14% 6%, rgba(56,189,248,0.34), transparent 40%),
+        radial-gradient(ellipse at 88% 12%, rgba(226,232,240,0.24), transparent 36%),
+        radial-gradient(ellipse at 50% 96%, rgba(2,132,199,0.32), transparent 48%),
+        linear-gradient(180deg, #071930 0%, #040c18 100%);
       padding:16px 16px 128px;overflow-x:hidden;
     }
     .edge-led{
       position:fixed;top:0;bottom:0;width:4px;pointer-events:none;z-index:30;
-      overflow:hidden;border-radius:999px;background:rgba(186,230,253,0.16);
+      overflow:hidden;border-radius:999px;background:rgba(186,230,253,0.18);
     }
     .edge-led.left{left:3px}
     .edge-led.right{right:3px}
     .edge-led::after{
       content:"";position:absolute;left:0;right:0;top:-45%;height:190%;
       background:linear-gradient(180deg,transparent 0%,var(--sky-bright) 24%,var(--silver-glow) 46%,var(--sky-core) 70%,transparent 100%);
-      animation:edgeScan 4.6s linear infinite;will-change:transform;
+      animation:edgeScan 4.2s linear infinite;will-change:transform;
     }
     .edge-led.right::after{animation-direction:reverse}
     @keyframes edgeScan{0%{transform:translate3d(0,-25%,0)}100%{transform:translate3d(0,25%,0)}}
     .wrap{position:relative;z-index:2;width:100%;max-width:600px;margin:0 auto}
     .ticker{
-      overflow:hidden;white-space:nowrap;background:rgba(9,24,44,0.88);
-      border:1px solid rgba(186,230,253,0.45);border-radius:999px;
-      padding:8px 16px;margin-bottom:13px;backdrop-filter:blur(12px);
-      box-shadow:0 0 24px rgba(56,189,248,0.2);
+      overflow:hidden;white-space:nowrap;background:rgba(8,23,44,0.9);
+      border:1px solid rgba(186,230,253,0.52);border-radius:999px;
+      padding:8px 16px;margin-bottom:13px;backdrop-filter:blur(14px);
+      box-shadow:0 0 28px rgba(56,189,248,0.25);
     }
-    .ticker-track{display:inline-block;padding-right:100%;animation:marquee 18s linear infinite;font-size:12.5px;font-weight:900;color:var(--sky-mist)}
+    .ticker-track{display:inline-block;padding-right:100%;animation:marquee 17s linear infinite;font-size:12.5px;font-weight:900;color:var(--sky-mist)}
     @keyframes marquee{0%{transform:translate3d(0,0,0)}100%{transform:translate3d(100%,0,0)}}
     .topbar{
       display:flex;align-items:center;justify-content:space-between;gap:10px;
-      background:linear-gradient(145deg, rgba(16,40,72,0.88), rgba(6,15,29,0.95));
-      border:1px solid rgba(186,230,253,0.4);border-radius:22px;
-      padding:11px 15px;margin-bottom:14px;backdrop-filter:blur(14px);
-      box-shadow:0 12px 32px rgba(2,10,23,0.55);
+      background:linear-gradient(145deg, rgba(18,46,82,0.92), rgba(5,13,26,0.96));
+      border:1px solid rgba(186,230,253,0.46);border-radius:22px;
+      padding:11px 15px;margin-bottom:14px;backdrop-filter:blur(16px);
+      box-shadow:0 14px 36px rgba(2,10,23,0.62);
     }
     .live-pill{
       display:inline-flex;align-items:center;gap:7px;
-      background:#08192e;border:1px solid rgba(56,189,248,0.55);
+      background:#07182d;border:1px solid rgba(56,189,248,0.65);
       color:var(--sky-mist);font-size:11.5px;font-weight:900;padding:6px 12px;border-radius:999px;
     }
-    .live-dot{width:8px;height:8px;border-radius:50%;background:var(--sky-bright);box-shadow:0 0 12px var(--sky-bright);animation:pulseDot 1.6s infinite}
-    @keyframes pulseDot{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.35);opacity:.65}}
+    .live-dot{width:8px;height:8px;border-radius:50%;background:#34d399;box-shadow:0 0 12px #34d399;animation:pulseDot 1.5s infinite}
+    @keyframes pulseDot{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.38);opacity:.65}}
     .brand-mini{display:flex;align-items:center;gap:10px;text-align:right}
     .brand-mini strong{display:block;font-size:15.5px;color:#fff;line-height:1.15}
     .brand-mini span{display:block;font-size:10px;color:var(--sky-mist);letter-spacing:1.2px;font-weight:800}
     .avatar{
-      width:50px;height:50px;border-radius:50%;overflow:hidden;
+      width:52px;height:52px;border-radius:50%;overflow:hidden;
       border:2px solid var(--silver-glow);background:var(--surface);
-      box-shadow:0 0 18px rgba(125,211,252,0.42);flex-shrink:0;
+      box-shadow:0 0 22px rgba(125,211,252,0.52);flex-shrink:0;
     }
     .avatar img{width:100%;height:100%;object-fit:cover;object-position:center 18%;display:block}
     .card{
       position:relative;
-      background:linear-gradient(165deg, rgba(16,42,76,0.88) 0%, rgba(6,15,30,0.96) 76%);
-      border-radius:24px;padding:19px 17px;margin-bottom:15px;
-      border:1px solid rgba(186,230,253,0.34);backdrop-filter:blur(14px);
-      box-shadow:0 18px 40px rgba(2,10,23,0.58), inset 0 1px 0 rgba(255,255,255,0.12);
+      background:linear-gradient(165deg, rgba(17,45,81,0.9) 0%, rgba(5,13,26,0.97) 78%);
+      border-radius:25px;padding:19px 17px;margin-bottom:15px;
+      border:1px solid rgba(186,230,253,0.38);backdrop-filter:blur(16px);
+      box-shadow:0 20px 44px rgba(2,10,23,0.62), inset 0 1px 0 rgba(255,255,255,0.16);
     }
     .hero-art{
-      width:100%;aspect-ratio:16/9;border-radius:20px;overflow:hidden;
-      border:1px solid rgba(226,232,240,0.62);margin-bottom:14px;
+      width:100%;aspect-ratio:16/9;border-radius:21px;overflow:hidden;
+      border:1px solid rgba(248,250,252,0.72);margin-bottom:14px;
       background:
-        linear-gradient(180deg, rgba(125,211,252,0.08) 0%, rgba(5,14,28,0.86) 100%),
+        linear-gradient(180deg, rgba(56,189,248,0.12) 0%, rgba(4,12,24,0.88) 100%),
         url('/assets/banner.jpg'),
         url('/assets/bg.jpg');
       background-size:cover;background-position:center 20%;
       position:relative;display:flex;align-items:flex-end;justify-content:space-between;gap:8px;padding:13px;
-      box-shadow:0 12px 28px rgba(56,189,248,0.18);
+      box-shadow:0 14px 32px rgba(56,189,248,0.25);
     }
     .hero-badge{
-      background:rgba(5,15,30,0.86);border:1px solid rgba(226,232,240,0.75);
+      background:rgba(5,15,30,0.88);border:1px solid rgba(248,250,252,0.78);
       color:var(--silver-glow);font-size:11px;font-weight:900;padding:5px 12px;border-radius:999px;
     }
     .slot-badge{
-      background:rgba(14,165,233,0.24);border:1px solid rgba(125,211,252,0.75);
-      color:#e0f2fe;font-size:11px;font-weight:900;padding:5px 12px;border-radius:999px;direction:ltr;
+      background:rgba(14,165,233,0.28);border:1px solid rgba(186,230,253,0.82);
+      color:#f0f9ff;font-size:11px;font-weight:900;padding:5px 12px;border-radius:999px;direction:ltr;
     }
     .crown-title{
       display:flex;align-items:center;justify-content:center;gap:8px;margin:0;
-      font-size:25px;font-weight:900;color:var(--silver-glow);
-      text-shadow:0 0 22px rgba(125,211,252,0.45);
+      font-size:26px;font-weight:900;
+      background:linear-gradient(90deg,#ffffff 0%,#bae6fd 50%,#e2e8f0 100%);
+      -webkit-background-clip:text;-webkit-text-fill-color:transparent;
+      filter:drop-shadow(0 0 18px rgba(125,211,252,0.38));
     }
     .subtitle{margin:8px 0 13px;text-align:center;font-size:13.2px;color:var(--muted);line-height:1.7}
     .guard-strip{display:flex;flex-wrap:wrap;gap:7px;justify-content:center;margin-bottom:14px}
     .guard-chip{
       font-size:11px;font-weight:800;padding:5px 11px;border-radius:999px;
-      background:rgba(10,27,50,0.92);border:1px solid rgba(186,230,253,0.48);color:var(--sky-mist);
+      background:rgba(10,27,50,0.94);border:1px solid rgba(186,230,253,0.5);color:var(--sky-mist);
     }
-    .guard-chip.emerald{background:rgba(6,78,59,0.38);border-color:rgba(16,185,129,0.65);color:#a7f3d0}
-    .guard-chip.warn{background:rgba(15,35,62,0.92);border-color:rgba(226,232,240,0.58);color:var(--silver-glow)}
+    .guard-chip.emerald{background:rgba(6,78,59,0.42);border-color:rgba(16,185,129,0.72);color:#a7f3d0}
+    .guard-chip.warn{background:rgba(15,35,62,0.94);border-color:rgba(248,250,252,0.62);color:var(--silver-glow)}
     .cta-main{
-      width:100%;padding:13px 16px;border:1px solid rgba(248,250,252,0.72);border-radius:16px;
-      font-family:inherit;font-size:15.5px;font-weight:900;cursor:pointer;color:#041122;
-      background:linear-gradient(135deg, #e0f2fe 0%, #7dd3fc 52%, #38bdf8 100%);
-      box-shadow:0 8px 26px rgba(56,189,248,0.35);transition:transform .16s ease, filter .16s ease;
+      width:100%;padding:13px 16px;border:1px solid rgba(255,255,255,0.82);border-radius:16px;
+      font-family:inherit;font-size:15.5px;font-weight:900;cursor:pointer;color:#031020;
+      background:linear-gradient(135deg, #f0f9ff 0%, #7dd3fc 48%, #0284c7 100%);
+      box-shadow:0 10px 28px rgba(56,189,248,0.4);transition:transform .16s ease, filter .16s ease;
     }
-    .cta-main:hover{filter:brightness(1.06);transform:translateY(-1px)}
+    .cta-main:hover{filter:brightness(1.07);transform:translateY(-1px)}
     .btn-row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
     .cta-sec{
-      width:100%;padding:10px 8px;border-radius:14px;border:1px solid rgba(186,230,253,0.34);
-      background:rgba(8,22,42,0.92);color:var(--silver-glow);font-family:inherit;font-size:12px;font-weight:800;cursor:pointer;
+      width:100%;padding:10px 8px;border-radius:14px;border:1px solid rgba(186,230,253,0.38);
+      background:rgba(8,22,42,0.94);color:var(--silver-glow);font-family:inherit;font-size:12px;font-weight:800;cursor:pointer;
       transition:border-color .15s ease, background .15s ease;
     }
-    .cta-sec:hover{border-color:var(--sky-bright);background:rgba(18,46,82,0.88)}
+    .cta-sec:hover{border-color:var(--sky-bright);background:rgba(18,46,82,0.92)}
     .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:15px}
     .stat{
-      background:linear-gradient(180deg, rgba(16,42,76,0.92), rgba(6,15,30,0.96));
-      border:1px solid rgba(186,230,253,0.32);border-radius:18px;padding:12px 6px;text-align:center;
+      background:linear-gradient(180deg, rgba(17,45,81,0.94), rgba(5,13,26,0.97));
+      border:1px solid rgba(186,230,253,0.36);border-radius:18px;padding:12px 6px;text-align:center;
+      box-shadow:0 8px 22px rgba(2,10,23,0.45);
     }
     .stat .val{font-size:17px;font-weight:900;color:var(--sky-mist);direction:ltr}
     .stat .lbl{font-size:10.5px;color:var(--muted);margin-top:2px}
     .section-title{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 11px;font-size:15.5px;font-weight:900;color:#fff}
-    .vip-tag{font-size:10.5px;padding:3px 10px;border-radius:999px;background:#0a2240;border:1px solid rgba(186,230,253,0.58);color:var(--sky-mist)}
+    .vip-tag{font-size:10.5px;padding:3px 10px;border-radius:999px;background:#0a2240;border:1px solid rgba(186,230,253,0.62);color:var(--sky-mist)}
     .tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
     .tab-btn{padding:10px;border-radius:13px;border:1px solid rgba(186,230,253,0.28);background:#08192f;color:var(--muted);font-family:inherit;font-weight:800;cursor:pointer}
     .tab-btn.active{background:linear-gradient(135deg,#0284c7,#38bdf8);color:#041122;border-color:var(--silver-glow)}
     .media-results{margin-top:10px;display:grid;gap:8px}
-    .track-item{display:flex;align-items:center;gap:10px;padding:10px;border-radius:15px;background:#08192f;border:1px solid rgba(186,230,253,0.24)}
+    .track-item{display:flex;align-items:center;gap:10px;padding:10px;border-radius:15px;background:#08192f;border:1px solid rgba(186,230,253,0.26)}
     .track-item img{width:46px;height:46px;border-radius:10px;object-fit:cover;flex-shrink:0}
     .track-meta{flex:1;min-width:0;text-align:right}
     .track-meta strong{display:block;font-size:12.5px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .track-meta span{display:block;font-size:11px;color:var(--muted)}
     .track-dl{padding:6px 11px;border-radius:10px;border:1px solid rgba(186,230,253,0.65);background:#0f2b4d;color:var(--sky-mist);font-size:11.5px;font-weight:800;text-decoration:none}
     .cmd-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
-    .cmd-box{background:rgba(7,20,38,0.92);border:1px solid rgba(186,230,253,0.24);border-radius:17px;padding:12px}
-    .cmd-box h3{margin:0 0 8px;font-size:13px;color:var(--sky-mist);border-bottom:1px solid rgba(186,230,253,0.3);padding-bottom:6px}
+    .cmd-box{background:rgba(7,20,38,0.94);border:1px solid rgba(186,230,253,0.26);border-radius:17px;padding:12px}
+    .cmd-box h3{margin:0 0 8px;font-size:13px;color:var(--sky-mist);border-bottom:1px solid rgba(186,230,253,0.32);padding-bottom:6px}
     .cmd-list{display:flex;flex-wrap:wrap;gap:6px}
-    .cmd-chip{background:#0f294a;border:1px solid rgba(125,211,252,0.42);color:#fff;font-size:11.5px;font-weight:700;padding:4px 9px;border-radius:10px;cursor:pointer;font-family:inherit;transition:all .14s ease}
+    .cmd-chip{background:#0f294a;border:1px solid rgba(125,211,252,0.45);color:#fff;font-size:11.5px;font-weight:700;padding:4px 9px;border-radius:10px;cursor:pointer;font-family:inherit;transition:all .14s ease}
     .cmd-chip:hover{border-color:var(--silver-glow);color:var(--sky-mist);transform:translateY(-1px)}
     label{display:block;font-size:12.5px;font-weight:800;color:var(--sky-mist);margin-bottom:6px}
-    input,select{width:100%;padding:12px 14px;border-radius:14px;background:#040d1b;color:#fff;border:1px solid rgba(186,230,253,0.32);font-size:15px;font-family:inherit;outline:none}
+    input,select{width:100%;padding:12px 14px;border-radius:14px;background:#040d1b;color:#fff;border:1px solid rgba(186,230,253,0.34);font-size:15px;font-family:inherit;outline:none}
     #phone{direction:ltr;text-align:center}
-    input:focus,select:focus{border-color:var(--sky-bright);box-shadow:0 0 0 3px rgba(56,189,248,0.2)}
+    input:focus,select:focus{border-color:var(--sky-bright);box-shadow:0 0 0 3px rgba(56,189,248,0.24)}
     .quick-opts{margin-top:9px}
-    .toggle-pill{display:flex;align-items:center;justify-content:center;gap:8px;padding:10px 14px;border-radius:13px;background:#0b2342;border:1px solid rgba(186,230,253,0.28);font-size:12.5px;font-weight:800;color:var(--silver-glow);cursor:pointer}
+    .toggle-pill{display:flex;align-items:center;justify-content:center;gap:8px;padding:10px 14px;border-radius:13px;background:#0b2342;border:1px solid rgba(186,230,253,0.3);font-size:12.5px;font-weight:800;color:var(--silver-glow);cursor:pointer}
     .toggle-pill input{width:auto;margin:0;accent-color:var(--sky-bright)}
     .session-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
-    .sess-btn,.sess-link{display:flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;padding:10px 8px;border-radius:13px;border:1px solid rgba(186,230,253,0.52);background:#08192f;color:var(--sky-mist);font-family:inherit;font-size:12px;font-weight:800;cursor:pointer}
-    .sess-link{border-color:rgba(248,250,252,0.65);background:linear-gradient(135deg,#0284c7,#38bdf8);color:#041122}
+    .sess-btn,.sess-link{display:flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;padding:10px 8px;border-radius:13px;border:1px solid rgba(186,230,253,0.55);background:#08192f;color:var(--sky-mist);font-family:inherit;font-size:12px;font-weight:800;cursor:pointer}
+    .sess-link{border-color:rgba(248,250,252,0.7);background:linear-gradient(135deg,#0284c7,#38bdf8);color:#041122}
     .status{margin-top:10px;min-height:20px;text-align:center;font-size:13px;color:var(--sky-mist);font-weight:700}
-    .code-box{display:none;margin-top:10px;padding:15px;border-radius:18px;background:#040d1b;border:1.5px dashed rgba(186,230,253,0.85);text-align:center}
+    .code-box{display:none;margin-top:10px;padding:15px;border-radius:18px;background:#040d1b;border:1.5px dashed rgba(186,230,253,0.88);text-align:center}
     .code{font-size:31px;font-weight:900;letter-spacing:5px;color:var(--silver-glow);direction:ltr;user-select:all}
     .ttl{margin-top:6px;font-size:12px;color:var(--muted);font-weight:700}
-    .copy-btn{margin-top:10px;width:100%;padding:10px 14px;border-radius:13px;border:1px solid rgba(186,230,253,0.75);background:#0f2b4d;color:#fff;font-family:inherit;font-size:13px;font-weight:800;cursor:pointer}
-    .guide-sheet{background:#07172d;border:1px solid rgba(186,230,253,0.24);border-radius:16px;padding:14px;font-size:13.5px;line-height:1.85;color:#fff;white-space:pre-line}
-    .channel-box{background:#07172d;border:1px solid rgba(186,230,253,0.48);border-radius:18px;padding:14px;font-size:12.5px;color:#fff;line-height:1.65}
+    .copy-btn{margin-top:10px;width:100%;padding:10px 14px;border-radius:13px;border:1px solid rgba(186,230,253,0.78);background:#0f2b4d;color:#fff;font-family:inherit;font-size:13px;font-weight:800;cursor:pointer}
+    .guide-sheet{background:#07172d;border:1px solid rgba(186,230,253,0.26);border-radius:16px;padding:14px;font-size:13.5px;line-height:1.85;color:#fff;white-space:pre-line}
+    .channel-box{background:#07172d;border:1px solid rgba(186,230,253,0.52);border-radius:18px;padding:14px;font-size:12.5px;color:#fff;line-height:1.65}
     .channel-box a{display:inline-block;margin-top:6px;color:var(--sky-mist);font-weight:800;text-decoration:none;word-break:break-all}
     .safe-marquee{
       margin-top:13px;overflow:hidden;white-space:nowrap;border-radius:15px;padding:9px 14px;
-      background:#07172d;border:1px solid rgba(16,185,129,0.38);
+      background:#07172d;border:1px solid rgba(16,185,129,0.42);
     }
-    .safe-marquee-track{display:inline-block;padding-right:100%;animation:marquee 18s linear infinite;font-size:12.5px;font-weight:900;color:#a7f3d0}
+    .safe-marquee-track{display:inline-block;padding-right:100%;animation:marquee 17s linear infinite;font-size:12.5px;font-weight:900;color:#a7f3d0}
     .dock{
       position:fixed;bottom:10px;left:50%;transform:translate3d(-50%,0,0);
       width:calc(100% - 26px);max-width:576px;z-index:20;
       display:grid;grid-template-columns:repeat(5,1fr);gap:4px;
-      background:rgba(7,19,37,0.94);border:1px solid rgba(186,230,253,0.48);border-radius:22px;padding:6px;
-      backdrop-filter:blur(14px);box-shadow:0 10px 28px rgba(2,10,23,0.72);
+      background:rgba(7,19,37,0.95);border:1px solid rgba(186,230,253,0.52);border-radius:22px;padding:6px;
+      backdrop-filter:blur(16px);box-shadow:0 12px 32px rgba(2,10,23,0.78);
     }
     .dock a,.dock button{text-decoration:none;border:0;background:transparent;font-family:inherit;cursor:pointer;color:var(--muted);font-size:10.5px;font-weight:800;text-align:center;padding:8px 2px;border-radius:14px}
-    .dock a.active{background:linear-gradient(135deg,#0284c7,#38bdf8);color:#041122;border:1px solid rgba(248,250,252,0.7)}
+    .dock a.active{background:linear-gradient(135deg,#0284c7,#38bdf8);color:#041122;border:1px solid rgba(248,250,252,0.75)}
     @media (max-width:480px){.cmd-grid,.btn-row,.session-actions{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}}
   </style>
 </head>
@@ -1644,33 +1846,33 @@ app.get('/', (_req, res) => {
 
   <div class="wrap">
     <div class="ticker">
-      <div class="ticker-track">❄️ بوت 𝒁𝑨𝑰𝑵𝑶 𝑨𝑳𝑴𝑨𝑮𝑨𝑳 • SKY SILVER PRO • ALWAYS-ON AUTO-RECONNECT • يرجع أكتف تلقائي لو فصل لحد تسجيل الخروج • ❄️</div>
+      <div class="ticker-track">⚡ بوت 𝒁𝑨𝑰𝑵𝑶 𝑨𝑳𝑴𝑨𝑮𝑨𝑳 • SKY SILVER ULTRA • SAFE QUEUE + LRU CACHE • يرجع أكتف تلقائي لو فصل لحد تسجيل الخروج • ⚡</div>
     </div>
 
     <div class="topbar">
-      <div class="live-pill"><span class="live-dot"></span><span id="pingPill">ONLINE • -- FPS • --ms</span></div>
+      <div class="live-pill"><span class="live-dot"></span><span id="pingPill">ULTRA • -- FPS • --ms</span></div>
       <div class="brand-mini">
         <div class="avatar"><img src="/assets/banner.jpg" alt="ZAINO" onerror="this.onerror=null;this.src='/assets/bg.jpg';"></div>
         <div>
           <strong>𝒁𝑨𝑰𝑵𝑶 𝑨𝑳𝑴𝑨𝑮𝑨𝑳</strong>
-          <span>SKY SILVER • ALWAYS-ON</span>
+          <span>SKY SILVER • ULTRA ENGINE</span>
         </div>
       </div>
     </div>
 
     <section id="home" class="card">
       <div class="hero-art">
-        <span class="hero-badge">❄️ ZAINO SKY SILVER PRO</span>
+        <span class="hero-badge">⚡ ZAINO SKY SILVER ULTRA</span>
         <span id="slotBadge" class="slot-badge">0 / ${MAX_ACTIVE_SESSIONS}</span>
       </div>
-      <h1 class="crown-title">❄️ 𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋</h1>
-      <p class="subtitle">بوتيي أمان اربط وانت متطمن يخويا — شغال <b>24/7</b> مع نظام إعادة اتصال تلقائي دائم: لو فصل لأي سبب بيرجع <b>Active</b> على واتساب لوحده بدون إعادة ربط لحد ما تعمل تسجيل خروج بنفسك.</p>
+      <h1 class="crown-title">⚡ 𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋</h1>
+      <p class="subtitle">بوتيي أمان اربط وانت متطمن يخويا — شغال <b>24/7</b> بطوابير آمنة وكاش ذكي وسرعة استجابة عالية: لو فصل لأي سبب بيرجع <b>Active</b> على واتساب لوحده بدون إعادة ربط لحد ما تعمل تسجيل خروج بنفسك.</p>
       <div class="guard-strip">
         <span class="guard-chip emerald">♻️ Auto-Reconnect Always-On</span>
-        <span class="guard-chip">🛡️ 408/440 Shield</span>
+        <span class="guard-chip">🛡️ 408/440 + SafeLane</span>
         <span id="openChip" class="guard-chip warn">OPEN: 0 • RETRY: 0</span>
       </div>
-      <button class="cta-main" type="button" onclick="goPair()">❄️ ابدأ التنصيب الآن</button>
+      <button class="cta-main" type="button" onclick="goPair()">⚡ ابدأ التنصيب الآن</button>
       <div class="btn-row">
         <button class="cta-sec" type="button" onclick="document.getElementById('media').scrollIntoView({behavior:'smooth'})">🎵 تحميل أغاني</button>
         <a class="cta-sec" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="${BOT_FOOTER}" target="_blank" rel="noopener">📢 قناة الواتساب</a>
@@ -2064,7 +2266,7 @@ Link with phone number instead
         const pingStat = document.getElementById('pingStat');
         const ownersCount = document.getElementById('ownersCount');
         const openChip = document.getElementById('openChip');
-        if (pill) pill.textContent = 'ONLINE • ' + (currentFps || '--') + ' FPS • ' + ms + 'ms';
+        if (pill) pill.textContent = 'ULTRA • ' + (currentFps || '--') + ' FPS • ' + ms + 'ms';
         if (pingStat) pingStat.textContent = ms + 'ms';
         if (ownersCount && typeof d.ownersCount === 'number') ownersCount.textContent = d.ownersCount;
         if (openChip) openChip.textContent = 'OPEN: ' + (d.openSessions || 0) + ' • RETRY: ' + (d.backoffSessions || 0);
