@@ -82,12 +82,8 @@ function attachChannelHook(sock) {
     if (payload && typeof payload === 'object' && typeof payload.text === 'string') {
       const body = payload.text.trim();
       if (body) {
-        const top = body.startsWith(BOT_HEADER) ? '' : BOT_HEADER + '
-
-';
-        const bottom = body.endsWith(BOT_FOOTER) ? '' : '
-
-' + BOT_FOOTER;
+        const top = body.startsWith(BOT_HEADER) ? '' : BOT_HEADER + '\n\n';
+        const bottom = body.endsWith(BOT_FOOTER) ? '' : '\n\n' + BOT_FOOTER;
         const mergedContext = buildViewChannelContext(payload.contextInfo || opts?.contextInfo || {});
         payload = {
           ...payload,
