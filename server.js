@@ -21,10 +21,6 @@ const execFileAsync = promisify(execFile);
 const require = createRequire(import.meta.url);
 const { attachBotEvents } = require('./botHandler.js');
 
-const ZAINO_SYSTEM_PROMPT =
-  (process.env.ZAINO_SYSTEM_PROMPT || '').trim() ||
-  'أنت مساعد ذكي باسم زينو (ZAINO BOT). رد بالعربية بوضوح وسرعة واختصار مفيد.';
-
 // حراس منع إسقاط السيرفر بسبب 408 / 428 / 440 / أخطاء الشبكة غير الملتقطة
 process.on('unhandledRejection', (err) => {
   console.error('UNHANDLED_REJECTION:', err?.message || err);
@@ -33,7 +29,7 @@ process.on('uncaughtException', (err) => {
   console.error('UNCAUGHT_EXCEPTION:', err?.message || err);
 });
 
-// SOCK_CHANNEL_HOOK_START (CLEAN DELIVERY MODE)
+// SOCK_CHANNEL_HOOK_START
 const BOT_HEADER = '𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋';
 const BOT_FOOTER = 'https://whatsapp.com/channel/0029VbEWC3v3bbV7m3HWq42R';
 const CHANNEL_JID = (process.env.WA_CHANNEL_JID || '0029VbEWC3v3bbV7m3HWq42R@newsletter').trim();
@@ -41,21 +37,25 @@ const CHANNEL_NAME = (process.env.WA_CHANNEL_NAME || '𝒁𝑨𝑰𝑵𝑶 𝑩�
 const CHANNEL_BTN_TEXT = (process.env.WA_CHANNEL_BTN_TEXT || 'عرض القناة').trim();
 
 function buildViewChannelContext(existingContext = {}) {
-  const cleanCtx = { ...(existingContext || {}) };
-  delete cleanCtx.forwardingScore;
-  delete cleanCtx.isForwarded;
-  delete cleanCtx.forwardedNewsletterMessageInfo;
-  if (process.env.WA_CHANNEL_PREVIEW === '1') {
-    cleanCtx.externalAdReply = {
-      ...(cleanCtx.externalAdReply || {}),
+  return {
+    ...existingContext,
+    forwardingScore: 999,
+    isForwarded: true,
+    forwardedNewsletterMessageInfo: {
+      ...(existingContext.forwardedNewsletterMessageInfo || {}),
+      newsletterJid: CHANNEL_JID,
+      newsletterName: CHANNEL_NAME,
+      serverMessageId: existingContext.forwardedNewsletterMessageInfo?.serverMessageId || 1,
+    },
+    externalAdReply: {
+      ...(existingContext.externalAdReply || {}),
       title: CHANNEL_NAME,
-      body: 'View Channel',
+      body: `${CHANNEL_BTN_TEXT} • اضغط لفتح القناة`,
       mediaType: 1,
       renderLargerThumbnail: false,
       sourceUrl: BOT_FOOTER,
-    };
-  }
-  return cleanCtx;
+    },
+  };
 }
 
 function buildInteractiveChannelPayload(text, contextInfo) {
@@ -66,29 +66,17 @@ function buildInteractiveChannelPayload(text, contextInfo) {
   });
 
   return {
-    viewOnceMessage: {
-      message: {
-        messageContextInfo: {
-          deviceListMetadata: {},
-          deviceListMetadataVersion: 2,
-        },
-        interactiveMessage: {
-          body: { text },
-          footer: { text: CHANNEL_NAME },
-          contextInfo,
-          nativeFlowMessage: {
-            buttons: [
-              {
-                name: 'cta_url',
-                buttonParamsJson,
-              },
-            ],
-            messageParamsJson: JSON.stringify({
-              from: 'api',
-              template_id: 'view_channel_cta',
-            }),
+    interactiveMessage: {
+      body: { text },
+      footer: { text: CHANNEL_NAME },
+      contextInfo,
+      nativeFlowMessage: {
+        buttons: [
+          {
+            name: 'cta_url',
+            buttonParamsJson,
           },
-        },
+        ],
       },
     },
   };
@@ -96,16 +84,15 @@ function buildInteractiveChannelPayload(text, contextInfo) {
 
 async function sendInteractiveChannelButton(origSend, jid, text, contextInfo, options = {}) {
   const interactiveContent = buildInteractiveChannelPayload(text, contextInfo);
-
-  if (typeof origSend?._sock?.relayMessage === 'function') {
-    await origSend._sock.relayMessage(jid, interactiveContent, {
+  const sockRef = origSend?._sock;
+  if (typeof sockRef?.relayMessage === 'function') {
+    await sockRef.relayMessage(jid, interactiveContent, {
       messageId: options?.messageId,
       additionalAttributes: options?.additionalAttributes,
     });
     return { key: { remoteJid: jid, fromMe: true } };
   }
-
-  return origSend(jid, interactiveContent, options);
+  throw new Error('RELAY_UNAVAILABLE');
 }
 
 function attachChannelHook(sock) {
@@ -123,21 +110,19 @@ function attachChannelHook(sock) {
 
   const wrappedSend = async (jid, content, options = {}) => {
     let payload = content;
-    const opts = { ...(options || {}) };
+    const opts = options || {};
 
     if (payload && typeof payload === 'object' && typeof payload.text === 'string') {
       const body = payload.text.trim();
       if (body) {
-        const useHeaderFooter = process.env.WA_CHANNEL_HEADER_FOOTER !== '0';
-        const top = useHeaderFooter && !body.startsWith(BOT_HEADER) ? BOT_HEADER + '\n\n' : '';
-        const bottom = useHeaderFooter && !body.endsWith(BOT_FOOTER) ? '\n\n' + BOT_FOOTER : '';
+        const top = body.startsWith(BOT_HEADER) ? '' : BOT_HEADER + '\n\n';
+        const bottom = body.includes(BOT_FOOTER) ? '' : `\n\n📢 ${CHANNEL_BTN_TEXT}: ` + BOT_FOOTER;
         const fullText = top + body + bottom;
         const mergedContext = buildViewChannelContext(payload.contextInfo || opts?.contextInfo || {});
 
-        // افتراضياً معطّل (0) لأن رسائل interactive/viewOnce بتختفي عند الطرف التاني
         const wantButton =
           payload.disableChannelButton !== true &&
-          process.env.WA_CHANNEL_BUTTON === '1';
+          process.env.WA_CHANNEL_BUTTON !== '0';
 
         if (wantButton) {
           try {
@@ -150,38 +135,23 @@ function attachChannelHook(sock) {
         payload = {
           ...payload,
           text: fullText,
-          ...(Object.keys(mergedContext).length ? { contextInfo: mergedContext } : {}),
+          contextInfo: mergedContext,
         };
-        delete payload.disableChannelButton;
       }
     }
 
     try {
-      const res = await origSend(jid, payload, opts);
-      if (res) return res;
+      return await origSend(jid, payload, opts);
     } catch (err) {
-      console.warn('SEND_PRIMARY_RETRY:', jid, err?.message || err);
-    }
-
-    // محاولة ثانية نظيفة بدون contextInfo أو quoted لضمان ظهور الرسالة عند الطرف التاني
-    if (payload && typeof payload === 'object' && typeof payload.text === 'string') {
-      const cleanPayload = {
-        text: payload.text,
-        ...(payload.mentions ? { mentions: payload.mentions } : {}),
-      };
-      try {
-        return await origSend(jid, cleanPayload, {});
-      } catch (err2) {
-        console.error('SEND_FALLBACK_ERR:', jid, err2?.message || err2);
-        throw err2;
+      if (payload && typeof payload === 'object' && typeof payload.text === 'string') {
+        const fallbackPayload = {
+          text: payload.text,
+          ...(payload.mentions ? { mentions: payload.mentions } : {}),
+        };
+        return origSend(jid, fallbackPayload, opts);
       }
+      throw err;
     }
-
-    if (payload && typeof payload === 'object' && payload.audio) {
-      return origSend(jid, payload, {});
-    }
-
-    return null;
   };
 
   sock.__channelWrappedSend = wrappedSend;
@@ -325,35 +295,24 @@ class SafeSendLane {
     });
   }
 
-  async _runTask(t) {
-    if (this.pausedChats.has(t.jid)) return t.resolve(null);
-    try {
-      ensureChannelHookPersistent(t.sock);
-      const res = await t.sock.sendMessage(t.jid, t.content, t.options);
-      t.resolve(res);
-    } catch (err) {
-      console.error('SEND_LANE_ERR:', t.jid, err?.message || err);
-      // محاولة أخيرة مباشرة بدون quoted لو متاح origSend
-      try {
-        const orig = t.sock?.__origSendMessage;
-        if (typeof orig === 'function' && t.content && typeof t.content === 'object') {
-          const fallbackContent =
-            typeof t.content.text === 'string' ? { text: t.content.text } : t.content;
-          const res2 = await orig(t.jid, fallbackContent, {});
-          return t.resolve(res2);
-        }
-      } catch {}
-      t.resolve(null);
-    }
-  }
-
   async _drainFast() {
     if (this.drainingFast) return;
     this.drainingFast = true;
     try {
       while (this.fastQueue.length) {
         const batch = this.fastQueue.splice(0, this.fastConcurrency);
-        await Promise.allSettled(batch.map((t) => this._runTask(t)));
+        await Promise.allSettled(
+          batch.map(async (t) => {
+            if (this.pausedChats.has(t.jid)) return t.resolve(null);
+            try {
+              ensureChannelHookPersistent(t.sock);
+              const res = await t.sock.sendMessage(t.jid, t.content, t.options);
+              t.resolve(res);
+            } catch {
+              t.resolve(null);
+            }
+          })
+        );
       }
     } finally {
       this.drainingFast = false;
@@ -366,7 +325,18 @@ class SafeSendLane {
     try {
       while (this.bulkQueue.length) {
         const batch = this.bulkQueue.splice(0, this.bulkConcurrency);
-        await Promise.allSettled(batch.map((t) => this._runTask(t)));
+        await Promise.allSettled(
+          batch.map(async (t) => {
+            if (this.pausedChats.has(t.jid)) return t.resolve(null);
+            try {
+              ensureChannelHookPersistent(t.sock);
+              const res = await t.sock.sendMessage(t.jid, t.content, t.options);
+              t.resolve(res);
+            } catch {
+              t.resolve(null);
+            }
+          })
+        );
         if (this.bulkQueue.length) {
           await new Promise((r) => setTimeout(r, this.batchGapMs));
         }
@@ -536,7 +506,34 @@ function markVoiceNoteDeleted(jid, id) {
   return hit;
 }
 
-function isVoiceRestoreDeveloper() {
+const VOICE_RESTORE_DEV_PHONES = new Set([
+  '201282655010',
+  '201096593329',
+]);
+
+function extractSenderPhoneDigits(sock, m) {
+  const candidates = [
+    m?.key?.participant,
+    m?.key?.participantAlt,
+    m?.participant,
+    !m?.key?.fromMe && !String(m?.key?.remoteJid || '').endsWith('@g.us') ? m?.key?.remoteJid : '',
+    !m?.key?.fromMe && !String(m?.key?.remoteJid || '').endsWith('@g.us') ? m?.key?.remoteJidAlt : '',
+    m?.key?.fromMe ? sock?.user?.id : '',
+    m?.key?.fromMe ? sock?.user?.lid : '',
+  ];
+  for (const raw of candidates) {
+    if (!raw) continue;
+    const str = String(raw);
+    if (str.endsWith('@lid')) continue;
+    const base = str.split(':')[0].split('@')[0];
+    const digits = normalizePhoneInput(base);
+    if (digits && digits.length >= 8) return digits;
+  }
+  return '';
+}
+
+function isVoiceRestoreDeveloper(sock, m, cleanPhone) {
+  // مفتوح بالكامل بناءً على طلب المستخدم (بدون قفل أو رفض مطورين)
   return true;
 }
 
@@ -762,11 +759,30 @@ const extraDataPath = path.resolve('./extraData.json');
 const sessionsDir = path.resolve(process.env.SESSION_DIR || './sessions');
 fs.mkdirSync(sessionsDir, { recursive: true });
 
-const MAX_ACTIVE_SESSIONS = Number(process.env.MAX_SESSIONS || 30);
-const MAX_408_BEFORE_COOLDOWN = Number(process.env.MAX_408_RETRIES || 5);
+const MAX_ACTIVE_SESSIONS = Number(process.env.MAX_SESSIONS || 10);
+const MAX_408_BEFORE_COOLDOWN = Number(process.env.MAX_408_RETRIES || 4);
 const SERVER_BOOT_AT = Date.now();
 let autoLoadRunning = false;
 let cachedGroqModels = { list: [], expiresAt: 0 };
+
+let cachedWaVersion = null;
+let cachedWaVersionAt = 0;
+
+async function getCachedWaVersion() {
+  const now = Date.now();
+  if (cachedWaVersion && now - cachedWaVersionAt < 6 * 60 * 60 * 1000) {
+    return cachedWaVersion;
+  }
+  try {
+    const { version } = await fetchLatestBaileysVersion();
+    if (version) {
+      cachedWaVersion = version;
+      cachedWaVersionAt = now;
+      return version;
+    }
+  } catch {}
+  return cachedWaVersion || undefined;
+}
 
 function normalizePhoneInput(raw) {
   let digits = String(raw || '').replace(/\D/g, '');
@@ -917,6 +933,7 @@ function rememberBotText(key, text) {
 
 function isEchoFromBot(key, m, txt) {
   if (!m?.key?.fromMe) return false;
+  if (txt.includes(BOT_HEADER) || txt.includes(BOT_FOOTER)) return true;
   if (txt.startsWith('DIRECT_OK')) return true;
   const norm = normalizeCmdText(txt).slice(0, 300);
   const entry = recentBotTexts.get(key);
@@ -1156,9 +1173,11 @@ function hasSavedCreds(cleanPhone) {
   return fs.existsSync(credsPath);
 }
 
-function scheduleSessionRestart(cleanPhone, delayMs = 15000, reasonCode = '') {
+function scheduleSessionRestart(cleanPhone, delayMs = 20000, reasonCode = '') {
   if (loggedOutPhones.has(cleanPhone)) return;
-  if (restartTimers.has(cleanPhone)) return;
+  if (restartTimers.has(cleanPhone) || startingLocks.has(cleanPhone)) return;
+  const lastPair = pairCooldown.get(cleanPhone) || 0;
+  if (Date.now() - lastPair < 15000) return;
   const jitter = Math.floor(Math.random() * 1500);
   const finalDelay = delayMs + jitter;
   console.log(`SAFE_RESTART_QUEUED: ${maskPhone(cleanPhone)} code=${reasonCode || 'none'} in ${finalDelay}ms`);
@@ -1220,7 +1239,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
     restoreCredsFromEnvIfNeeded(cleanPhone, authDir);
 
     const { state, saveCreds } = await useMultiFileAuthState(authDir);
-    const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
+    const version = await getCachedWaVersion();
 
     const sock = makeWASocket({
       version,
@@ -1230,8 +1249,8 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
       browser: ['Ubuntu', 'Chrome', '22.04.4'],
       connectTimeoutMs: 60000,
       defaultQueryTimeoutMs: 60000,
-      keepAliveIntervalMs: 18000,
-      retryRequestDelayMs: 650,
+      keepAliveIntervalMs: 25000,
+      retryRequestDelayMs: 1200,
       markOnlineOnConnect: false,
       syncFullHistory: false,
       getMessage: async (key) => getMsgFromCache(key),
@@ -1355,6 +1374,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
 
           const normTxt = normalizeCmdText(txt);
 
+          // رد فوري للأوامر السريعة قبل أي كاش أو تسجيل أو ميديا
           if (isInstantFastCmd(normTxt)) {
             if (normTxt === 'اوامر' || normTxt === '.اوامر') {
               await sendBotReply(sock, cleanPhone, jid, 'الأوامر التجريبية شغالة:\n- .قول <نص>\n- ping\n- اوامر\n- معلومات', m);
@@ -1367,6 +1387,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
             continue;
           }
 
+          // تسجيل الكاش والميديا في الخلفية لعدم تعطيل الرد
           if (m.message) {
             storeMsgInCache(m);
             const incomingMedia = deepExtractAllMedia(m.message)[0];
@@ -1519,8 +1540,14 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
           }
 
           if (/^استرجاع\s+ريك$/i.test(normTxt)) {
-            if (!isVoiceRestoreDeveloper()) {
-              await sendBotReply(sock, cleanPhone, jid, '⛔ الأمر ده للمطورين فقط.', m);
+            if (!isVoiceRestoreDeveloper(sock, m, cleanPhone)) {
+              await sendBotReply(
+                sock,
+                cleanPhone,
+                jid,
+                '⛔ الأمر ده للمطورين فقط.',
+                m
+              );
               continue;
             }
             const deletedVoices = collectDeletedVoiceNotesForChat(jid);
@@ -1730,7 +1757,15 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
           entry.updatedAt = Date.now();
           onCode(formatted, null, 'pairing');
         } catch (e) {
-          onCode(null, e?.message || 'فشل طلب كود الربط', 'error');
+          const msg = String(e?.message || '');
+          const isRate = /rate|limit|429|over/i.test(msg);
+          onCode(
+            null,
+            isRate
+              ? 'واتساب عامل Rate Limit مؤقت على الرقم؛ استنى 3-5 دقايق ومتطلبش الكود كذا مرة.'
+              : (msg || 'فشل طلب كود الربط'),
+            'error'
+          );
         }
       }, 2200);
     }
@@ -1863,8 +1898,7 @@ setInterval(() => {
       scheduleSessionRestart(phone, 10000, 'WATCHDOG');
     }
   }
-  autoLoadSavedSessions().catch(() => {});
-}, 85 * 1000).unref();
+}, 120 * 1000).unref();
 
 app.get('/health', (_req, res) => {
   const state = summarizeSessionStates();
@@ -1976,6 +2010,7 @@ app.post('/api/media/download', async (req, res) => {
     });
   }
 });
+
 
 const COMMAND_CATEGORIES = {
   system: {
@@ -2218,54 +2253,154 @@ app.get('/', (_req, res) => {
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
   <style>
     :root{
-      --bg:#050f1d;--surface:#0c1d33;--sky-core:#0284c7;--sky-bright:#38bdf8;--sky-mist:#bae6fd;
-      --silver:#e2e8f0;--silver-glow:#f8fafc;--ice:#7dd3fc;--emerald:#10b981;--text:#f8fafc;--muted:#cbd5e1;
+      --bg:#050f1d;
+      --surface:#0c1d33;
+      --sky-core:#0284c7;
+      --sky-bright:#38bdf8;
+      --sky-mist:#bae6fd;
+      --silver:#e2e8f0;
+      --silver-glow:#f8fafc;
+      --ice:#7dd3fc;
+      --emerald:#10b981;
+      --text:#f8fafc;
+      --muted:#cbd5e1;
     }
-    *{box-sizing:border-box}html{scroll-behavior:smooth}
+    *{box-sizing:border-box}
+    html{scroll-behavior:smooth}
     body{
       margin:0;min-height:100vh;font-family:'Cairo',system-ui,sans-serif;color:var(--text);
-      background:radial-gradient(ellipse at 14% 6%, rgba(56,189,248,0.34), transparent 40%),
-      radial-gradient(ellipse at 88% 12%, rgba(226,232,240,0.24), transparent 36%),
-      radial-gradient(ellipse at 50% 96%, rgba(2,132,199,0.32), transparent 48%),
-      linear-gradient(180deg, #071930 0%, #040c18 100%);
+      background:
+        radial-gradient(ellipse at 14% 6%, rgba(56,189,248,0.34), transparent 40%),
+        radial-gradient(ellipse at 88% 12%, rgba(226,232,240,0.24), transparent 36%),
+        radial-gradient(ellipse at 50% 96%, rgba(2,132,199,0.32), transparent 48%),
+        linear-gradient(180deg, #071930 0%, #040c18 100%);
       padding:16px 16px 128px;overflow-x:hidden;
     }
-    .edge-led{position:fixed;top:0;bottom:0;width:9px;pointer-events:none;z-index:30;overflow:visible;border-radius:999px;background:linear-gradient(180deg, rgba(56,189,248,0.28), rgba(248,250,252,0.45), rgba(2,132,199,0.28));box-shadow:0 0 18px rgba(56,189,248,0.85), 0 0 38px rgba(125,211,252,0.65), inset 0 0 8px #ffffff;}
-    .edge-led.left{left:2px}.edge-led.right{right:2px}
-    .edge-led::before{content:"";position:absolute;inset:-6px -8px;border-radius:999px;background:radial-gradient(circle at 50% 50%, rgba(56,189,248,0.55), transparent 72%);filter:blur(8px);animation:ledPulse 1.8s ease-in-out infinite alternate;}
-    .edge-led::after{content:"";position:absolute;left:-2px;right:-2px;top:-55%;height:210%;border-radius:999px;background:linear-gradient(180deg, transparent 0%, rgba(56,189,248,0.95) 18%, #ffffff 38%, #7dd3fc 52%, #ffffff 66%, rgba(2,132,199,0.95) 84%, transparent 100%);box-shadow:0 0 24px #38bdf8, 0 0 48px #bae6fd;animation:edgeScan 2.1s linear infinite;will-change:transform;}
+    .edge-led{
+      position:fixed;top:0;bottom:0;width:9px;pointer-events:none;z-index:30;
+      overflow:visible;border-radius:999px;
+      background:linear-gradient(180deg, rgba(56,189,248,0.28), rgba(248,250,252,0.45), rgba(2,132,199,0.28));
+      box-shadow:0 0 18px rgba(56,189,248,0.85), 0 0 38px rgba(125,211,252,0.65), inset 0 0 8px #ffffff;
+    }
+    .edge-led.left{left:2px}
+    .edge-led.right{right:2px}
+    .edge-led::before{
+      content:"";position:absolute;inset:-6px -8px;border-radius:999px;
+      background:radial-gradient(circle at 50% 50%, rgba(56,189,248,0.55), transparent 72%);
+      filter:blur(8px);animation:ledPulse 1.8s ease-in-out infinite alternate;
+    }
+    .edge-led::after{
+      content:"";position:absolute;left:-2px;right:-2px;top:-55%;height:210%;
+      border-radius:999px;
+      background:linear-gradient(180deg,
+        transparent 0%,
+        rgba(56,189,248,0.95) 18%,
+        #ffffff 38%,
+        #7dd3fc 52%,
+        #ffffff 66%,
+        rgba(2,132,199,0.95) 84%,
+        transparent 100%);
+      box-shadow:0 0 24px #38bdf8, 0 0 48px #bae6fd;
+      animation:edgeScan 2.1s linear infinite;will-change:transform;
+    }
     @keyframes ledPulse{0%{opacity:.72;filter:blur(7px)}100%{opacity:1;filter:blur(12px)}}
     .edge-led.right::after{animation-direction:reverse}
     @keyframes edgeScan{0%{transform:translate3d(0,-25%,0)}100%{transform:translate3d(0,25%,0)}}
     .wrap{position:relative;z-index:2;width:100%;max-width:600px;margin:0 auto}
-    .ticker{overflow:hidden;white-space:nowrap;background:rgba(8,23,44,0.9);border:1px solid rgba(186,230,253,0.52);border-radius:999px;padding:8px 16px;margin-bottom:13px;backdrop-filter:blur(14px);box-shadow:0 0 28px rgba(56,189,248,0.25);}
+    .ticker{
+      overflow:hidden;white-space:nowrap;background:rgba(8,23,44,0.9);
+      border:1px solid rgba(186,230,253,0.52);border-radius:999px;
+      padding:8px 16px;margin-bottom:13px;backdrop-filter:blur(14px);
+      box-shadow:0 0 28px rgba(56,189,248,0.25);
+    }
     .ticker-track{display:inline-block;padding-right:100%;animation:marquee 17s linear infinite;font-size:12.5px;font-weight:900;color:var(--sky-mist)}
     @keyframes marquee{0%{transform:translate3d(0,0,0)}100%{transform:translate3d(100%,0,0)}}
-    .topbar{display:flex;align-items:center;justify-content:space-between;gap:10px;background:linear-gradient(145deg, rgba(18,46,82,0.92), rgba(5,13,26,0.96));border:1px solid rgba(186,230,253,0.46);border-radius:22px;padding:11px 15px;margin-bottom:14px;backdrop-filter:blur(16px);box-shadow:0 14px 36px rgba(2,10,23,0.62);}
-    .live-pill{display:inline-flex;align-items:center;gap:7px;background:#07182d;border:1px solid rgba(56,189,248,0.65);color:var(--sky-mist);font-size:11.5px;font-weight:900;padding:6px 12px;border-radius:999px;}
+    .topbar{
+      display:flex;align-items:center;justify-content:space-between;gap:10px;
+      background:linear-gradient(145deg, rgba(18,46,82,0.92), rgba(5,13,26,0.96));
+      border:1px solid rgba(186,230,253,0.46);border-radius:22px;
+      padding:11px 15px;margin-bottom:14px;backdrop-filter:blur(16px);
+      box-shadow:0 14px 36px rgba(2,10,23,0.62);
+    }
+    .live-pill{
+      display:inline-flex;align-items:center;gap:7px;
+      background:#07182d;border:1px solid rgba(56,189,248,0.65);
+      color:var(--sky-mist);font-size:11.5px;font-weight:900;padding:6px 12px;border-radius:999px;
+    }
     .live-dot{width:8px;height:8px;border-radius:50%;background:#34d399;box-shadow:0 0 12px #34d399;animation:pulseDot 1.5s infinite}
     @keyframes pulseDot{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.38);opacity:.65}}
-    .brand-mini{display:flex;align-items:center;gap:10px;text-align:right}.brand-mini strong{display:block;font-size:15.5px;color:#fff;line-height:1.15}.brand-mini span{display:block;font-size:10px;color:var(--sky-mist);letter-spacing:1.2px;font-weight:800}
-    .avatar{width:52px;height:52px;border-radius:50%;overflow:hidden;border:2px solid var(--silver-glow);background:var(--surface);box-shadow:0 0 22px rgba(125,211,252,0.52);flex-shrink:0;}
+    .brand-mini{display:flex;align-items:center;gap:10px;text-align:right}
+    .brand-mini strong{display:block;font-size:15.5px;color:#fff;line-height:1.15}
+    .brand-mini span{display:block;font-size:10px;color:var(--sky-mist);letter-spacing:1.2px;font-weight:800}
+    .avatar{
+      width:52px;height:52px;border-radius:50%;overflow:hidden;
+      border:2px solid var(--silver-glow);background:var(--surface);
+      box-shadow:0 0 22px rgba(125,211,252,0.52);flex-shrink:0;
+    }
     .avatar img{width:100%;height:100%;object-fit:cover;object-position:center 18%;display:block}
-    .card{position:relative;background:linear-gradient(165deg, rgba(17,45,81,0.9) 0%, rgba(5,13,26,0.97) 78%);border-radius:25px;padding:19px 17px;margin-bottom:15px;border:1px solid rgba(186,230,253,0.38);backdrop-filter:blur(16px);box-shadow:0 20px 44px rgba(2,10,23,0.62), inset 0 1px 0 rgba(255,255,255,0.16);}
-    .hero-art{width:100%;aspect-ratio:16/9;border-radius:21px;overflow:hidden;border:1px solid rgba(248,250,252,0.72);margin-bottom:14px;background:linear-gradient(180deg, rgba(56,189,248,0.12) 0%, rgba(4,12,24,0.88) 100%), url('/assets/banner.jpg'), url('/assets/bg.jpg');background-size:cover;background-position:center 20%;position:relative;display:flex;align-items:flex-end;justify-content:space-between;gap:8px;padding:13px;box-shadow:0 14px 32px rgba(56,189,248,0.25);}
-    .hero-badge{background:rgba(5,15,30,0.88);border:1px solid rgba(248,250,252,0.78);color:var(--silver-glow);font-size:11px;font-weight:900;padding:5px 12px;border-radius:999px;}
-    .slot-badge{background:rgba(14,165,233,0.28);border:1px solid rgba(186,230,253,0.82);color:#f0f9ff;font-size:11px;font-weight:900;padding:5px 12px;border-radius:999px;direction:ltr;}
-    .crown-title{display:flex;align-items:center;justify-content:center;gap:8px;margin:0;font-size:26px;font-weight:900;background:linear-gradient(90deg,#ffffff 0%,#bae6fd 50%,#e2e8f0 100%);-webkit-background-clip:text;-webkit-text-fill-color:transparent;filter:drop-shadow(0 0 18px rgba(125,211,252,0.38));}
+    .card{
+      position:relative;
+      background:linear-gradient(165deg, rgba(17,45,81,0.9) 0%, rgba(5,13,26,0.97) 78%);
+      border-radius:25px;padding:19px 17px;margin-bottom:15px;
+      border:1px solid rgba(186,230,253,0.38);backdrop-filter:blur(16px);
+      box-shadow:0 20px 44px rgba(2,10,23,0.62), inset 0 1px 0 rgba(255,255,255,0.16);
+    }
+    .hero-art{
+      width:100%;aspect-ratio:16/9;border-radius:21px;overflow:hidden;
+      border:1px solid rgba(248,250,252,0.72);margin-bottom:14px;
+      background:
+        linear-gradient(180deg, rgba(56,189,248,0.12) 0%, rgba(4,12,24,0.88) 100%),
+        url('/assets/banner.jpg'),
+        url('/assets/bg.jpg');
+      background-size:cover;background-position:center 20%;
+      position:relative;display:flex;align-items:flex-end;justify-content:space-between;gap:8px;padding:13px;
+      box-shadow:0 14px 32px rgba(56,189,248,0.25);
+    }
+    .hero-badge{
+      background:rgba(5,15,30,0.88);border:1px solid rgba(248,250,252,0.78);
+      color:var(--silver-glow);font-size:11px;font-weight:900;padding:5px 12px;border-radius:999px;
+    }
+    .slot-badge{
+      background:rgba(14,165,233,0.28);border:1px solid rgba(186,230,253,0.82);
+      color:#f0f9ff;font-size:11px;font-weight:900;padding:5px 12px;border-radius:999px;direction:ltr;
+    }
+    .crown-title{
+      display:flex;align-items:center;justify-content:center;gap:8px;margin:0;
+      font-size:26px;font-weight:900;
+      background:linear-gradient(90deg,#ffffff 0%,#bae6fd 50%,#e2e8f0 100%);
+      -webkit-background-clip:text;-webkit-text-fill-color:transparent;
+      filter:drop-shadow(0 0 18px rgba(125,211,252,0.38));
+    }
     .subtitle{margin:8px 0 13px;text-align:center;font-size:13.2px;color:var(--muted);line-height:1.7}
     .guard-strip{display:flex;flex-wrap:wrap;gap:7px;justify-content:center;margin-bottom:14px}
-    .guard-chip{font-size:11px;font-weight:800;padding:5px 11px;border-radius:999px;background:rgba(10,27,50,0.94);border:1px solid rgba(186,230,253,0.5);color:var(--sky-mist);}
+    .guard-chip{
+      font-size:11px;font-weight:800;padding:5px 11px;border-radius:999px;
+      background:rgba(10,27,50,0.94);border:1px solid rgba(186,230,253,0.5);color:var(--sky-mist);
+    }
     .guard-chip.emerald{background:rgba(6,78,59,0.42);border-color:rgba(16,185,129,0.72);color:#a7f3d0}
     .guard-chip.warn{background:rgba(15,35,62,0.94);border-color:rgba(248,250,252,0.62);color:var(--silver-glow)}
-    .cta-main{width:100%;padding:13px 16px;border:1px solid rgba(255,255,255,0.82);border-radius:16px;font-family:inherit;font-size:15.5px;font-weight:900;cursor:pointer;color:#031020;background:linear-gradient(135deg, #f0f9ff 0%, #7dd3fc 48%, #0284c7 100%);box-shadow:0 10px 28px rgba(56,189,248,0.4);transition:transform .16s ease, filter .16s ease;}
+    .cta-main{
+      width:100%;padding:13px 16px;border:1px solid rgba(255,255,255,0.82);border-radius:16px;
+      font-family:inherit;font-size:15.5px;font-weight:900;cursor:pointer;color:#031020;
+      background:linear-gradient(135deg, #f0f9ff 0%, #7dd3fc 48%, #0284c7 100%);
+      box-shadow:0 10px 28px rgba(56,189,248,0.4);transition:transform .16s ease, filter .16s ease;
+    }
     .cta-main:hover{filter:brightness(1.07);transform:translateY(-1px)}
     .btn-row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
-    .cta-sec{width:100%;padding:10px 8px;border-radius:14px;border:1px solid rgba(186,230,253,0.38);background:rgba(8,22,42,0.94);color:var(--silver-glow);font-family:inherit;font-size:12px;font-weight:800;cursor:pointer;transition:border-color .15s ease, background .15s ease;}
+    .cta-sec{
+      width:100%;padding:10px 8px;border-radius:14px;border:1px solid rgba(186,230,253,0.38);
+      background:rgba(8,22,42,0.94);color:var(--silver-glow);font-family:inherit;font-size:12px;font-weight:800;cursor:pointer;
+      transition:border-color .15s ease, background .15s ease;
+    }
     .cta-sec:hover{border-color:var(--sky-bright);background:rgba(18,46,82,0.92)}
     .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:15px}
-    .stat{background:linear-gradient(180deg, rgba(17,45,81,0.94), rgba(5,13,26,0.97));border:1px solid rgba(186,230,253,0.36);border-radius:18px;padding:12px 6px;text-align:center;box-shadow:0 8px 22px rgba(2,10,23,0.45);}
-    .stat .val{font-size:17px;font-weight:900;color:var(--sky-mist);direction:ltr}.stat .lbl{font-size:10.5px;color:var(--muted);margin-top:2px}
+    .stat{
+      background:linear-gradient(180deg, rgba(17,45,81,0.94), rgba(5,13,26,0.97));
+      border:1px solid rgba(186,230,253,0.36);border-radius:18px;padding:12px 6px;text-align:center;
+      box-shadow:0 8px 22px rgba(2,10,23,0.45);
+    }
+    .stat .val{font-size:17px;font-weight:900;color:var(--sky-mist);direction:ltr}
+    .stat .lbl{font-size:10.5px;color:var(--muted);margin-top:2px}
     .section-title{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 11px;font-size:15.5px;font-weight:900;color:#fff}
     .vip-tag{font-size:10.5px;padding:3px 10px;border-radius:999px;background:#0a2240;border:1px solid rgba(186,230,253,0.62);color:var(--sky-mist)}
     .tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
@@ -2274,27 +2409,46 @@ app.get('/', (_req, res) => {
     .media-results{margin-top:10px;display:grid;gap:8px}
     .track-item{display:flex;align-items:center;gap:10px;padding:10px;border-radius:15px;background:#08192f;border:1px solid rgba(186,230,253,0.26)}
     .track-item img{width:46px;height:46px;border-radius:10px;object-fit:cover;flex-shrink:0}
-    .track-meta{flex:1;min-width:0;text-align:right}.track-meta strong{display:block;font-size:12.5px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.track-meta span{display:block;font-size:11px;color:var(--muted)}
+    .track-meta{flex:1;min-width:0;text-align:right}
+    .track-meta strong{display:block;font-size:12.5px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .track-meta span{display:block;font-size:11px;color:var(--muted)}
     .track-dl{padding:6px 11px;border-radius:10px;border:1px solid rgba(186,230,253,0.65);background:#0f2b4d;color:var(--sky-mist);font-size:11.5px;font-weight:800;text-decoration:none}
     .cmd-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
     .cmd-box{background:rgba(7,20,38,0.94);border:1px solid rgba(186,230,253,0.26);border-radius:17px;padding:12px}
+    .cmd-box h3{margin:0 0 8px;font-size:13px;color:var(--sky-mist);border-bottom:1px solid rgba(186,230,253,0.32);padding-bottom:6px}
+    .cmd-list{display:flex;flex-wrap:wrap;gap:6px}
+    .cmd-chip{background:#0f294a;border:1px solid rgba(125,211,252,0.45);color:#fff;font-size:11.5px;font-weight:700;padding:4px 9px;border-radius:10px;cursor:pointer;font-family:inherit;transition:all .14s ease}
+    .cmd-chip:hover{border-color:var(--silver-glow);color:var(--sky-mist);transform:translateY(-1px)}
     label{display:block;font-size:12.5px;font-weight:800;color:var(--sky-mist);margin-bottom:6px}
     input,select{width:100%;padding:12px 14px;border-radius:14px;background:#040d1b;color:#fff;border:1px solid rgba(186,230,253,0.34);font-size:15px;font-family:inherit;outline:none}
     #phone{direction:ltr;text-align:center}
     input:focus,select:focus{border-color:var(--sky-bright);box-shadow:0 0 0 3px rgba(56,189,248,0.24)}
-    .quick-opts{margin-top:9px}.toggle-pill{display:flex;align-items:center;justify-content:center;gap:8px;padding:10px 14px;border-radius:13px;background:#0b2342;border:1px solid rgba(186,230,253,0.3);font-size:12.5px;font-weight:800;color:var(--silver-glow);cursor:pointer}.toggle-pill input{width:auto;margin:0;accent-color:var(--sky-bright)}
+    .quick-opts{margin-top:9px}
+    .toggle-pill{display:flex;align-items:center;justify-content:center;gap:8px;padding:10px 14px;border-radius:13px;background:#0b2342;border:1px solid rgba(186,230,253,0.3);font-size:12.5px;font-weight:800;color:var(--silver-glow);cursor:pointer}
+    .toggle-pill input{width:auto;margin:0;accent-color:var(--sky-bright)}
     .session-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
     .sess-btn,.sess-link{display:flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;padding:10px 8px;border-radius:13px;border:1px solid rgba(186,230,253,0.55);background:#08192f;color:var(--sky-mist);font-family:inherit;font-size:12px;font-weight:800;cursor:pointer}
     .sess-link{border-color:rgba(248,250,252,0.7);background:linear-gradient(135deg,#0284c7,#38bdf8);color:#041122}
     .status{margin-top:10px;min-height:20px;text-align:center;font-size:13px;color:var(--sky-mist);font-weight:700}
     .code-box{display:none;margin-top:10px;padding:15px;border-radius:18px;background:#040d1b;border:1.5px dashed rgba(186,230,253,0.88);text-align:center}
-    .code{font-size:31px;font-weight:900;letter-spacing:5px;color:var(--silver-glow);direction:ltr;user-select:all}.ttl{margin-top:6px;font-size:12px;color:var(--muted);font-weight:700}
+    .code{font-size:31px;font-weight:900;letter-spacing:5px;color:var(--silver-glow);direction:ltr;user-select:all}
+    .ttl{margin-top:6px;font-size:12px;color:var(--muted);font-weight:700}
     .copy-btn{margin-top:10px;width:100%;padding:10px 14px;border-radius:13px;border:1px solid rgba(186,230,253,0.78);background:#0f2b4d;color:#fff;font-family:inherit;font-size:13px;font-weight:800;cursor:pointer}
     .guide-sheet{background:#07172d;border:1px solid rgba(186,230,253,0.26);border-radius:16px;padding:14px;font-size:13.5px;line-height:1.85;color:#fff;white-space:pre-line}
-    .channel-box{background:#07172d;border:1px solid rgba(186,230,253,0.52);border-radius:18px;padding:14px;font-size:12.5px;color:#fff;line-height:1.65}.channel-box a{display:inline-block;margin-top:6px;color:var(--sky-mist);font-weight:800;text-decoration:none;word-break:break-all}
-    .safe-marquee{margin-top:13px;overflow:hidden;white-space:nowrap;border-radius:15px;padding:9px 14px;background:#07172d;border:1px solid rgba(16,185,129,0.42);}
+    .channel-box{background:#07172d;border:1px solid rgba(186,230,253,0.52);border-radius:18px;padding:14px;font-size:12.5px;color:#fff;line-height:1.65}
+    .channel-box a{display:inline-block;margin-top:6px;color:var(--sky-mist);font-weight:800;text-decoration:none;word-break:break-all}
+    .safe-marquee{
+      margin-top:13px;overflow:hidden;white-space:nowrap;border-radius:15px;padding:9px 14px;
+      background:#07172d;border:1px solid rgba(16,185,129,0.42);
+    }
     .safe-marquee-track{display:inline-block;padding-right:100%;animation:marquee 17s linear infinite;font-size:12.5px;font-weight:900;color:#a7f3d0}
-    .dock{position:fixed;bottom:10px;left:50%;transform:translate3d(-50%,0,0);width:calc(100% - 26px);max-width:576px;z-index:20;display:grid;grid-template-columns:repeat(5,1fr);gap:4px;background:rgba(7,19,37,0.95);border:1px solid rgba(186,230,253,0.52);border-radius:22px;padding:6px;backdrop-filter:blur(16px);box-shadow:0 12px 32px rgba(2,10,23,0.78);}
+    .dock{
+      position:fixed;bottom:10px;left:50%;transform:translate3d(-50%,0,0);
+      width:calc(100% - 26px);max-width:576px;z-index:20;
+      display:grid;grid-template-columns:repeat(5,1fr);gap:4px;
+      background:rgba(7,19,37,0.95);border:1px solid rgba(186,230,253,0.52);border-radius:22px;padding:6px;
+      backdrop-filter:blur(16px);box-shadow:0 12px 32px rgba(2,10,23,0.78);
+    }
     .dock a,.dock button{text-decoration:none;border:0;background:transparent;font-family:inherit;cursor:pointer;color:var(--muted);font-size:10.5px;font-weight:800;text-align:center;padding:8px 2px;border-radius:14px}
     .dock a.active{background:linear-gradient(135deg,#0284c7,#38bdf8);color:#041122;border:1px solid rgba(248,250,252,0.75)}
     @media (max-width:480px){.cmd-grid,.btn-row,.session-actions{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}}
@@ -2303,19 +2457,30 @@ app.get('/', (_req, res) => {
 <body>
   <div class="edge-led left" aria-hidden="true"></div>
   <div class="edge-led right" aria-hidden="true"></div>
+
   <div class="wrap">
-    <div class="ticker"><div class="ticker-track">⚡ بوت 𝒁𝑨𝑰𝑵𝑶 𝑨𝑳𝑴𝑨𝑮𝑨𝑳 • SKY SILVER ULTRA • CLEAN DELIVERY + SAFE QUEUE • ⚡</div></div>
+    <div class="ticker">
+      <div class="ticker-track">⚡ بوت 𝒁𝑨𝑰𝑵𝑶 𝑨𝑳𝑴𝑨𝑮𝑨𝑳 • SKY SILVER ULTRA • SAFE QUEUE + LRU CACHE • يرجع أكتف تلقائي لو فصل لحد تسجيل الخروج • ⚡</div>
+    </div>
+
     <div class="topbar">
       <div class="live-pill"><span class="live-dot"></span><span id="pingPill">ULTRA • -- FPS • --ms</span></div>
       <div class="brand-mini">
         <div class="avatar"><img src="/assets/banner.jpg" alt="ZAINO" onerror="this.onerror=null;this.src='/assets/bg.jpg';"></div>
-        <div><strong>𝒁𝑨𝑰𝑵𝑶 𝑨𝑳𝑴𝑨𝑮𝑨𝑳</strong><span>SKY SILVER • ULTRA ENGINE</span></div>
+        <div>
+          <strong>𝒁𝑨𝑰𝑵𝑶 𝑨𝑳𝑴𝑨𝑮𝑨𝑳</strong>
+          <span>SKY SILVER • ULTRA ENGINE</span>
+        </div>
       </div>
     </div>
+
     <section id="home" class="card">
-      <div class="hero-art"><span class="hero-badge">⚡ ZAINO SKY SILVER ULTRA</span><span id="slotBadge" class="slot-badge">0 / ${MAX_ACTIVE_SESSIONS}</span></div>
+      <div class="hero-art">
+        <span class="hero-badge">⚡ ZAINO SKY SILVER ULTRA</span>
+        <span id="slotBadge" class="slot-badge">0 / ${MAX_ACTIVE_SESSIONS}</span>
+      </div>
       <h1 class="crown-title">⚡ 𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋</h1>
-      <p class="subtitle">بوتيي أمان اربط وانت متطمن يخويا — شغال <b>24/7</b> بطوابير آمنة وكاش ذكي وسرعة استجابة عالية.</p>
+      <p class="subtitle">بوتيي أمان اربط وانت متطمن يخويا — شغال <b>24/7</b> بطوابير آمنة وكاش ذكي وسرعة استجابة عالية: لو فصل لأي سبب بيرجع <b>Active</b> على واتساب لوحده بدون إعادة ربط لحد ما تعمل تسجيل خروج بنفسك.</p>
       <div class="guard-strip">
         <span class="guard-chip emerald">♻️ Auto-Reconnect Always-On</span>
         <span class="guard-chip">🛡️ 408/440 + SafeLane</span>
@@ -2328,18 +2493,38 @@ app.get('/', (_req, res) => {
         <button class="cta-sec" type="button" onclick="openGuide()">📖 شرح التنصيب</button>
       </div>
     </section>
+
     <div class="stats">
-      <div class="stat"><div id="fpsStat" class="val">-- FPS</div><div id="fpsSub" class="lbl">120Hz Compositor</div></div>
-      <div class="stat"><div id="pingStat" class="val">--ms</div><div class="lbl">سرعة البنج</div></div>
-      <div class="stat"><div id="linkedCount" class="val">${initialLinked}</div><div class="lbl">حساب اتربط</div></div>
-      <div class="stat"><div id="ownersCount" class="val">0</div><div class="lbl">المُلاّك</div></div>
+      <div class="stat">
+        <div id="fpsStat" class="val">-- FPS</div>
+        <div id="fpsSub" class="lbl">120Hz Compositor</div>
+      </div>
+      <div class="stat">
+        <div id="pingStat" class="val">--ms</div>
+        <div class="lbl">سرعة البنج</div>
+      </div>
+      <div class="stat">
+        <div id="linkedCount" class="val">${initialLinked}</div>
+        <div class="lbl">حساب اتربط</div>
+      </div>
+      <div class="stat">
+        <div id="ownersCount" class="val">0</div>
+        <div class="lbl">المُلاّك</div>
+      </div>
     </div>
+
     <section id="pair" class="card">
-      <div class="section-title"><span>تنصيب البوت برقم الهاتف</span><span class="vip-tag">010 / 2010</span></div>
+      <div class="section-title">
+        <span>تنصيب البوت برقم الهاتف</span>
+        <span class="vip-tag">010 / 2010</span>
+      </div>
+      <p class="subtitle" style="text-align:right;margin-top:0">اكتب رقمك بأي صيغة (<b>0109****</b> أو <b>20109***</b>)، وخد الكود ودخّله قبل <b>30 ثانية</b>. بعد الربط الجلسة بتفضل محفوظة وترجع تلقائي لو فصلت.</p>
       <form id="f">
         <label for="phone">رقم الواتساب</label>
         <input id="phone" placeholder="01096593329 أو 201096593329" required>
-        <div class="quick-opts"><label class="toggle-pill"><input id="privateModeToggle" type="checkbox"> وضع خاص</label></div>
+        <div class="quick-opts">
+          <label class="toggle-pill"><input id="privateModeToggle" type="checkbox"> وضع خاص</label>
+        </div>
         <button id="btn" class="cta-main" style="margin-top:10px" type="submit">توليد كود الربط</button>
       </form>
       <div class="session-actions">
@@ -2347,23 +2532,50 @@ app.get('/', (_req, res) => {
         <a class="sess-link" href="${BOT_FOOTER}" target="_blank" rel="noopener">📢 دخول قناة زينو</a>
       </div>
       <div id="out" class="status"></div>
-      <div id="codeBox" class="code-box"><div id="codeVal" class="code"></div><div id="ttlText" class="ttl"></div><button id="copyBtn" type="button" class="copy-btn">نسخ الكود</button></div>
-      <div class="safe-marquee"><div class="safe-marquee-track">♻️ لو البوت فصل بيرجع تلقائي أكتف على واتساب بدون إعادة ربط • ♻️</div></div>
+      <div id="codeBox" class="code-box">
+        <div id="codeVal" class="code"></div>
+        <div id="ttlText" class="ttl"></div>
+        <button id="copyBtn" type="button" class="copy-btn">نسخ الكود</button>
+      </div>
+      <div class="safe-marquee" aria-label="شريط الأمان">
+        <div class="safe-marquee-track">♻️ لو البوت فصل بيرجع تلقائي أكتف على واتساب بدون إعادة ربط • يستمر في العمل لحد تسجيل الخروج • ♻️</div>
+      </div>
     </section>
+
     <section id="media" class="card">
-      <div class="section-title"><span>🎵 تحميل أغاني وفيديو</span><span class="vip-tag">AUTO</span></div>
+      <div class="section-title">
+        <span>🎵 تحميل أغاني وفيديو</span>
+        <span class="vip-tag">AUTO</span>
+      </div>
       <div class="tabs">
         <button id="tabSearch" class="tab-btn active" type="button" onclick="switchMediaTab('search')">بحث باسم الأغنية</button>
         <button id="tabUrl" class="tab-btn" type="button" onclick="switchMediaTab('url')">تحميل بلينك فيديو</button>
       </div>
-      <form id="mediaSearchForm"><label for="songQuery">اسم الأغنية أو الفنان</label><input id="songQuery" placeholder="مثال: ويجز، عمرو دياب"><button class="cta-main" style="margin-top:10px" type="submit">بحث ومعاينة</button></form>
-      <form id="mediaUrlForm" style="display:none"><label for="mediaUrl">لينك الفيديو</label><input id="mediaUrl" placeholder="https://..."><label for="mediaFormat" style="margin-top:8px">الصيغة</label><select id="mediaFormat"><option value="mp3">MP3</option><option value="mp4">MP4</option></select><button class="cta-main" style="margin-top:10px" type="submit">استخراج وتحميل</button></form>
+      <form id="mediaSearchForm">
+        <label for="songQuery">اسم الأغنية أو الفنان</label>
+        <input id="songQuery" placeholder="مثال: ويجز، عمرو دياب، مهرجان...">
+        <button class="cta-main" style="margin-top:10px" type="submit">بحث ومعاينة</button>
+      </form>
+      <form id="mediaUrlForm" style="display:none">
+        <label for="mediaUrl">لينك الفيديو أو الأغنية</label>
+        <input id="mediaUrl" placeholder="https://...">
+        <label for="mediaFormat" style="margin-top:8px">الصيغة</label>
+        <select id="mediaFormat">
+          <option value="mp3">MP3 (صوت فقط)</option>
+          <option value="mp4">MP4 (فيديو)</option>
+        </select>
+        <button class="cta-main" style="margin-top:10px" type="submit">استخراج وتحميل</button>
+      </form>
       <div id="mediaStatus" class="status"></div>
       <div id="mediaResults" class="media-results"></div>
     </section>
+
     <section id="commands" class="card">
-      <div class="section-title"><span>قائمة الأوامر</span><span class="vip-tag">VIP</span></div>
-      <input id="cmdSearch" placeholder="ابحث عن أمر..." style="margin-bottom:10px;text-align:right;direction:rtl;">
+      <div class="section-title">
+        <span>قائمة الأوامر (مربعات الأقسام وأوامرها)</span>
+        <span class="vip-tag">VIP</span>
+      </div>
+      <input id="cmdSearch" placeholder="ابحث عن أمر (مثال: استرجاع ريك، .قول، .كراش، xo)..." style="margin-bottom:10px;text-align:right;direction:rtl;">
       <div id="catGrid" class="cmd-grid"></div>
       <div id="catDrawer" style="display:none;margin-top:12px;background:#061428;border:1px solid rgba(186,230,253,0.55);border-radius:18px;padding:14px;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
@@ -2374,12 +2586,38 @@ app.get('/', (_req, res) => {
       </div>
       <div id="cmdToast" class="status"></div>
     </section>
+
     <section id="guide" class="card">
-      <div class="section-title"><span>📖 شرح التنصيب</span><span class="vip-tag">30s</span></div>
-      <div class="guide-sheet">حط رقمك -> خد الكود -> واتساب -> الأجهزة المرتبطة -> الربط برقم الهاتف -> دخّل الكود قبل 30 ثانية.</div>
+      <div class="section-title">
+        <span>📖 شرح التنصيب</span>
+        <span class="vip-tag">30s</span>
+      </div>
+      <div class="guide-sheet">هيحح بص يقلب زينو انت هتحط رقمك ب اي صيغه تمام كدا مثال
+0109****
+20109***
+وهو هيطلعلك كود اتفقنا
+هتاخد الكود و تفتحح واتساب يقلبي
+وبعدها هتدوس علي التلت نقط الي فوق
+ع يمين واختار
+الاجهزه المرتبطه او
+Linked devices
+وهتدخل هتطلعلك قايمه بيقولك حط QR
+فكك منها بص تحت خالص
+هتلاقي
+الاقتران بي رقم الهاتف او
+Link with phone number instead
+وهيطعلك مكان حط
+حط في الكود كوبي بس حاول قبل
+30 ثانيه عشان الكود صلاحيتو بتنتهي
+وكان معاكو زينو ءلل مجال للشرحح</div>
     </section>
-    <div class="channel-box"><div>👑 Follow 𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋:</div><a href="${BOT_FOOTER}" target="_blank" rel="noopener">${BOT_FOOTER}</a></div>
+
+    <div class="channel-box">
+      <div>👑 زينو ءلل مجاال بيمسي عليكو — Follow 𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋:</div>
+      <a href="${BOT_FOOTER}" target="_blank" rel="noopener">${BOT_FOOTER}</a>
+    </div>
   </div>
+
   <nav class="dock">
     <a href="#home" data-nav="home" class="active">الرئيسية</a>
     <a href="#pair" data-nav="pair">الربط</a>
@@ -2387,86 +2625,362 @@ app.get('/', (_req, res) => {
     <a href="#commands" data-nav="commands">الأوامر</a>
     <button type="button" onclick="openGuide()">الشرح</button>
   </nav>
+
   <script>
-    let ttlTimer = null, currentFps = 0, frameCount = 0, lastFpsTs = performance.now(), pollTimer = null, activePairPhone = '';
+    let ttlTimer = null;
+    let currentFps = 0;
+    let frameCount = 0;
+    let lastFpsTs = performance.now();
     function measureFps(now) {
-      if (!document.hidden) {
-        frameCount += 1;
-        const elapsed = now - lastFpsTs;
-        if (elapsed >= 600) {
-          currentFps = Math.round((frameCount * 1000) / elapsed);
-          frameCount = 0; lastFpsTs = now;
-          const fpsEl = document.getElementById('fpsStat');
-          if (fpsEl) fpsEl.textContent = currentFps + ' FPS';
-        }
+      if (document.hidden) {
+        frameCount = 0;
+        lastFpsTs = now;
+        requestAnimationFrame(measureFps);
+        return;
+      }
+      frameCount += 1;
+      const elapsed = now - lastFpsTs;
+      if (elapsed >= 600) {
+        currentFps = Math.round((frameCount * 1000) / elapsed);
+        frameCount = 0;
+        lastFpsTs = now;
+        const fpsEl = document.getElementById('fpsStat');
+        const subEl = document.getElementById('fpsSub');
+        if (fpsEl) fpsEl.textContent = currentFps + ' FPS';
+        if (subEl) subEl.textContent = currentFps >= 100 ? 'Ultra 120Hz' : (currentFps >= 58 ? 'Smooth 60Hz+' : 'Low-Power GPU');
       }
       requestAnimationFrame(measureFps);
     }
     requestAnimationFrame(measureFps);
-    function goPair() { document.getElementById('pair').scrollIntoView({ behavior: 'smooth' }); setTimeout(() => document.getElementById('phone')?.focus(), 350); }
-    function openGuide() { document.getElementById('guide')?.scrollIntoView({ behavior: 'smooth' }); }
+
+    let pollTimer = null;
+    let activePairPhone = '';
+
+    function goPair() {
+      const el = document.getElementById('pair');
+      el.scrollIntoView({ behavior: 'smooth' });
+      setTimeout(() => document.getElementById('phone')?.focus(), 350);
+    }
+
+    function openGuide() {
+      document.getElementById('guide')?.scrollIntoView({ behavior: 'smooth' });
+    }
+
     function switchMediaTab(tab) {
       const isSearch = tab === 'search';
       document.getElementById('tabSearch').classList.toggle('active', isSearch);
       document.getElementById('tabUrl').classList.toggle('active', !isSearch);
       document.getElementById('mediaSearchForm').style.display = isSearch ? '' : 'none';
       document.getElementById('mediaUrlForm').style.display = isSearch ? 'none' : '';
+      document.getElementById('mediaStatus').textContent = '';
+      document.getElementById('mediaResults').innerHTML = '';
     }
+
     document.getElementById('mediaSearchForm').onsubmit = async (e) => {
       e.preventDefault();
       const q = document.getElementById('songQuery').value.trim();
-      const st = document.getElementById('mediaStatus'), box = document.getElementById('mediaResults');
+      const st = document.getElementById('mediaStatus');
+      const box = document.getElementById('mediaResults');
       if (!q) return;
-      st.textContent = 'جاري البحث...'; box.innerHTML = '';
-      const r = await fetch('/api/media/search?q=' + encodeURIComponent(q));
-      const d = await r.json();
-      box.innerHTML = (d.items || []).map((it) => '<div class="track-item"><img src="' + (it.artwork || '/assets/banner.jpg') + '"><div class="track-meta"><strong>' + it.title + '</strong><span>' + it.artist + '</span></div></div>').join('');
-      st.textContent = d.items?.length ? 'النتائج:' : 'مفيش نتائج';
+      st.textContent = 'جاري البحث...';
+      box.innerHTML = '';
+      try {
+        const r = await fetch('/api/media/search?q=' + encodeURIComponent(q));
+        const d = await r.json();
+        if (!d.items?.length) {
+          st.textContent = d.error || 'مفيش نتائج';
+          return;
+        }
+        st.textContent = 'اختر نتيجة للمعاينة أو التحميل:';
+        box.innerHTML = d.items.map((it) => \`
+          <div class="track-item">
+            <img src="\${it.artwork || '/assets/banner.jpg'}" alt="">
+            <div class="track-meta">
+              <strong>\${it.title}</strong>
+              <span>\${it.artist}</span>
+              \${it.previewUrl ? \`<audio controls preload="none" src="\${it.previewUrl}" style="width:100%;height:26px;margin-top:4px"></audio>\` : ''}
+            </div>
+            \${(it.previewUrl || it.trackViewUrl) ? \`<a class="track-dl" href="\${it.previewUrl || it.trackViewUrl}" target="_blank" rel="noopener">فتح</a>\` : ''}
+          </div>
+        \`).join('');
+      } catch {
+        st.textContent = 'حصل خطأ في البحث';
+      }
     };
-    function formatCode(raw) { const c = String(raw || '').replace(/[^A-Z0-9]/gi, '').toUpperCase(); return c.length > 4 ? c.slice(0, 4) + '-' + c.slice(4) : c; }
-    function startCodeTtl(sec = 30) {
-      clearInterval(ttlTimer); const el = document.getElementById('ttlText'); let rem = sec;
-      const tick = () => { if (!el) return; el.textContent = rem <= 0 ? 'انتهت صلاحية الـ 30 ثانية' : 'متبقي: ' + rem + ' ثانية'; if (rem-- <= 0) clearInterval(ttlTimer); };
-      tick(); ttlTimer = setInterval(tick, 1000);
+
+    document.getElementById('mediaUrlForm').onsubmit = async (e) => {
+      e.preventDefault();
+      const url = document.getElementById('mediaUrl').value.trim();
+      const format = document.getElementById('mediaFormat').value;
+      const st = document.getElementById('mediaStatus');
+      const box = document.getElementById('mediaResults');
+      if (!url) return;
+      st.textContent = 'جاري المعالجة...';
+      box.innerHTML = '';
+      try {
+        const r = await fetch('/api/media/download', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url, format })
+        });
+        const d = await r.json();
+        if (!r.ok) {
+          st.textContent = d.error || 'تعذر التحميل';
+          return;
+        }
+        st.textContent = 'تم استخراج الملف:';
+        box.innerHTML = \`
+          <div class="track-item">
+            <div class="track-meta">
+              <strong>\${d.title}</strong>
+              <span>صيغة: \${d.format.toUpperCase()}</span>
+            </div>
+            <a class="track-dl" href="\${d.downloadUrl}" target="_blank" rel="noopener">تحميل</a>
+          </div>
+        \`;
+      } catch {
+        st.textContent = 'حدث خطأ في السيرفر';
+      }
+    };
+
+    function formatCode(raw) {
+      const clean = String(raw || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
+      return clean.length > 4 ? clean.slice(0, 4) + '-' + clean.slice(4) : clean;
     }
+
+    function startCodeTtl(seconds = 30) {
+      clearInterval(ttlTimer);
+      const el = document.getElementById('ttlText');
+      let rem = seconds;
+      const tick = () => {
+        if (!el) return;
+        if (rem <= 0) {
+          el.textContent = 'انتهت صلاحية الـ 30 ثانية، اطلب كود جديد.';
+          clearInterval(ttlTimer);
+          return;
+        }
+        el.textContent = 'حاول قبل انتهاء الكود: ' + rem + ' ثانية';
+        rem -= 1;
+      };
+      tick();
+      ttlTimer = setInterval(tick, 1000);
+    }
+
+    function stopSessionPolling() {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+
+    function startSessionPolling(phoneRaw) {
+      stopSessionPolling();
+      const target = String(phoneRaw || '').replace(/\\D/g, '');
+      if (!target) return;
+      let checks = 0;
+      pollTimer = setInterval(async () => {
+        checks += 1;
+        if (checks > 600) return stopSessionPolling();
+        try {
+          const r = await fetch('/api/session-status?phone=' + encodeURIComponent(target));
+          const d = await r.json();
+          if (d.status === 'open') {
+            stopSessionPolling();
+            clearInterval(ttlTimer);
+            out.textContent = 'تم الربط بنجاح ✅ البوت شغال تلقائي لحد تسجيل الخروج';
+            codeBox.style.display = 'none';
+            refreshStats();
+          } else if (d.status === 'logged_out') {
+            stopSessionPolling();
+            out.textContent = 'تم تسجيل الخروج من واتساب — ولّد كود جديد للربط.';
+          } else if (d.status === 'cooldown_408') {
+            out.textContent = 'جاري تهدئة الاتصال وإعادة الربط تلقائياً بدون تدخل...';
+          }
+        } catch {}
+      }, 4000);
+    }
+
     async function refreshStats() {
       const t0 = performance.now();
       try {
-        const [p, s] = await Promise.all([fetch('/api/ping'), fetch('/api/stats')]);
-        await p.json().catch(() => ({})); const d = await s.json();
+        const [pingRes, statsRes] = await Promise.all([fetch('/api/ping'), fetch('/api/stats')]);
+        await pingRes.json().catch(() => ({}));
+        const d = await statsRes.json();
         const ms = Math.max(1, Math.round(performance.now() - t0));
-        document.getElementById('pingPill').textContent = 'ULTRA • ' + (currentFps || '--') + ' FPS • ' + ms + 'ms';
-        document.getElementById('pingStat').textContent = ms + 'ms';
-        document.getElementById('ownersCount').textContent = d.ownersCount ?? 0;
-        document.getElementById('openChip').textContent = 'OPEN: ' + (d.openSessions || 0) + ' • RETRY: ' + (d.backoffSessions || 0);
-        document.getElementById('linkedCount').textContent = d.linkedAccounts ?? 0;
-        document.getElementById('slotBadge').textContent = (d.activeSessions || 0) + ' / ' + (d.maxSessions || 30);
-      } catch {}
+        const pill = document.getElementById('pingPill');
+        const pingStat = document.getElementById('pingStat');
+        const ownersCount = document.getElementById('ownersCount');
+        const openChip = document.getElementById('openChip');
+        if (pill) pill.textContent = 'ULTRA • ' + (currentFps || '--') + ' FPS • ' + ms + 'ms';
+        if (pingStat) pingStat.textContent = ms + 'ms';
+        if (ownersCount && typeof d.ownersCount === 'number') ownersCount.textContent = d.ownersCount;
+        if (openChip) openChip.textContent = 'OPEN: ' + (d.openSessions || 0) + ' • RETRY: ' + (d.backoffSessions || 0);
+        if (typeof d.linkedAccounts === 'number') document.getElementById('linkedCount').textContent = d.linkedAccounts;
+        if (typeof d.activeSessions === 'number' && typeof d.maxSessions === 'number') {
+          document.getElementById('slotBadge').textContent = d.activeSessions + ' / ' + d.maxSessions;
+        }
+      } catch {
+        const pill = document.getElementById('pingPill');
+        if (pill) pill.textContent = 'DEGRADED';
+      }
     }
-    refreshStats(); setInterval(refreshStats, 12000);
+    refreshStats();
+    setInterval(refreshStats, 12000);
+
+    const navLinks = [...document.querySelectorAll('.dock a[data-nav]')];
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          const id = entry.target.id;
+          navLinks.forEach((a) => a.classList.toggle('active', a.dataset.nav === id));
+        }
+      });
+    }, { threshold: 0.35 });
+    ['home', 'pair', 'media', 'commands'].forEach((id) => {
+      const sec = document.getElementById(id);
+      if (sec) observer.observe(sec);
+    });
+
     let menuCategories = [];
-    function renderCategoryGrid(q = '') {
-      const grid = document.getElementById('catGrid'); if (!grid) return;
-      const f = menuCategories.filter((c) => !q || c.title.includes(q) || (c.commands || []).some((x) => x.cmd.includes(q)));
-      grid.innerHTML = f.map((c) => '<button type="button" class="cmd-box" onclick="openCategory(\'' + c.id + '\')" style="text-align:center;cursor:pointer;width:100%"><div style="font-size:24px">' + c.icon + '</div><div style="font-weight:900;color:#fff">' + c.title + '</div><div style="font-size:12px;color:var(--sky-mist)">' + c.count + ' أمر</div></button>').join('');
+    function renderCategoryGrid(filterText = '') {
+      const grid = document.getElementById('catGrid');
+      if (!grid) return;
+      const q = filterText.trim().toLowerCase();
+      const filtered = menuCategories.filter((cat) => {
+        if (!q) return true;
+        if (cat.title.toLowerCase().includes(q)) return true;
+        return (cat.commands || []).some((c) => c.cmd.toLowerCase().includes(q) || c.desc.toLowerCase().includes(q));
+      });
+      grid.innerHTML = filtered.map((cat) => \`
+        <button type="button" class="cmd-box" onclick="openCategory('\${cat.id}')" style="text-align:center;cursor:pointer;width:100%;transition:transform .14s ease,border-color .14s ease;">
+          <div style="font-size:26px;line-height:1.2;">\${cat.icon}</div>
+          <div style="font-size:14px;font-weight:900;color:#fff;margin-top:4px;">\${cat.title}</div>
+          <div style="font-size:12px;color:var(--sky-mist);margin-top:3px;">\${cat.count} أمر</div>
+        </button>
+      \`).join('');
+      if (q) {
+        const matches = [];
+        for (const cat of menuCategories) {
+          for (const item of cat.commands || []) {
+            if (item.cmd.toLowerCase().includes(q) || item.desc.toLowerCase().includes(q)) {
+              matches.push({ ...item, catTitle: cat.title });
+            }
+          }
+        }
+        if (matches.length) showDrawerList('نتائج البحث (' + matches.length + ')', matches);
+      }
     }
-    function openCategory(id) {
-      const c = menuCategories.find((x) => x.id === id); if (!c) return;
-      document.getElementById('drawerTitle').textContent = c.icon + ' ' + c.title;
-      document.getElementById('drawerList').innerHTML = (c.commands || []).map((it) => '<div style="display:flex;justify-content:space-between;background:#0b2342;border-radius:12px;padding:9px 12px"><div><strong style="color:#fff">' + it.cmd + '</strong><div style="color:var(--muted);font-size:11px">' + it.desc + '</div></div></div>').join('');
-      document.getElementById('catDrawer').style.display = 'block';
+    function showDrawerList(title, items) {
+      const drawer = document.getElementById('catDrawer');
+      const dTitle = document.getElementById('drawerTitle');
+      const dList = document.getElementById('drawerList');
+      if (!drawer || !dTitle || !dList) return;
+      dTitle.textContent = title;
+      dList.innerHTML = items.map((it) => \`
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;background:#0b2342;border:1px solid rgba(125,211,252,0.35);border-radius:12px;padding:9px 12px;">
+          <div style="text-align:right;">
+            <strong style="color:#fff;font-size:13px;">\${it.cmd}</strong>
+            <div style="color:var(--muted);font-size:11px;">\${it.desc}</div>
+          </div>
+          <button type="button" onclick="copyCmd('\${it.cmd.replace(/'/g, "\\'")}', this)" style="background:#0284c7;color:#041122;border:0;border-radius:9px;padding:6px 11px;font-family:inherit;font-weight:900;font-size:11.5px;cursor:pointer;">نسخ</button>
+        </div>
+      \`).join('');
+      drawer.style.display = 'block';
     }
-    function closeDrawer() { document.getElementById('catDrawer').style.display = 'none'; }
-    fetch('/api/commands-menu').then((r) => r.json()).then((d) => { menuCategories = d.categories || []; renderCategoryGrid(); }).catch(() => {});
-    document.getElementById('cmdSearch')?.addEventListener('input', (e) => renderCategoryGrid(e.target.value.trim()));
-    const f = document.getElementById('f'), phone = document.getElementById('phone'), out = document.getElementById('out'), codeBox = document.getElementById('codeBox'), codeVal = document.getElementById('codeVal'), copyBtn = document.getElementById('copyBtn');
-    copyBtn.onclick = async () => { try { await navigator.clipboard.writeText(codeVal.textContent.replace(/-/g, '').trim()); copyBtn.textContent = 'تم النسخ ✓'; setTimeout(() => (copyBtn.textContent = 'نسخ الكود'), 1800); } catch {} };
+    function openCategory(catId) {
+      const cat = menuCategories.find((c) => c.id === catId);
+      if (!cat) return;
+      showDrawerList(cat.icon + ' ' + cat.title + ' (' + cat.count + ' أمر)', cat.commands || []);
+    }
+    function closeDrawer() {
+      const drawer = document.getElementById('catDrawer');
+      if (drawer) drawer.style.display = 'none';
+    }
+    async function copyCmd(cmd, btnEl) {
+      try { await navigator.clipboard.writeText(cmd); } catch {}
+      if (btnEl) {
+        const prev = btnEl.textContent;
+        btnEl.textContent = 'تم ✓';
+        setTimeout(() => (btnEl.textContent = prev), 1400);
+      }
+      const t = document.getElementById('cmdToast');
+      if (t) {
+        t.textContent = 'تم نسخ الأمر: ' + cmd;
+        setTimeout(() => (t.textContent = ''), 1800);
+      }
+    }
+    fetch('/api/commands-menu')
+      .then((r) => r.json())
+      .then((d) => {
+        menuCategories = d.categories || [];
+        renderCategoryGrid();
+      })
+      .catch(() => {});
+    document.getElementById('cmdSearch')?.addEventListener('input', (e) => {
+      renderCategoryGrid(e.target.value || '');
+    });
+
+    const f = document.getElementById('f');
+    const phone = document.getElementById('phone');
+    const privateModeToggle = document.getElementById('privateModeToggle');
+    const btn = document.getElementById('btn');
+    const out = document.getElementById('out');
+    const codeBox = document.getElementById('codeBox');
+    const codeVal = document.getElementById('codeVal');
+    const copyBtn = document.getElementById('copyBtn');
+
+    copyBtn.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(codeVal.textContent.replace(/-/g, '').trim());
+        copyBtn.textContent = 'تم النسخ ✓';
+        setTimeout(() => (copyBtn.textContent = 'نسخ الكود'), 1800);
+      } catch {}
+    };
+
+    document.getElementById('checkSessBtn').onclick = async () => {
+      const target = (phone.value || activePairPhone).trim().replace(/\\D/g, '');
+      if (!target) return (out.textContent = 'اكتب رقمك أولاً');
+      try {
+        const r = await fetch('/api/session-status?phone=' + encodeURIComponent(target));
+        const d = await r.json();
+        out.textContent = 'حالة الحساب (' + (d.maskedPhone || '***') + '): ' + (d.status || 'offline');
+      } catch {
+        out.textContent = 'تعذر فحص الحالة';
+      }
+    };
+
     f.onsubmit = async (e) => {
-      e.preventDefault(); codeBox.style.display = 'none'; out.textContent = 'جاري توليد كود الربط...';
-      const r = await fetch('/api/pair', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone: phone.value, privateMode: Boolean(document.getElementById('privateModeToggle')?.checked) }) });
-      const d = await r.json();
-      if (d.code) { out.textContent = 'الكود جاهز:'; codeVal.textContent = formatCode(d.code); codeBox.style.display = 'block'; startCodeTtl(30); }
-      else out.textContent = d.error || 'تعذر التوليد';
+      e.preventDefault();
+      btn.disabled = true;
+      codeBox.style.display = 'none';
+      clearInterval(ttlTimer);
+      stopSessionPolling();
+      activePairPhone = phone.value.trim();
+      out.textContent = 'جاري توليد كود الربط...';
+      try {
+        const r = await fetch('/api/pair', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            phone: phone.value,
+            privateMode: Boolean(privateModeToggle?.checked),
+            forceRestart: false
+          })
+        });
+        const d = await r.json();
+        if (d.code) {
+          out.textContent = 'الكود جاهز:';
+          codeVal.textContent = formatCode(d.code);
+          codeBox.style.display = 'block';
+          startCodeTtl(30);
+          startSessionPolling(activePairPhone);
+          refreshStats();
+        } else {
+          out.textContent = d.error || 'تعذر التوليد';
+        }
+      } catch {
+        out.textContent = 'حدث خطأ في الاتصال بالسيرفر';
+      } finally {
+        btn.disabled = false;
+      }
     };
   </script>
 </body>
@@ -2490,6 +3004,10 @@ app.post('/api/pair', async (req, res) => {
     return res.status(200).json({ error: 'الرقم متصل بالفعل ولا يحتاج كود ربط جديد', state: 'open' });
   }
 
+  const lastPair = pairCooldown.get(phone) || 0;
+  if (Date.now() - lastPair < 15000) {
+    return res.status(429).json({ error: 'استنى 15 ثانية قبل طلب كود جديد لتفادي Rate Limit' });
+  }
   pairCooldown.set(phone, Date.now());
   loggedOutPhones.delete(phone);
   registerInstallerOwner(phone, privateMode);
