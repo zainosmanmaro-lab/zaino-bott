@@ -846,27 +846,11 @@ function getClientIp(req) {
   return xf || req.socket?.remoteAddress || 'unknown';
 }
 
-function checkPairIpRateLimit(ip) {
-  const now = Date.now();
-  const entry = ipRateMap.get(ip);
-  if (!entry || now > entry.resetAt) {
-    ipRateMap.set(ip, { count: 1, resetAt: now + 60 * 1000 });
-    return true;
-  }
-  if (entry.count >= 12) return false;
-  entry.count += 1;
+function checkPairIpRateLimit(_ip) {
   return true;
 }
 
-function checkStatusRateLimit(ip) {
-  const now = Date.now();
-  const entry = statusRateMap.get(ip);
-  if (!entry || now > entry.resetAt) {
-    statusRateMap.set(ip, { count: 1, resetAt: now + 60 * 1000 });
-    return true;
-  }
-  if (entry.count >= 30) return false;
-  entry.count += 1;
+function checkStatusRateLimit(_ip) {
   return true;
 }
 
@@ -2779,7 +2763,7 @@ Link with phone number instead
       let checks = 0;
       pollTimer = setInterval(async () => {
         checks += 1;
-        if (checks > 40) return stopSessionPolling();
+        if (checks > 600) return stopSessionPolling();
         try {
           const r = await fetch('/api/session-status?phone=' + encodeURIComponent(target));
           const d = await r.json();
@@ -2796,7 +2780,7 @@ Link with phone number instead
             out.textContent = 'جاري تهدئة الاتصال وإعادة الربط تلقائياً بدون تدخل...';
           }
         } catch {}
-      }, 3000);
+      }, 4000);
     }
 
     async function refreshStats() {
@@ -3005,10 +2989,6 @@ app.post('/api/pair', async (req, res) => {
     return res.status(200).json({ error: 'الرقم متصل بالفعل ولا يحتاج كود ربط جديد', state: 'open' });
   }
 
-  const lastReq = pairCooldown.get(phone) || 0;
-  if (Date.now() - lastReq < 12000) {
-    return res.status(429).json({ error: 'انتظر بضع ثوانٍ قبل طلب كود جديد لنفس الرقم' });
-  }
   pairCooldown.set(phone, Date.now());
   loggedOutPhones.delete(phone);
   registerInstallerOwner(phone, privateMode);
