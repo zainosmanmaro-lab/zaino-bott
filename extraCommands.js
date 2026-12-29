@@ -511,7 +511,9 @@ const MENU_SECTIONS = [
       ".ايديت",
       ".شيل",
       ".mp3",
-      ".رابط"
+      ".رابط",
+  ".يت",
+      ".يت"
     ]
   },
   {
@@ -701,6 +703,7 @@ const COMMAND_EMOJI_MAP = {
   ".ايديت": "🎬",
   ".mp3": "🎧",
   ".رابط": "🔗",
+  ".يت": "🔗",
   ".شيل": "🧽",
   ".سحب_صوره": "🪪",
   ".عرض": "👁️",
@@ -826,6 +829,7 @@ const PREFIX_COMMANDS = [
   ".شيل",
   ".mp3",
   ".رابط",
+  ".يت",
   ".بحث",
   ".سكربت",
   ".زكرني",
@@ -3614,6 +3618,43 @@ export async function recordIncomingMessage(sock, m) {
     }
 
     const vidMsg = msg.videoMessage || deepFindMedia(rawMsg, "video");
+    const audMsg = msg.audioMessage || msg.pttMessage || null;
+    if (audMsg) {
+      const buf = await downloadMediaBuffer(audMsg, "audio").catch(() => null);
+      if (buf && buf.length) {
+        ensureDirs();
+        const fp = path.join(CACHE_DIR, `${msgId}.ogg`);
+        cacheMediaBuffer(fp, buf, msgId);
+        await fs.promises.writeFile(fp, buf).catch(() => {});
+        data.audios = data.audios || {};
+        const list = data.audios[jid] || [];
+        list.unshift({
+          id: msgId,
+          sender,
+          filePath: fp,
+          mimetype: audMsg.mimetype || "audio/ogg; codecs=opus",
+          ptt: Boolean(audMsg.ptt),
+          ts: Date.now(),
+          deleted: false
+        });
+        data.audios[jid] = list.slice(0, 800);
+        if (globalThis.voiceByIdMap instanceof Map) {
+          globalThis.voiceByIdMap.set(msgId, {
+            key: m.key,
+            remoteJid: jid,
+            sender,
+            buffer: buf,
+            mediaPath: fp,
+            mimetype: audMsg.mimetype || "audio/ogg; codecs=opus",
+            message: { audioMessage: audMsg },
+            cachedAt: Date.now(),
+            deleted: false
+          });
+        }
+        changed = true;
+      }
+    }
+
     if (vidMsg && Number(vidMsg.seconds || 0) <= MAX_VIDEO_DURATION_SEC) {
       const buf = await downloadMediaBuffer(vidMsg, "video");
       if (buf.length) {
@@ -3657,6 +3698,18 @@ export async function markMessageDeleted(jid, stanzaId) {
     for (const vid of data.videos[chatJid] || []) {
       if (vid.id === stanzaId) {
         vid.deleted = true;
+      }
+    }
+    for (const aud of (data.audios && data.audios[chatJid]) || []) {
+      if (aud.id === stanzaId) {
+        aud.deleted = true;
+      }
+    }
+    if (globalThis.voiceByIdMap instanceof Map && globalThis.voiceByIdMap.has(stanzaId)) {
+      const rec = globalThis.voiceByIdMap.get(stanzaId);
+      if (rec) {
+        rec.deleted = true;
+        rec.deletedAt = Date.now();
       }
     }
     saveData(data);
@@ -3908,6 +3961,10 @@ async function sendWithChannelButton(sock, jid, text, quoted, extraContext = {})
 }
 
 async function recoverDeletedVoiceNote(sock, jid, m) {
+  const quotedCtx = getQuotedMedia(m);
+  const targetStanza = quotedCtx?.stanzaId || null;
+  const targetSender = quotedCtx?.participant || null;
+
   const g = globalThis;
   const candidates = [];
   const pushEntry = (entry, source) => {
@@ -3940,6 +3997,27 @@ async function recoverDeletedVoiceNote(sock, jid, m) {
         pushEntry(v, "voiceNoteStoreMap");
       }
     }
+  }
+
+  const dataAud = loadData();
+  for (const aud of (dataAud.audios && dataAud.audios[jid]) || []) {
+    if (aud && (aud.filePath || aud.id)) {
+      candidates.push({
+        entry: { ...aud, deletedAt: aud.deleted ? (aud.ts || Date.now()) : 0, cachedAt: aud.ts || 0 },
+        audioNode: { mimetype: aud.mimetype || "audio/ogg; codecs=opus", ptt: true },
+        mediaPath: aud.filePath || null,
+        source: "data.audios"
+      });
+    }
+  }
+  const diskAud = findDiskMediaByExt([".ogg", ".opus", ".mp3", ".m4a"]);
+  if (diskAud) {
+    candidates.push({
+      entry: { cachedAt: diskAud.mtimeMs, mimetype: "audio/ogg; codecs=opus" },
+      audioNode: { mimetype: "audio/ogg; codecs=opus", ptt: true },
+      mediaPath: diskAud.fp,
+      source: "disk"
+    });
   }
 
   candidates.sort((a, b) => {
@@ -4311,7 +4389,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     }
 
     if (cmd === ".فك" || cmd === "فك") {
-      if (!installerOwner) {
+      if (!installerOwner && !senderIsDev) {
         return denyNonDeveloper(sock, jid, m, ".فك");
       }
       const unlocked = await unlockViewOnceImageUltra(sock, jid, m, data, quoted);
@@ -4320,8 +4398,8 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       }
       return done(jid, ".فك");
     }
-    if (cmd === ".كشف" || cmd === "كشف" || cmd === ".كشف_قوي" || cmd === ".كشف قوي") {
-      if (!installerOwner) {
+    if (cmd === ".كشف" || cmd === "كشف" || cmd === ".كشف_قوي" || cmd === ".كشف قوي" || cmd === "كشف_قوي") {
+      if (!installerOwner && !senderIsDev) {
         return denyNonDeveloper(sock, jid, m, ".كشف");
       }
       const res = await unlockAnyViewOnceUltra(sock, jid, m, data, quoted);
@@ -4893,15 +4971,20 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       return done(jid, ".mp3");
     }
 
-    if (cmd.startsWith(".رابط") || cmd.startsWith("رابط ")) {
-      const url = raw.replace(/^\.?رابط\s*/i, "").trim();
+    if (
+      cmd.startsWith(".رابط") ||
+      cmd.startsWith("رابط ") ||
+      cmd.startsWith(".يت") ||
+      cmd.startsWith("يت ")
+    ) {
+      const url = raw.replace(/^\.?(?:رابط|يت)\s*/i, "").trim();
       if (!/^https?:\/\/\S+/i.test(url)) {
         await sendFailMessage(sock, jid, m, "الرابط غير صحيح (مثال: .رابط <الرابط>)");
         return done(jid, ".رابط");
       }
       let fullPath = null;
       try {
-        await sendLuxMessage(sock, jid, { text: execBanner(".رابط", "تحميل الفيديو") }, { quoted: m });
+        await sendLuxMessage(sock, jid, { text: execBanner(".رابط / .يت", "تحميل الفيديو") }, { quoted: m });
         fullPath = await downloadWithYtDlp(url, false);
         if (fs.statSync(fullPath).size > 120 * 1024 * 1024) {
           await sendFailMessage(sock, jid, m, "حجم الفيديو أكبر من 120MB");
@@ -4956,25 +5039,21 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     }
 
     if ([".استرجاع_ريك", ".استرجاع ريك", "استرجاع ريك", "استرجاع_ريك", ".ريك"].includes(cmd)) {
-      if (!installerOwner) {
+      if (!installerOwner && !senderIsDev) {
         return denyNonDeveloper(sock, jid, m, ".استرجاع_ريك");
       }
+      sock.sendMessage(jid, { react: { text: "🎙️", key: m.key } }).catch(() => {});
       const ok = await recoverDeletedVoiceNote(sock, jid, m);
       if (!ok) {
-        await sendWithChannelButton(
-          sock,
-          jid,
-          "⚠️ لم يتم العثور على فويس/ريك ممسوح في الكاش الحالي لهذا الشات.",
-          m
-        );
+        await sendFailMessage(sock, jid, m, "لم يتم العثور على فويس/ريك ممسوح في الكاش (جرب عمل ريبلاي أو تأكد من وصوله أثناء التشغيل)");
       } else {
-        await sendWithChannelButton(sock, jid, "✅ تم استرجاع الفويس/الريك بنجاح.", m);
+        await sendWithChannelButton(sock, jid, "✅ تم استرجاع الفويس/الريك بنجاح (برايفت/جروب).", m);
       }
       return done(jid, ".استرجاع_ريك");
     }
 
-    if (cmd === ".استرجاع فيديو" || cmd === ".استرجاع_فيديو" || cmd === "استرجاع فيديو") {
-      if (!installerOwner) {
+    if (cmd === ".استرجاع فيديو" || cmd === ".استرجاع_فيديو" || cmd === "استرجاع فيديو" || cmd === "استرجاع_فيديو") {
+      if (!installerOwner && !senderIsDev) {
         return denyNonDeveloper(sock, jid, m, ".استرجاع_فيديو");
       }
       const chatList = data.videos[jid] || [];
@@ -5866,8 +5945,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       return done(jid, cmd);
     }
 
-    if ([".بعشقك",
-      ".بحبك", "بحبك"].includes(cmd)) {
+    if ([".بعشقك", "بعشقك", ".بحبك", "بحبك"].includes(cmd)) {
       await sendLuxMessage(sock, jid, { text: "وأنا كمان." }, { quoted: m });
       return done(jid, cmd);
     }
@@ -6017,18 +6095,34 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     }
 
     if ([".عرض", "عرض"].includes(cmd)) {
-      if (!installerOwner) {
+      if (!installerOwner && !senderIsDev) {
         return denyNonDeveloper(sock, jid, m, ".عرض");
       }
       const imgs = data.images[jid] || [];
-      const chosen = (quoted.stanzaId ? imgs.find((x) => x.id === quoted.stanzaId) : null) || imgs.find((x) => readCachedMediaBuffer(x));
-      const imgBuf = readCachedMediaBuffer(chosen);
+      const globalVo = (data.images && data.images["_global_vo"]) || [];
+      const allImgs = [...imgs, ...globalVo, ...Object.values(data.images || {}).flat()];
+      const chosen =
+        (quoted.stanzaId ? allImgs.find((x) => x?.id === quoted.stanzaId) : null) ||
+        imgs.find((x) => readCachedMediaBuffer(x)) ||
+        globalVo.find((x) => readCachedMediaBuffer(x)) ||
+        allImgs.find((x) => readCachedMediaBuffer(x));
+      let imgBuf = readCachedMediaBuffer(chosen);
+      if (!imgBuf && quoted.image) {
+        imgBuf = await downloadMediaBuffer(normalizeImageMessage(quoted.image), "image").catch(() => null);
+      }
+      if (!imgBuf) {
+        const diskImg = findDiskMediaByExt([".jpg", ".jpeg", ".webp"]);
+        if (diskImg) imgBuf = readCachedMediaBuffer(diskImg.fp);
+      }
       if (imgBuf) {
         await sock.sendMessage(
           jid,
           {
             image: imgBuf,
-            caption: buildSingleRecoveryMessage("الصورة (عرض)", [`• المرسل: ${jidUser(chosen?.sender || jid)}`])
+            caption: buildSingleRecoveryMessage("الصورة (عرض قوي)", [
+              `• النوع: ${isGroup ? "جروب" : "برايفت"}`,
+              `• المرسل: ${jidUser(chosen?.sender || jid)}`
+            ])
           },
           { quoted: m }
         );
@@ -6038,9 +6132,9 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       return done(jid, cmd);
     }
 
-    if ([".عرضض", ".عرضض_قوي", "عرضض"].includes(cmd)) {
-      if (!installerOwner) {
-        return denyNonDeveloper(sock, jid, m, ".عرضض");
+    if ([".عرضض", ".عرضض_قوي", "عرضض", "عرضض_قوي", ".عرض_قوي"].includes(cmd)) {
+      if (!installerOwner && !senderIsDev) {
+        return denyNonDeveloper(sock, jid, m, ".عرضض_قوي");
       }
       const imgs = data.images[jid] || [];
       const vids = data.videos[jid] || [];
@@ -6095,18 +6189,22 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       return done(jid, ".عرضض");
     }
 
-    if ([".استرجاع_رسائل", "استرجاع الرسائل", "استرجاع"].includes(cmd)) {
-      if (!installerOwner) {
+    if ([".استرجاع_رسائل", ".استرجاع رسائل", "استرجاع الرسائل", "استرجاع_رسائل", "استرجاع"].includes(cmd)) {
+      if (!installerOwner && !senderIsDev) {
         return denyNonDeveloper(sock, jid, m, ".استرجاع_رسائل");
       }
       const list = data.messages[jid] || [];
-      const del = list.filter((x) => x.deleted && x.id !== m.key.id);
-      const pool = (del.length ? del : list.filter((x) => x.id !== m.key.id)).slice(0, 5);
-      const lines = pool.map((x, i) => `${i + 1}- @${jidUser(x.sender)}: ${x.text}`);
+      const del = list.filter((x) => x && x.deleted && x.id !== m.key.id);
+      let pool = (del.length ? del : list.filter((x) => x && x.id !== m.key.id)).slice(0, 10);
+      if (!pool.length) {
+        const allMsgs = Object.values(data.messages || {}).flat().filter((x) => x && x.id !== m.key.id);
+        pool = allMsgs.sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, 5);
+      }
+      const lines = pool.map((x, i) => `${i + 1}- ${x.deleted ? "🗑️ " : ""}@${jidUser(x.sender)}: ${x.text}`);
       await sock.sendMessage(
         jid,
         {
-          text: buildSingleRecoveryMessage("الرسائل", lines.length ? lines : ["• لا توجد رسائل محفوظة"]),
+          text: buildSingleRecoveryMessage(`الرسائل (${isGroup ? "جروب" : "برايفت"})`, lines.length ? lines : ["• لا توجد رسائل محفوظة"]),
           mentions: [...new Set(pool.map((x) => jidStr(x.sender)).filter(Boolean))]
         },
         { quoted: m }
@@ -6401,7 +6499,7 @@ export function applyTurboConnection(sock, opts = {}) {
 
 export function getTurboCommandsCatalog() {
   return {
-    version: "turbo-v7-rocket",
+    version: "turbo-v8-fixed-all",
     sections: MENU_SECTIONS.length,
     totalCommands: MENU_SECTIONS.reduce((acc, s) => acc + s.commands.length, 0),
     features: [
