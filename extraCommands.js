@@ -502,7 +502,6 @@ const MENU_SECTIONS = [
       ".استرجاع_رسائل",
       ".استرجاع_صوره",
       ".استرجاع فيديو",
-      ".استرجاع_ريك",
       ".سحب_صوره",
       ".ستيكر",
       ".ستيكر صوتي",
@@ -627,7 +626,6 @@ const COMMAND_GUIDES = [
   { cmd: ".استرجاع_رسائل", desc: "للمطورين فقط: استرجاع آخر الرسائل المحذوفة برسالة واحدة." },
   { cmd: ".استرجاع_صوره", desc: "للمطورين فقط: استرجاع صورة من الكاش برسالة واحدة." },
   { cmd: ".استرجاع فيديو", desc: "للمطورين فقط: استرجاع فيديو من الكاش برسالة واحدة." },
-  { cmd: ".استرجاع_ريك", desc: "للمطورين فقط: استرجاع أي فويس / ريك ممسوح من الكاش برسالة واحدة." },
   { cmd: ".سبام مكالمات", desc: "محاكاة Dry-Run لـ رنة واحدة افتراضية (منشن/ريبلاي/رقم بكود الدولة) بدون اتصال حقيقي." },
   { cmd: ".وقف", desc: "إيقاف أي طابور إرسال نشط فوراً في الشات." },
   { cmd: ".ai / .بحث / .سكربت", desc: "أدوات ذكاء اصطناعي وبحث وتوليد أكواد سريعة." },
@@ -709,7 +707,6 @@ const COMMAND_EMOJI_MAP = {
   ".استرجاع_رسائل": "💬",
   ".استرجاع_صوره": "🖼️",
   ".استرجاع فيديو": "🎥",
-  ".استرجاع_ريك": "🎙️",
   ".ai": "🤖",
   ".بحث": "🔎",
   ".سكربت": "💻",
@@ -3861,123 +3858,6 @@ async function editVideoUltraFfmpeg(buf, customCaption = "") {
   }
 }
 
-const CHANNEL_BTN_JID = (process.env.WA_CHANNEL_JID || "0029VbEWC3v3bbV7m3HWq42R@newsletter").trim();
-const CHANNEL_BTN_NAME = (process.env.WA_CHANNEL_NAME || "ERO DRAKOLA CHANNEL").trim();
-
-function buildChannelContextInfo(extra = {}) {
-  return {
-    ...(extra || {}),
-    isForwarded: true,
-    forwardingScore: 999,
-    forwardedNewsletterMessageInfo: {
-      newsletterJid: CHANNEL_BTN_JID,
-      newsletterName: CHANNEL_BTN_NAME,
-      serverMessageId: 1
-    }
-  };
-}
-
-async function sendWithChannelButton(sock, jid, text, quoted, extraContext = {}) {
-  const contextInfo = buildChannelContextInfo(extraContext);
-  const footerText = `${text}\n\n📢 عرض القناة: https://whatsapp.com/channel/${CHANNEL_BTN_JID.replace(/@newsletter$/i, "")}`;
-  try {
-    return await sock.sendMessage(
-      jid,
-      {
-        text: footerText,
-        contextInfo,
-        interactiveButtons: [
-          {
-            name: "cta_url",
-            buttonParamsJson: JSON.stringify({
-              display_text: "عرض القناة",
-              url: `https://whatsapp.com/channel/${CHANNEL_BTN_JID.replace(/@newsletter$/i, "")}`
-            })
-          }
-        ]
-      },
-      { quoted }
-    );
-  } catch {
-    return await sock.sendMessage(jid, { text: footerText, contextInfo }, { quoted });
-  }
-}
-
-async function recoverDeletedVoiceNote(sock, jid, m) {
-  const g = globalThis;
-  const candidates = [];
-  const pushEntry = (entry, source) => {
-    if (!entry) return;
-    const msg = entry.message || entry;
-    const audioNode =
-      msg?.audioMessage ||
-      msg?.extendedTextMessage?.contextInfo?.quotedMessage?.audioMessage ||
-      entry?.node ||
-      null;
-    const mediaPath = entry.mediaPath || entry.filePath || entry.cachePath || null;
-    if (audioNode || mediaPath || entry.buffer) {
-      candidates.push({ entry, audioNode, mediaPath, source });
-    }
-  };
-
-  if (g.voiceByIdMap instanceof Map) {
-    for (const [, v] of g.voiceByIdMap.entries()) {
-      if (!v || (v.remoteJid && v.remoteJid !== jid)) continue;
-      if (v.deleted || v.deletedAt || v.buffer || v.mediaPath || v.message?.audioMessage) {
-        pushEntry(v, "voiceByIdMap");
-      }
-    }
-  }
-  if (g.voiceNoteStoreMap instanceof Map) {
-    for (const [k, v] of g.voiceNoteStoreMap.entries()) {
-      if (!v) continue;
-      const matchesChat = String(k).startsWith(`${jid}:`) || v.remoteJid === jid;
-      if (matchesChat && (v.deleted || v.deletedAt || v.buffer || v.mediaPath || v.message?.audioMessage)) {
-        pushEntry(v, "voiceNoteStoreMap");
-      }
-    }
-  }
-
-  candidates.sort((a, b) => {
-    const ta = a.entry?.deletedAt || a.entry?.cachedAt || 0;
-    const tb = b.entry?.deletedAt || b.entry?.cachedAt || 0;
-    return tb - ta;
-  });
-
-  for (const item of candidates) {
-    try {
-      let buf = item.entry?.buffer || null;
-      if (!buf && item.mediaPath && fs.existsSync(item.mediaPath)) {
-        buf = fs.readFileSync(item.mediaPath);
-      }
-      if (!buf && item.audioNode && typeof sock.downloadMediaMessage === "function") {
-        buf = await sock.downloadMediaMessage(
-          { key: item.entry?.key || m.key, message: { audioMessage: item.audioNode } },
-          "buffer",
-          {},
-          { logger: undefined, reuploadRequest: sock.updateMediaMessage }
-        );
-      }
-      if (buf && Buffer.isBuffer(buf) && buf.length > 0) {
-        const mime = item.audioNode?.mimetype || item.entry?.mimetype || "audio/ogg; codecs=opus";
-        await sock.sendMessage(
-          jid,
-          {
-            audio: buf,
-            mimetype: mime,
-            ptt: true,
-            contextInfo: buildChannelContextInfo()
-          },
-          { quoted: m }
-        );
-        if (item.entry) item.entry.deleted = false;
-        return true;
-      }
-    } catch {}
-  }
-  return false;
-}
-
 export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhone }) {
   const jid = jidStr(rawJid) || jidStr(m?.key?.remoteJid);
   if (!jid) {
@@ -4335,7 +4215,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
 
     if ([".اوامر", ".امر", "اوامر", "امر", ".هيلب", "!help"].includes(cmd)) {
       const out = buildCommandsMenu();
-      await sendWithChannelButton(sock, jid, out, m);
+      await sock.sendMessage(jid, { text: out }, { quoted: m });
       return done(jid, ".امر");
     }
 
@@ -4949,24 +4829,6 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       }, Math.min(parsed.delayMs, 24 * 60 * 60 * 1000));
       await sendLuxMessage(sock, jid, { text: `تم الضبط (${parsed.label})` }, { quoted: m });
       return done(jid, ".زكرني");
-    }
-
-    if ([".استرجاع_ريك", ".استرجاع ريك", "استرجاع ريك", "استرجاع_ريك", ".ريك"].includes(cmd)) {
-      if (!installerOwner && !isDeveloper) {
-        return denyNonDeveloper(sock, jid, m, ".استرجاع_ريك");
-      }
-      const ok = await recoverDeletedVoiceNote(sock, jid, m);
-      if (!ok) {
-        await sendWithChannelButton(
-          sock,
-          jid,
-          "⚠️ لم يتم العثور على فويس/ريك ممسوح في الكاش الحالي لهذا الشات.",
-          m
-        );
-      } else {
-        await sendWithChannelButton(sock, jid, "✅ تم استرجاع الفويس/الريك بنجاح.", m);
-      }
-      return done(jid, ".استرجاع_ريك");
     }
 
     if (cmd === ".استرجاع فيديو" || cmd === ".استرجاع_فيديو" || cmd === "استرجاع فيديو") {
