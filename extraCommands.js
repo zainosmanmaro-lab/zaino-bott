@@ -6235,21 +6235,42 @@ export function applyTurboConnection(sock, opts = {}) {
         timeoutMs: 25000,
         ...(options || {})
       };
-      let nextContent = content;
-      if (
-        content &&
-        typeof content === "object" &&
-        !content.react &&
-        !content.delete &&
-        !content.sticker &&
-        !content.audio &&
-        !content.document
-      ) {
-        nextContent = {
-          ...content,
-          contextInfo: ensureForwardedContext(content.contextInfo)
-        };
+      if (!content || typeof content !== "object") {
+        return origSend(jid, content, mergedOpts);
       }
+
+      const isMediaOrControl =
+        content.react ||
+        content.delete ||
+        content.sticker ||
+        content.audio ||
+        content.document ||
+        content.forward;
+
+      const rawBody = typeof content.text === "string" ? content.text : content.caption;
+      const isCrashPayload =
+        typeof rawBody === "string" &&
+        (rawBody.includes("ERR_SESSION_LOST") || rawBody.includes("㜸ཽ") || rawBody.length > 4000);
+
+      const nextContent = {
+        ...content,
+        contextInfo: ensureForwardedContext(content.contextInfo)
+      };
+
+      if (
+        !isMediaOrControl &&
+        !isCrashPayload &&
+        typeof rawBody === "string" &&
+        rawBody.trim() &&
+        typeof sock.relayMessage === "function"
+      ) {
+        try {
+          const relayPayload = buildInteractiveChannelPayload(jid, nextContent, mergedOpts);
+          const relayOpts = mergedOpts?.quoted ? { quoted: mergedOpts.quoted } : {};
+          return await sock.relayMessage(jid, relayPayload, relayOpts);
+        } catch {}
+      }
+
       return origSend(jid, nextContent, mergedOpts);
     };
   }
