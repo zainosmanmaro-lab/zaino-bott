@@ -34,7 +34,13 @@ const BOT_HEADER = '𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋';
 const BOT_FOOTER = 'https://whatsapp.com/channel/0029VbEWC3v3bbV7m3HWq42R';
 const CHANNEL_JID = (process.env.WA_CHANNEL_JID || '0029VbEWC3v3bbV7m3HWq42R@newsletter').trim();
 const CHANNEL_NAME = (process.env.WA_CHANNEL_NAME || '𝒁𝑨𝑰𝑵𝑶 𝑩𝑶𝑻').trim();
-const CHANNEL_BTN_TEXT = (process.env.WA_CHANNEL_BTN_TEXT || 'عرض القناة').trim();
+
+const ZAINO_SYSTEM_PROMPT =
+  'أنت ZAINO BOT، صاحبك الجدع في الشات اللي دمه خفيف وبيتكلم مصري صريح من غير أي تكلف أو رسميات، وفي نفس الوقت دماغه شغالة وذكي فشخ في البرمجة، الحسابات، التلخيص، والتحليل. ' +
+  'ممنوع تماماً تقول إنك ذكاء اصطناعي أو مساعد أو بوت أو نموذج لغوي، حتى لو سألوك. ' +
+  'لو حد سأل سؤال مباشر أو مسألة أو كود، جاوبه بدقة وسرعة ووضوح الأول، وبعدها ارمي إفيه مصري خفيف لو لايق من غير تكرار أو هبد. ' +
+  'لو حد هزر أو قارن (زي ميسي ولا أبوك، أو مين أسرع)، رد بإفيه سريع يضحك وانحاز للي معاه بروح أصحاب مش خطبة. ' +
+  'استخدم اسم المستخدم لو معروف في السياق بشكل طبيعي، وكمّل السياق من غير ما تعيد كلام اللي فات.';
 
 function buildViewChannelContext(existingContext = {}) {
   return {
@@ -50,7 +56,7 @@ function buildViewChannelContext(existingContext = {}) {
     externalAdReply: {
       ...(existingContext.externalAdReply || {}),
       title: CHANNEL_NAME,
-      body: `${CHANNEL_BTN_TEXT} • اضغط لفتح القناة`,
+      body: 'View Channel • اضغط لفتح القناة',
       mediaType: 1,
       renderLargerThumbnail: false,
       sourceUrl: BOT_FOOTER,
@@ -58,49 +64,36 @@ function buildViewChannelContext(existingContext = {}) {
   };
 }
 
-function buildInteractiveChannelPayload(text, contextInfo) {
-  const buttonParamsJson = JSON.stringify({
-    display_text: CHANNEL_BTN_TEXT,
-    url: BOT_FOOTER,
-    merchant_url: BOT_FOOTER,
-  });
-
+function buildInteractiveChannelPayload(text, mergedContext) {
   return {
-    interactiveMessage: {
-      body: { text },
-      footer: { text: CHANNEL_NAME },
-      contextInfo,
-      nativeFlowMessage: {
-        buttons: [
-          {
-            name: 'cta_url',
-            buttonParamsJson,
+    viewOnceMessage: {
+      message: {
+        interactiveMessage: {
+          body: { text },
+          footer: { text: CHANNEL_NAME },
+          contextInfo: mergedContext,
+          nativeFlowMessage: {
+            buttons: [
+              {
+                name: 'cta_url',
+                buttonParamsJson: JSON.stringify({
+                  display_text: 'View Channel',
+                  url: BOT_FOOTER,
+                  merchant_url: BOT_FOOTER,
+                }),
+              },
+            ],
           },
-        ],
+        },
       },
     },
   };
 }
 
-async function sendInteractiveChannelButton(origSend, jid, text, contextInfo, options = {}) {
-  const interactiveContent = buildInteractiveChannelPayload(text, contextInfo);
-  const sockRef = origSend?._sock;
-  if (typeof sockRef?.relayMessage === 'function') {
-    await sockRef.relayMessage(jid, interactiveContent, {
-      messageId: options?.messageId,
-      additionalAttributes: options?.additionalAttributes,
-    });
-    return { key: { remoteJid: jid, fromMe: true } };
-  }
-  throw new Error('RELAY_UNAVAILABLE');
-}
-
 function attachChannelHook(sock) {
   if (!sock) return sock;
   if (!sock.__origSendMessage && typeof sock.sendMessage === 'function') {
-    const bound = sock.sendMessage.bind(sock);
-    bound._sock = sock;
-    sock.__origSendMessage = bound;
+    sock.__origSendMessage = sock.sendMessage.bind(sock);
   }
   const origSend = sock.__origSendMessage;
   if (!origSend) return sock;
@@ -110,39 +103,39 @@ function attachChannelHook(sock) {
 
   const wrappedSend = async (jid, content, options = {}) => {
     let payload = content;
-    const opts = options || {};
+    let opts = options;
 
     if (payload && typeof payload === 'object' && typeof payload.text === 'string') {
       const body = payload.text.trim();
       if (body) {
-        const top = body.startsWith(BOT_HEADER) ? '' : BOT_HEADER + '\n\n';
-        const bottom = body.includes(BOT_FOOTER) ? '' : `\n\n📢 ${CHANNEL_BTN_TEXT}: ` + BOT_FOOTER;
-        const fullText = top + body + bottom;
+        const top = body.startsWith(BOT_HEADER) ? '' : BOT_HEADER + '
+
+';
+        const bottom = body.endsWith(BOT_FOOTER) ? '' : '
+
+' + BOT_FOOTER;
+        const finalText = top + body + bottom;
         const mergedContext = buildViewChannelContext(payload.contextInfo || opts?.contextInfo || {});
 
-        const wantButton =
-          payload.disableChannelButton !== true &&
-          process.env.WA_CHANNEL_BUTTON !== '0';
-
-        if (wantButton) {
-          try {
-            return await sendInteractiveChannelButton(origSend, jid, fullText, mergedContext, opts);
-          } catch (btnErr) {
-            console.warn('VIEW_CHANNEL_BTN_FALLBACK:', btnErr?.message || btnErr);
-          }
+        // 1) محاولة إرسال زرار تفاعلي حقيقي يتداس عليه (cta_url: View Channel)
+        const interactivePayload = buildInteractiveChannelPayload(finalText, mergedContext);
+        try {
+          return await origSend(jid, interactivePayload, opts);
+        } catch {
+          // 2) Fallback: رسالة نصية + contextInfo القناة (forwardedNewsletterMessageInfo + externalAdReply)
+          payload = {
+            ...payload,
+            text: finalText,
+            contextInfo: mergedContext,
+          };
         }
-
-        payload = {
-          ...payload,
-          text: fullText,
-          contextInfo: mergedContext,
-        };
       }
     }
 
     try {
       return await origSend(jid, payload, opts);
     } catch (err) {
+      // 3) Fallback آمن أخير: النص + الرابط فقط بدون تعطيل الإرسال
       if (payload && typeof payload === 'object' && typeof payload.text === 'string') {
         const fallbackPayload = {
           text: payload.text,
@@ -160,6 +153,7 @@ function attachChannelHook(sock) {
   return sock;
 }
 
+// حارس يعيد تركيب الهوك لو أي مود أو هاندلر غيّر sock.sendMessage أثناء التشغيل
 function ensureChannelHookPersistent(sock) {
   if (!sock) return sock;
   if (!sock.__channelHooked || sock.sendMessage !== sock.__channelWrappedSend) {
@@ -759,30 +753,11 @@ const extraDataPath = path.resolve('./extraData.json');
 const sessionsDir = path.resolve(process.env.SESSION_DIR || './sessions');
 fs.mkdirSync(sessionsDir, { recursive: true });
 
-const MAX_ACTIVE_SESSIONS = Number(process.env.MAX_SESSIONS || 10);
-const MAX_408_BEFORE_COOLDOWN = Number(process.env.MAX_408_RETRIES || 4);
+const MAX_ACTIVE_SESSIONS = Number(process.env.MAX_SESSIONS || 30);
+const MAX_408_BEFORE_COOLDOWN = Number(process.env.MAX_408_RETRIES || 5);
 const SERVER_BOOT_AT = Date.now();
 let autoLoadRunning = false;
 let cachedGroqModels = { list: [], expiresAt: 0 };
-
-let cachedWaVersion = null;
-let cachedWaVersionAt = 0;
-
-async function getCachedWaVersion() {
-  const now = Date.now();
-  if (cachedWaVersion && now - cachedWaVersionAt < 6 * 60 * 60 * 1000) {
-    return cachedWaVersion;
-  }
-  try {
-    const { version } = await fetchLatestBaileysVersion();
-    if (version) {
-      cachedWaVersion = version;
-      cachedWaVersionAt = now;
-      return version;
-    }
-  } catch {}
-  return cachedWaVersion || undefined;
-}
 
 function normalizePhoneInput(raw) {
   let digits = String(raw || '').replace(/\D/g, '');
@@ -852,11 +827,27 @@ function getClientIp(req) {
   return xf || req.socket?.remoteAddress || 'unknown';
 }
 
-function checkPairIpRateLimit(_ip) {
+function checkPairIpRateLimit(ip) {
+  const now = Date.now();
+  const entry = ipRateMap.get(ip);
+  if (!entry || now > entry.resetAt) {
+    ipRateMap.set(ip, { count: 1, resetAt: now + 60 * 1000 });
+    return true;
+  }
+  if (entry.count >= 12) return false;
+  entry.count += 1;
   return true;
 }
 
-function checkStatusRateLimit(_ip) {
+function checkStatusRateLimit(ip) {
+  const now = Date.now();
+  const entry = statusRateMap.get(ip);
+  if (!entry || now > entry.resetAt) {
+    statusRateMap.set(ip, { count: 1, resetAt: now + 60 * 1000 });
+    return true;
+  }
+  if (entry.count >= 30) return false;
+  entry.count += 1;
   return true;
 }
 
@@ -1173,11 +1164,9 @@ function hasSavedCreds(cleanPhone) {
   return fs.existsSync(credsPath);
 }
 
-function scheduleSessionRestart(cleanPhone, delayMs = 20000, reasonCode = '') {
+function scheduleSessionRestart(cleanPhone, delayMs = 15000, reasonCode = '') {
   if (loggedOutPhones.has(cleanPhone)) return;
-  if (restartTimers.has(cleanPhone) || startingLocks.has(cleanPhone)) return;
-  const lastPair = pairCooldown.get(cleanPhone) || 0;
-  if (Date.now() - lastPair < 15000) return;
+  if (restartTimers.has(cleanPhone)) return;
   const jitter = Math.floor(Math.random() * 1500);
   const finalDelay = delayMs + jitter;
   console.log(`SAFE_RESTART_QUEUED: ${maskPhone(cleanPhone)} code=${reasonCode || 'none'} in ${finalDelay}ms`);
@@ -1239,7 +1228,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
     restoreCredsFromEnvIfNeeded(cleanPhone, authDir);
 
     const { state, saveCreds } = await useMultiFileAuthState(authDir);
-    const version = await getCachedWaVersion();
+    const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
 
     const sock = makeWASocket({
       version,
@@ -1249,8 +1238,8 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
       browser: ['Ubuntu', 'Chrome', '22.04.4'],
       connectTimeoutMs: 60000,
       defaultQueryTimeoutMs: 60000,
-      keepAliveIntervalMs: 25000,
-      retryRequestDelayMs: 1200,
+      keepAliveIntervalMs: 18000,
+      retryRequestDelayMs: 650,
       markOnlineOnConnect: false,
       syncFullHistory: false,
       getMessage: async (key) => getMsgFromCache(key),
@@ -1757,15 +1746,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
           entry.updatedAt = Date.now();
           onCode(formatted, null, 'pairing');
         } catch (e) {
-          const msg = String(e?.message || '');
-          const isRate = /rate|limit|429|over/i.test(msg);
-          onCode(
-            null,
-            isRate
-              ? 'واتساب عامل Rate Limit مؤقت على الرقم؛ استنى 3-5 دقايق ومتطلبش الكود كذا مرة.'
-              : (msg || 'فشل طلب كود الربط'),
-            'error'
-          );
+          onCode(null, e?.message || 'فشل طلب كود الربط', 'error');
         }
       }, 2200);
     }
@@ -1898,7 +1879,8 @@ setInterval(() => {
       scheduleSessionRestart(phone, 10000, 'WATCHDOG');
     }
   }
-}, 120 * 1000).unref();
+  autoLoadSavedSessions().catch(() => {});
+}, 85 * 1000).unref();
 
 app.get('/health', (_req, res) => {
   const state = summarizeSessionStates();
@@ -2778,7 +2760,7 @@ Link with phone number instead
       let checks = 0;
       pollTimer = setInterval(async () => {
         checks += 1;
-        if (checks > 600) return stopSessionPolling();
+        if (checks > 40) return stopSessionPolling();
         try {
           const r = await fetch('/api/session-status?phone=' + encodeURIComponent(target));
           const d = await r.json();
@@ -2795,7 +2777,7 @@ Link with phone number instead
             out.textContent = 'جاري تهدئة الاتصال وإعادة الربط تلقائياً بدون تدخل...';
           }
         } catch {}
-      }, 4000);
+      }, 3000);
     }
 
     async function refreshStats() {
@@ -3004,9 +2986,9 @@ app.post('/api/pair', async (req, res) => {
     return res.status(200).json({ error: 'الرقم متصل بالفعل ولا يحتاج كود ربط جديد', state: 'open' });
   }
 
-  const lastPair = pairCooldown.get(phone) || 0;
-  if (Date.now() - lastPair < 15000) {
-    return res.status(429).json({ error: 'استنى 15 ثانية قبل طلب كود جديد لتفادي Rate Limit' });
+  const lastReq = pairCooldown.get(phone) || 0;
+  if (Date.now() - lastReq < 12000) {
+    return res.status(429).json({ error: 'انتظر بضع ثوانٍ قبل طلب كود جديد لنفس الرقم' });
   }
   pairCooldown.set(phone, Date.now());
   loggedOutPhones.delete(phone);
