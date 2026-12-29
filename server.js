@@ -64,32 +64,6 @@ function buildViewChannelContext(existingContext = {}) {
   };
 }
 
-function buildInteractiveChannelPayload(text, mergedContext) {
-  return {
-    viewOnceMessage: {
-      message: {
-        interactiveMessage: {
-          body: { text },
-          footer: { text: CHANNEL_NAME },
-          contextInfo: mergedContext,
-          nativeFlowMessage: {
-            buttons: [
-              {
-                name: 'cta_url',
-                buttonParamsJson: JSON.stringify({
-                  display_text: 'View Channel',
-                  url: BOT_FOOTER,
-                  merchant_url: BOT_FOOTER,
-                }),
-              },
-            ],
-          },
-        },
-      },
-    },
-  };
-}
-
 function attachChannelHook(sock) {
   if (!sock) return sock;
   if (!sock.__origSendMessage && typeof sock.sendMessage === 'function') {
@@ -108,34 +82,21 @@ function attachChannelHook(sock) {
     if (payload && typeof payload === 'object' && typeof payload.text === 'string') {
       const body = payload.text.trim();
       if (body) {
-        const top = body.startsWith(BOT_HEADER) ? '' : BOT_HEADER + '
-
-';
-        const bottom = body.endsWith(BOT_FOOTER) ? '' : '
-
-' + BOT_FOOTER;
-        const finalText = top + body + bottom;
+        const top = body.startsWith(BOT_HEADER) ? '' : BOT_HEADER + '\n\n';
+        const bottom = body.endsWith(BOT_FOOTER) ? '' : '\n\n' + BOT_FOOTER;
         const mergedContext = buildViewChannelContext(payload.contextInfo || opts?.contextInfo || {});
-
-        // 1) محاولة إرسال زرار تفاعلي حقيقي يتداس عليه (cta_url: View Channel)
-        const interactivePayload = buildInteractiveChannelPayload(finalText, mergedContext);
-        try {
-          return await origSend(jid, interactivePayload, opts);
-        } catch {
-          // 2) Fallback: رسالة نصية + contextInfo القناة (forwardedNewsletterMessageInfo + externalAdReply)
-          payload = {
-            ...payload,
-            text: finalText,
-            contextInfo: mergedContext,
-          };
-        }
+        payload = {
+          ...payload,
+          text: top + body + bottom,
+          contextInfo: mergedContext,
+        };
       }
     }
 
     try {
       return await origSend(jid, payload, opts);
     } catch (err) {
-      // 3) Fallback آمن أخير: النص + الرابط فقط بدون تعطيل الإرسال
+      // Fallback آمن: لو العميل/النسخة رفضت contextInfo القناة، نبعت النص + الرابط من غير تعطيل الإرسال
       if (payload && typeof payload === 'object' && typeof payload.text === 'string') {
         const fallbackPayload = {
           text: payload.text,
