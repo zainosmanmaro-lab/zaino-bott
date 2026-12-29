@@ -194,7 +194,7 @@ function wrapCommandOutputText(rawText = "", cmdLabel = "أمر", mode = "succes
 const CHANNEL_VIEW_BUTTON = {
   name: "cta_url",
   buttonParamsJson: JSON.stringify({
-    display_text: "عرض القناة",
+    display_text: "زارا",
     url: CHANNEL_URL,
     merchant_url: CHANNEL_URL
   })
@@ -236,7 +236,17 @@ function buildInteractiveChannelPayload(jid, content, options = {}) {
     footer: { text: footerText },
     contextInfo: ctxInfo,
     nativeFlowMessage: {
-      buttons: [CHANNEL_VIEW_BUTTON]
+      buttons: [
+        CHANNEL_VIEW_BUTTON,
+        {
+          name: "cta_url",
+          buttonParamsJson: JSON.stringify({
+            display_text: "عرض القناة",
+            url: CHANNEL_URL,
+            merchant_url: CHANNEL_URL
+          })
+        }
+      ]
     }
   };
 
