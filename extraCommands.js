@@ -191,6 +191,31 @@ function wrapCommandOutputText(rawText = "", cmdLabel = "أمر", mode = "succes
   return lines.join("\n");
 }
 
+const CHANNEL_NAME = "𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋";
+const CHANNEL_CONTEXT_INFO = {
+  externalAdReply: {
+    title: CHANNEL_NAME,
+    body: "📢 اضغط هنا لمتابعة القناة — View Channel",
+    mediaType: 1,
+    renderLargerThumbnail: false,
+    showAdAttribution: false,
+    sourceUrl: CHANNEL_URL
+  }
+};
+
+function attachChannelContext(content) {
+  if (!content || typeof content !== "object") return content;
+  const existingCtx = content.contextInfo && typeof content.contextInfo === "object" ? content.contextInfo : {};
+  return {
+    ...content,
+    contextInfo: {
+      ...CHANNEL_CONTEXT_INFO,
+      ...existingCtx,
+      externalAdReply: existingCtx.externalAdReply || CHANNEL_CONTEXT_INFO.externalAdReply
+    }
+  };
+}
+
 async function sendLuxMessage(sock, jid, content, options = undefined, mode = "success", cmdLabel = "أمر") {
   if (content && typeof content === "object" && typeof content.text === "string") {
     const baseText = mode === "fail" ? decorateLuxuryText(content.text, mode) : wrapCommandOutputText(content.text, cmdLabel, mode);
@@ -199,7 +224,12 @@ async function sendLuxMessage(sock, jid, content, options = undefined, mode = "s
       text: baseText
     };
   }
-  return sock.sendMessage(jid, content, options);
+  const withChannel = attachChannelContext(content);
+  try {
+    return await sock.sendMessage(jid, withChannel, options);
+  } catch {
+    return sock.sendMessage(jid, content, options);
+  }
 }
 
 async function sendFailMessage(sock, jid, m, reason = "سبب غير محدد") {
