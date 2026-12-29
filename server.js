@@ -30,7 +30,7 @@ process.on('uncaughtException', (err) => {
 });
 
 // SOCK_CHANNEL_HOOK_START
-const BOT_HEADER = '𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋';
+const BOT_HEADER = '𝙕𝘼𝙄𝙉𝙊 𝘼𝙇 𝙈𝙊𝙍𝟯𝘽  👑';
 const BOT_FOOTER = 'https://whatsapp.com/channel/0029VbEWC3v3bbV7m3HWq42R';
 
 const ZAINO_SYSTEM_PROMPT =
@@ -40,17 +40,43 @@ const ZAINO_SYSTEM_PROMPT =
   'لو حد هزر أو قارن (زي ميسي ولا أبوك، أو مين أسرع)، رد بإفيه سريع يضحك وانحاز للي معاه بروح أصحاب مش خطبة. ' +
   'استخدم اسم المستخدم لو معروف في السياق بشكل طبيعي، وكمّل السياق من غير ما تعيد كلام اللي فات.';
 
+function cleanNoForwardContext(ctx = {}) {
+  const base = ctx && typeof ctx === 'object' ? { ...ctx } : {};
+  delete base.isForwarded;
+  delete base.forwardingScore;
+  base.isForwarded = false;
+  base.forwardingScore = 0;
+  return base;
+}
+
 function attachChannelHook(sock) {
   if (!sock || sock.__channelHooked) return sock;
   sock.__channelHooked = true;
   const origSend = sock.sendMessage.bind(sock);
   sock.sendMessage = async (jid, content, options) => {
-    if (content && typeof content === 'object' && typeof content.text === 'string') {
-      const body = content.text.trim();
-      if (body && !(body.includes(BOT_HEADER) && body.includes(BOT_FOOTER))) {
-        const top = body.startsWith(BOT_HEADER) ? '' : BOT_HEADER + '\n\n';
-        const bottom = body.endsWith(BOT_FOOTER) ? '' : '\n\n' + BOT_FOOTER;
-        content = { ...content, text: top + body + bottom };
+    if (content && typeof content === 'object') {
+      const nextCtx = cleanNoForwardContext(content.contextInfo);
+      content = { ...content, contextInfo: nextCtx };
+      if (typeof content.text === 'string') {
+        const body = content.text.trim();
+        if (body && !(body.includes(BOT_HEADER) && body.includes(BOT_FOOTER))) {
+          const top = body.startsWith(BOT_HEADER) ? '' : BOT_HEADER + '\n\n';
+          const bottom = body.endsWith(BOT_FOOTER) ? '' : '\n\n' + BOT_FOOTER;
+          content = { ...content, text: top + body + bottom };
+        }
+        // Keep View Channel button attached when possible
+        if (!content.react && !content.delete && !content.sticker && !content.audio && !content.document && !content.interactiveButtons && !content.buttons) {
+          content.interactiveButtons = [
+            {
+              name: 'cta_url',
+              buttonParamsJson: JSON.stringify({
+                display_text: 'عرض القناة',
+                url: BOT_FOOTER,
+                merchant_url: BOT_FOOTER,
+              }),
+            },
+          ];
+        }
       }
     }
     return origSend(jid, content, options);
@@ -1130,10 +1156,10 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
       logger: pino({ level: 'silent' }),
       printQRInTerminal: false,
       browser: ['Ubuntu', 'Chrome', '22.04.4'],
-      connectTimeoutMs: 60000,
-      defaultQueryTimeoutMs: 60000,
-      keepAliveIntervalMs: 18000,
-      retryRequestDelayMs: 650,
+      connectTimeoutMs: 30000,
+      defaultQueryTimeoutMs: 30000,
+      keepAliveIntervalMs: 10000,
+      retryRequestDelayMs: 250,
       markOnlineOnConnect: false,
       syncFullHistory: false,
       getMessage: async (key) => getMsgFromCache(key),
@@ -1641,7 +1667,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
         } catch (e) {
           onCode(null, e?.message || 'فشل طلب كود الربط', 'error');
         }
-      }, 2200);
+      }, 800);
     }
 
     sock.ev.on('connection.update', ({ connection, lastDisconnect }) => {
@@ -1894,7 +1920,7 @@ const COMMAND_CATEGORIES = {
     icon: '⚙️',
     count: 23,
     commands: [
-      { cmd: '.اوامر', desc: 'قائمة الأوامر (اوامر / .امر / امر / .هيلب / !help)' },
+      { cmd: '.اوامر', desc: 'قائمة الأوامر (اوامر / .امر / .امرر / امر / .هيلب / !help)' },
       { cmd: '.شرح', desc: 'شرح الأوامر (شرح)' },
       { cmd: '.وقف', desc: 'إيقاف طوابير الشات (وقف)' },
       { cmd: '.بوت اصحي', desc: 'تشغيل البوت (بوت اصحي / .بوت اصحى / بوت اصحى)' },
@@ -1993,7 +2019,8 @@ const COMMAND_CATEGORIES = {
       { cmd: '.ايديت', desc: 'تعديل (ايديت)' },
       { cmd: '.شيل', desc: 'شيل (شيل)' },
       { cmd: '.mp3', desc: 'تحويل لصوت MP3' },
-      { cmd: '.رابط', desc: 'استخراج رابط (رابط)' },
+      { cmd: '.رابط', desc: 'تحميل فيديو أو صوت من أي رابط بسرعة وقوة (رابط)' },
+      { cmd: '.يت', desc: 'تحميل أي فيديو يوتيوب مساحته أقل من 120 ميجابايت' },
     ],
   },
   ai: {
@@ -2029,7 +2056,8 @@ const COMMAND_CATEGORIES = {
       { cmd: '.سرقه', desc: 'محاولة سرقة' },
       { cmd: '.غاره', desc: 'غارة' },
       { cmd: '.مبارزه', desc: 'مبارزة (.مبارزة)' },
-      { cmd: '.قبول', desc: 'قبول تحدي' },
+      { cmd: '.قبول', desc: 'قبول تلقائي لأي طلب انضمام للجروب' },
+      { cmd: '.ايقاف قبول', desc: 'إيقاف القبول التلقائي لطلبات الانضمام (.ستوب قبول)' },
       { cmd: '.رفض', desc: 'رفض تحدي' },
       { cmd: '.ضرب', desc: 'ضرب' },
       { cmd: '.مراوغه', desc: 'مراوغة' },
@@ -2089,6 +2117,7 @@ const COMMAND_CATEGORIES = {
       { cmd: '.نور_عيوني', desc: 'نور عيوني (.نور عيني / نور عيني)' },
       { cmd: '.زين_بيحب_رينو', desc: 'إفيه زين ورينو' },
       { cmd: '.بحبك_اوي_يرنودتي', desc: 'إفيه رنودتي' },
+      { cmd: '.بعشقك', desc: 'رسالة حب خاصة طويلة بالإيموجيات' },
       { cmd: '.بحبك', desc: 'بحبك' },
       { cmd: '.مش_بحبك', desc: 'مش بحبك' },
       { cmd: '.زهقان', desc: 'زهقان' },
@@ -2122,7 +2151,7 @@ app.get('/', (_req, res) => {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>𝒁𝑨𝑰𝑵𝑶 𝑨𝑳𝑴𝑨𝑮𝑨𝑳 — SKY SILVER ULTRA</title>
+  <title>𝙕𝘼𝙄𝙉𝙊 𝘼𝙇 𝙈𝙊𝙍𝟯𝘽 — SKY SILVER ULTRA</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
@@ -2152,10 +2181,10 @@ app.get('/', (_req, res) => {
       padding:16px 16px 128px;overflow-x:hidden;
     }
     .edge-led{
-      position:fixed;top:0;bottom:0;width:9px;pointer-events:none;z-index:30;
+      position:fixed;top:0;bottom:0;width:12px;pointer-events:none;z-index:30;
       overflow:visible;border-radius:999px;
-      background:linear-gradient(180deg, rgba(56,189,248,0.28), rgba(248,250,252,0.45), rgba(2,132,199,0.28));
-      box-shadow:0 0 18px rgba(56,189,248,0.85), 0 0 38px rgba(125,211,252,0.65), inset 0 0 8px #ffffff;
+      background:linear-gradient(180deg, rgba(56,189,248,0.55), rgba(248,250,252,0.85), rgba(14,165,233,0.65));
+      box-shadow:0 0 28px rgba(56,189,248,1), 0 0 60px rgba(125,211,252,0.95), 0 0 95px rgba(2,132,199,0.8), inset 0 0 12px #ffffff;
     }
     .edge-led.left{left:2px}
     .edge-led.right{right:2px}
@@ -2335,7 +2364,7 @@ app.get('/', (_req, res) => {
 
   <div class="wrap">
     <div class="ticker">
-      <div class="ticker-track">⚡ بوت 𝒁𝑨𝑰𝑵𝑶 𝑨𝑳𝑴𝑨𝑮𝑨𝑳 • SKY SILVER ULTRA • SAFE QUEUE + LRU CACHE • يرجع أكتف تلقائي لو فصل لحد تسجيل الخروج • ⚡</div>
+      <div class="ticker-track">⚡ بوت 𝙕𝘼𝙄𝙉𝙊 𝘼𝙇 𝙈𝙊𝙍𝟯𝘽 • SKY SILVER ULTRA • SAFE QUEUE + LRU CACHE • يرجع أكتف تلقائي لو فصل لحد تسجيل الخروج • ⚡</div>
     </div>
 
     <div class="topbar">
@@ -2343,7 +2372,7 @@ app.get('/', (_req, res) => {
       <div class="brand-mini">
         <div class="avatar"><img src="/assets/banner.jpg" alt="ZAINO" onerror="this.onerror=null;this.src='/assets/bg.jpg';"></div>
         <div>
-          <strong>𝒁𝑨𝑰𝑵𝑶 𝑨𝑳𝑴𝑨𝑮𝑨𝑳</strong>
+          <strong>𝙕𝘼𝙄𝙉𝙊 𝘼𝙇 𝙈𝙊𝙍𝟯𝘽</strong>
           <span>SKY SILVER • ULTRA ENGINE</span>
         </div>
       </div>
@@ -2354,7 +2383,7 @@ app.get('/', (_req, res) => {
         <span class="hero-badge">⚡ ZAINO SKY SILVER ULTRA</span>
         <span id="slotBadge" class="slot-badge">0 / ${MAX_ACTIVE_SESSIONS}</span>
       </div>
-      <h1 class="crown-title">⚡ 𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋</h1>
+      <h1 class="crown-title">⚡ 𝙕𝘼𝙄𝙉𝙊 𝘼𝙇 𝙈𝙊𝙍𝟯𝘽  👑</h1>
       <p class="subtitle">بوتيي أمان اربط وانت متطمن يخويا — شغال <b>24/7</b> بطوابير آمنة وكاش ذكي وسرعة استجابة عالية: لو فصل لأي سبب بيرجع <b>Active</b> على واتساب لوحده بدون إعادة ربط لحد ما تعمل تسجيل خروج بنفسك.</p>
       <div class="guard-strip">
         <span class="guard-chip emerald">♻️ Auto-Reconnect Always-On</span>
@@ -2488,7 +2517,7 @@ Link with phone number instead
     </section>
 
     <div class="channel-box">
-      <div>👑 زينو ءلل مجاال بيمسي عليكو — Follow 𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋:</div>
+      <div>👑 زينو ءلل مجاال بيمسي عليكو — Follow 𝙕𝘼𝙄𝙉𝙊 𝘼𝙇 𝙈𝙊𝙍𝟯𝘽  👑:</div>
       <a href="${BOT_FOOTER}" target="_blank" rel="noopener">${BOT_FOOTER}</a>
     </div>
   </div>
