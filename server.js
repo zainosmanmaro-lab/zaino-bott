@@ -1327,7 +1327,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
           if (sayMatch) {
             const phrase = (sayMatch[1] || '').trim();
             if (!phrase) {
-              await sendBotReply(sock, cleanPhone, jid, 'اكتب الكلام بعد الأمر، مثال: .قول انت عبيط ولا اي', m);
+              await sendBotReply(sock, cleanPhone, jid, 'اكتب الكلام بعد الأمر، مثال: .قول سريع روبوت أهلاً يا شباب', m);
               continue;
             }
             try {
@@ -1336,7 +1336,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
               await sendLane.enqueue(
                 sock,
                 jid,
-                { audio: audioBuf, mimetype: 'audio/mpeg', ptt: true },
+                { audio: audioBuf, mimetype: 'audio/ogg; codecs=opus', ptt: true },
                 { quoted: m },
                 'fast'
               );
