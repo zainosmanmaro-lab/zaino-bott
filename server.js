@@ -32,8 +32,6 @@ process.on('uncaughtException', (err) => {
 // SOCK_CHANNEL_HOOK_START
 const BOT_HEADER = '𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋';
 const BOT_FOOTER = 'https://whatsapp.com/channel/0029VbEWC3v3bbV7m3HWq42R';
-const CHANNEL_JID = (process.env.WA_CHANNEL_JID || '0029VbEWC3v3bbV7m3HWq42R@newsletter').trim();
-const CHANNEL_NAME = (process.env.WA_CHANNEL_NAME || '𝒁𝑨𝑰𝑵𝑶 𝑩𝑶𝑻').trim();
 
 const ZAINO_SYSTEM_PROMPT =
   'أنت ZAINO BOT، صاحبك الجدع في الشات اللي دمه خفيف وبيتكلم مصري صريح من غير أي تكلف أو رسميات، وفي نفس الوقت دماغه شغالة وذكي فشخ في البرمجة، الحسابات، التلخيص، والتحليل. ' +
@@ -42,88 +40,21 @@ const ZAINO_SYSTEM_PROMPT =
   'لو حد هزر أو قارن (زي ميسي ولا أبوك، أو مين أسرع)، رد بإفيه سريع يضحك وانحاز للي معاه بروح أصحاب مش خطبة. ' +
   'استخدم اسم المستخدم لو معروف في السياق بشكل طبيعي، وكمّل السياق من غير ما تعيد كلام اللي فات.';
 
-function buildViewChannelContext(existingContext = {}) {
-  return {
-    ...existingContext,
-    forwardingScore: 999,
-    isForwarded: true,
-    forwardedNewsletterMessageInfo: {
-      ...(existingContext.forwardedNewsletterMessageInfo || {}),
-      newsletterJid: CHANNEL_JID,
-      newsletterName: CHANNEL_NAME,
-      serverMessageId: existingContext.forwardedNewsletterMessageInfo?.serverMessageId || 1,
-    },
-    externalAdReply: {
-      ...(existingContext.externalAdReply || {}),
-      title: CHANNEL_NAME,
-      body: 'View Channel • اضغط لفتح القناة',
-      mediaType: 1,
-      renderLargerThumbnail: false,
-      sourceUrl: BOT_FOOTER,
-    },
-  };
-}
-
 function attachChannelHook(sock) {
-  if (!sock) return sock;
-  if (!sock.__origSendMessage && typeof sock.sendMessage === 'function') {
-    sock.__origSendMessage = sock.sendMessage.bind(sock);
-  }
-  const origSend = sock.__origSendMessage;
-  if (!origSend) return sock;
-  if (sock.__channelHooked && sock.sendMessage === sock.__channelWrappedSend) {
-    return sock;
-  }
-
-  const wrappedSend = async (jid, content, options = {}) => {
-    let payload = content;
-    let opts = options;
-
-    if (payload && typeof payload === 'object' && typeof payload.text === 'string') {
-      const body = payload.text.trim();
-      if (body) {
-        const top = body.startsWith(BOT_HEADER) ? '' : BOT_HEADER + '
-
-';
-        const bottom = body.endsWith(BOT_FOOTER) ? '' : '
-
-' + BOT_FOOTER;
-        const mergedContext = buildViewChannelContext(payload.contextInfo || opts?.contextInfo || {});
-        payload = {
-          ...payload,
-          text: top + body + bottom,
-          contextInfo: mergedContext,
-        };
-      }
-    }
-
-    try {
-      return await origSend(jid, payload, opts);
-    } catch (err) {
-      // Fallback آمن: لو العميل/النسخة رفضت contextInfo القناة، نبعت النص + الرابط من غير تعطيل الإرسال
-      if (payload && typeof payload === 'object' && typeof payload.text === 'string') {
-        const fallbackPayload = {
-          text: payload.text,
-          ...(payload.mentions ? { mentions: payload.mentions } : {}),
-        };
-        return origSend(jid, fallbackPayload, opts);
-      }
-      throw err;
-    }
-  };
-
-  sock.__channelWrappedSend = wrappedSend;
+  if (!sock || sock.__channelHooked) return sock;
   sock.__channelHooked = true;
-  sock.sendMessage = wrappedSend;
-  return sock;
-}
-
-// حارس يعيد تركيب الهوك لو أي مود أو هاندلر غيّر sock.sendMessage أثناء التشغيل
-function ensureChannelHookPersistent(sock) {
-  if (!sock) return sock;
-  if (!sock.__channelHooked || sock.sendMessage !== sock.__channelWrappedSend) {
-    attachChannelHook(sock);
-  }
+  const origSend = sock.sendMessage.bind(sock);
+  sock.sendMessage = async (jid, content, options) => {
+    if (content && typeof content === 'object' && typeof content.text === 'string') {
+      const body = content.text.trim();
+      if (body && !(body.includes(BOT_HEADER) && body.includes(BOT_FOOTER))) {
+        const top = body.startsWith(BOT_HEADER) ? '' : BOT_HEADER + '\n\n';
+        const bottom = body.endsWith(BOT_FOOTER) ? '' : '\n\n' + BOT_FOOTER;
+        content = { ...content, text: top + body + bottom };
+      }
+    }
+    return origSend(jid, content, options);
+  };
   return sock;
 }
 // SOCK_CHANNEL_HOOK_END
@@ -264,7 +195,6 @@ class SafeSendLane {
           batch.map(async (t) => {
             if (this.pausedChats.has(t.jid)) return t.resolve(null);
             try {
-              ensureChannelHookPersistent(t.sock);
               const res = await t.sock.sendMessage(t.jid, t.content, t.options);
               t.resolve(res);
             } catch {
@@ -288,7 +218,6 @@ class SafeSendLane {
           batch.map(async (t) => {
             if (this.pausedChats.has(t.jid)) return t.resolve(null);
             try {
-              ensureChannelHookPersistent(t.sock);
               const res = await t.sock.sendMessage(t.jid, t.content, t.options);
               t.resolve(res);
             } catch {
@@ -1276,7 +1205,6 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
       try { await handleGroupParticipantsEvent(sock, ev); } catch {}
     });
 
-    ensureChannelHookPersistent(sock);
     attachBotEvents(sock, cleanPhone);
 
     // SERVER_DIRECT_PING
