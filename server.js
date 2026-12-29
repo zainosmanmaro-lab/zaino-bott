@@ -50,7 +50,7 @@ function buildViewChannelContext(existingContext = {}) {
     externalAdReply: {
       ...(existingContext.externalAdReply || {}),
       title: CHANNEL_NAME,
-      body: 'View Channel • اضغط لفتح القناة',
+      body: `${CHANNEL_BTN_TEXT} • اضغط لفتح القناة`,
       mediaType: 1,
       renderLargerThumbnail: false,
       sourceUrl: BOT_FOOTER,
@@ -66,29 +66,17 @@ function buildInteractiveChannelPayload(text, contextInfo) {
   });
 
   return {
-    viewOnceMessage: {
-      message: {
-        messageContextInfo: {
-          deviceListMetadata: {},
-          deviceListMetadataVersion: 2,
-        },
-        interactiveMessage: {
-          body: { text },
-          footer: { text: CHANNEL_NAME },
-          contextInfo,
-          nativeFlowMessage: {
-            buttons: [
-              {
-                name: 'cta_url',
-                buttonParamsJson,
-              },
-            ],
-            messageParamsJson: JSON.stringify({
-              from: 'api',
-              template_id: 'view_channel_cta',
-            }),
+    interactiveMessage: {
+      body: { text },
+      footer: { text: CHANNEL_NAME },
+      contextInfo,
+      nativeFlowMessage: {
+        buttons: [
+          {
+            name: 'cta_url',
+            buttonParamsJson,
           },
-        },
+        ],
       },
     },
   };
@@ -96,16 +84,15 @@ function buildInteractiveChannelPayload(text, contextInfo) {
 
 async function sendInteractiveChannelButton(origSend, jid, text, contextInfo, options = {}) {
   const interactiveContent = buildInteractiveChannelPayload(text, contextInfo);
-
-  if (typeof origSend?._sock?.relayMessage === 'function') {
-    await origSend._sock.relayMessage(jid, interactiveContent, {
+  const sockRef = origSend?._sock;
+  if (typeof sockRef?.relayMessage === 'function') {
+    await sockRef.relayMessage(jid, interactiveContent, {
       messageId: options?.messageId,
       additionalAttributes: options?.additionalAttributes,
     });
     return { key: { remoteJid: jid, fromMe: true } };
   }
-
-  return origSend(jid, interactiveContent, options);
+  throw new Error('RELAY_UNAVAILABLE');
 }
 
 function attachChannelHook(sock) {
@@ -123,13 +110,13 @@ function attachChannelHook(sock) {
 
   const wrappedSend = async (jid, content, options = {}) => {
     let payload = content;
-    const opts = options;
+    const opts = options || {};
 
     if (payload && typeof payload === 'object' && typeof payload.text === 'string') {
       const body = payload.text.trim();
       if (body) {
         const top = body.startsWith(BOT_HEADER) ? '' : BOT_HEADER + '\n\n';
-        const bottom = body.endsWith(BOT_FOOTER) ? '' : '\n\n' + BOT_FOOTER;
+        const bottom = body.includes(BOT_FOOTER) ? '' : `\n\n📢 ${CHANNEL_BTN_TEXT}: ` + BOT_FOOTER;
         const fullText = top + body + bottom;
         const mergedContext = buildViewChannelContext(payload.contextInfo || opts?.contextInfo || {});
 
@@ -772,11 +759,30 @@ const extraDataPath = path.resolve('./extraData.json');
 const sessionsDir = path.resolve(process.env.SESSION_DIR || './sessions');
 fs.mkdirSync(sessionsDir, { recursive: true });
 
-const MAX_ACTIVE_SESSIONS = Number(process.env.MAX_SESSIONS || 30);
-const MAX_408_BEFORE_COOLDOWN = Number(process.env.MAX_408_RETRIES || 5);
+const MAX_ACTIVE_SESSIONS = Number(process.env.MAX_SESSIONS || 10);
+const MAX_408_BEFORE_COOLDOWN = Number(process.env.MAX_408_RETRIES || 4);
 const SERVER_BOOT_AT = Date.now();
 let autoLoadRunning = false;
 let cachedGroqModels = { list: [], expiresAt: 0 };
+
+let cachedWaVersion = null;
+let cachedWaVersionAt = 0;
+
+async function getCachedWaVersion() {
+  const now = Date.now();
+  if (cachedWaVersion && now - cachedWaVersionAt < 6 * 60 * 60 * 1000) {
+    return cachedWaVersion;
+  }
+  try {
+    const { version } = await fetchLatestBaileysVersion();
+    if (version) {
+      cachedWaVersion = version;
+      cachedWaVersionAt = now;
+      return version;
+    }
+  } catch {}
+  return cachedWaVersion || undefined;
+}
 
 function normalizePhoneInput(raw) {
   let digits = String(raw || '').replace(/\D/g, '');
@@ -1167,9 +1173,11 @@ function hasSavedCreds(cleanPhone) {
   return fs.existsSync(credsPath);
 }
 
-function scheduleSessionRestart(cleanPhone, delayMs = 15000, reasonCode = '') {
+function scheduleSessionRestart(cleanPhone, delayMs = 20000, reasonCode = '') {
   if (loggedOutPhones.has(cleanPhone)) return;
-  if (restartTimers.has(cleanPhone)) return;
+  if (restartTimers.has(cleanPhone) || startingLocks.has(cleanPhone)) return;
+  const lastPair = pairCooldown.get(cleanPhone) || 0;
+  if (Date.now() - lastPair < 15000) return;
   const jitter = Math.floor(Math.random() * 1500);
   const finalDelay = delayMs + jitter;
   console.log(`SAFE_RESTART_QUEUED: ${maskPhone(cleanPhone)} code=${reasonCode || 'none'} in ${finalDelay}ms`);
@@ -1231,7 +1239,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
     restoreCredsFromEnvIfNeeded(cleanPhone, authDir);
 
     const { state, saveCreds } = await useMultiFileAuthState(authDir);
-    const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
+    const version = await getCachedWaVersion();
 
     const sock = makeWASocket({
       version,
@@ -1241,8 +1249,8 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
       browser: ['Ubuntu', 'Chrome', '22.04.4'],
       connectTimeoutMs: 60000,
       defaultQueryTimeoutMs: 60000,
-      keepAliveIntervalMs: 18000,
-      retryRequestDelayMs: 650,
+      keepAliveIntervalMs: 25000,
+      retryRequestDelayMs: 1200,
       markOnlineOnConnect: false,
       syncFullHistory: false,
       getMessage: async (key) => getMsgFromCache(key),
@@ -1749,7 +1757,15 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
           entry.updatedAt = Date.now();
           onCode(formatted, null, 'pairing');
         } catch (e) {
-          onCode(null, e?.message || 'فشل طلب كود الربط', 'error');
+          const msg = String(e?.message || '');
+          const isRate = /rate|limit|429|over/i.test(msg);
+          onCode(
+            null,
+            isRate
+              ? 'واتساب عامل Rate Limit مؤقت على الرقم؛ استنى 3-5 دقايق ومتطلبش الكود كذا مرة.'
+              : (msg || 'فشل طلب كود الربط'),
+            'error'
+          );
         }
       }, 2200);
     }
@@ -1882,8 +1898,7 @@ setInterval(() => {
       scheduleSessionRestart(phone, 10000, 'WATCHDOG');
     }
   }
-  autoLoadSavedSessions().catch(() => {});
-}, 85 * 1000).unref();
+}, 120 * 1000).unref();
 
 app.get('/health', (_req, res) => {
   const state = summarizeSessionStates();
@@ -2989,6 +3004,10 @@ app.post('/api/pair', async (req, res) => {
     return res.status(200).json({ error: 'الرقم متصل بالفعل ولا يحتاج كود ربط جديد', state: 'open' });
   }
 
+  const lastPair = pairCooldown.get(phone) || 0;
+  if (Date.now() - lastPair < 15000) {
+    return res.status(429).json({ error: 'استنى 15 ثانية قبل طلب كود جديد لتفادي Rate Limit' });
+  }
   pairCooldown.set(phone, Date.now());
   loggedOutPhones.delete(phone);
   registerInstallerOwner(phone, privateMode);
