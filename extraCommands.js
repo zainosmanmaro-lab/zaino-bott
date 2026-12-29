@@ -191,8 +191,114 @@ function wrapCommandOutputText(rawText = "", cmdLabel = "أمر", mode = "succes
   return lines.join("\n");
 }
 
+const CHANNEL_VIEW_BUTTON = {
+  name: "cta_url",
+  buttonParamsJson: JSON.stringify({
+    display_text: "عرض القناة",
+    url: CHANNEL_URL,
+    merchant_url: CHANNEL_URL
+  })
+};
+
+function ensureForwardedContext(ctx = {}) {
+  const base = ctx && typeof ctx === "object" ? ctx : {};
+  const isForwarded = base.isForwarded === true;
+  const forwardingScore = typeof base.forwardingScore === "number" && base.forwardingScore > 0 ? base.forwardingScore : 999;
+  return {
+    ...base,
+    isForwarded: isForwarded || true,
+    forwardingScore
+  };
+}
+
+function buildInteractiveChannelPayload(jid, content, options = {}) {
+  const quoted = options?.quoted;
+  const bodyText =
+    typeof content?.text === "string"
+      ? content.text
+      : typeof content?.caption === "string"
+        ? content.caption
+        : "";
+  const footerText =
+    typeof content?.footer === "string" && content.footer.trim()
+      ? content.footer.trim()
+      : BRAND_CROWN_LINE;
+  const ctxInfo = ensureForwardedContext({
+    ...(CHANNEL_CONTEXT_INFO || {}),
+    ...((content && content.contextInfo) || {}),
+    mentionedJid: Array.isArray(content?.mentions) && content.mentions.length
+      ? content.mentions
+      : (content?.contextInfo?.mentionedJid || [])
+  });
+
+  const interactiveMessage = {
+    body: { text: bodyText },
+    footer: { text: footerText },
+    contextInfo: ctxInfo,
+    nativeFlowMessage: {
+      buttons: [CHANNEL_VIEW_BUTTON]
+    }
+  };
+
+  if (content?.image) {
+    interactiveMessage.header = {
+      hasMediaAttachment: true,
+      imageMessage: content.image
+    };
+  } else if (content?.video) {
+    interactiveMessage.header = {
+      hasMediaAttachment: true,
+      videoMessage: content.video
+    };
+  }
+
+  return {
+    viewOnceMessage: {
+      message: {
+        interactiveMessage
+      }
+    }
+  };
+}
+
+async function sendMessageWithChannelButton(sock, jid, content, options = {}) {
+  if (!sock || typeof sock !== "object") return null;
+  const normalizedContent =
+    content && typeof content === "object"
+      ? {
+          ...content,
+          contextInfo: ensureForwardedContext(content.contextInfo)
+        }
+      : content;
+
+  if (
+    normalizedContent &&
+    typeof normalizedContent === "object" &&
+    !normalizedContent.react &&
+    !normalizedContent.delete &&
+    !normalizedContent.sticker &&
+    !normalizedContent.audio &&
+    !normalizedContent.document &&
+    (typeof normalizedContent.text === "string" || typeof normalizedContent.caption === "string") &&
+    typeof sock.relayMessage === "function"
+  ) {
+    try {
+      const relayPayload = buildInteractiveChannelPayload(jid, normalizedContent, options);
+      const relayOpts = options?.quoted ? { quoted: options.quoted } : {};
+      return await sock.relayMessage(jid, relayPayload, relayOpts);
+    } catch {}
+  }
+
+  if (typeof sock.sendMessage === "function") {
+    return sock.sendMessage(jid, normalizedContent, options);
+  }
+  return null;
+}
+
 const CHANNEL_NAME = "𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋";
 const CHANNEL_CONTEXT_INFO = {
+  isForwarded: true,
+  forwardingScore: 999,
   externalAdReply: {
     title: CHANNEL_NAME,
     body: "📢 اضغط هنا لمتابعة القناة — View Channel",
@@ -203,88 +309,16 @@ const CHANNEL_CONTEXT_INFO = {
   }
 };
 
-const CHANNEL_FOLLOW_TEXT = "تابع قناة 𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋 في واتساب: https://whatsapp.com/channel/0029VbEWC3v3bbV7m3HWq42R";
-const VIEW_CHANNEL_BUTTON_LABEL = "View Channel";
-
-function buildInteractiveChannelMessage(content, options = undefined) {
-  const baseObj = typeof content === "string" ? { text: content } : { ...(content || {}) };
-  const bodyText = String(baseObj.text || baseObj.caption || CHANNEL_FOLLOW_TEXT).trim();
-  const hasMedia = Boolean(baseObj.image || baseObj.video || baseObj.audio || baseObj.document || baseObj.sticker);
-
-  if (hasMedia) {
-    return {
-      payload: attachChannelContext(baseObj),
-      options
-    };
-  }
-
-  const nativeButtons = [
-    {
-      name: "cta_url",
-      buttonParamsJson: JSON.stringify({
-        display_text: VIEW_CHANNEL_BUTTON_LABEL,
-        url: CHANNEL_URL,
-        merchant_url: CHANNEL_URL
-      })
-    }
-  ];
-
-  const interactivePayload = {
-    interactiveMessage: {
-      body: {
-        text: bodyText.slice(0, 1024)
-      },
-      footer: {
-        text: `${BRAND_CROWN_LINE} • ${CHANNEL_FOLLOW_TEXT}`.slice(0, 512)
-      },
-      nativeFlowMessage: {
-        buttons: nativeButtons,
-        messageParamsJson: JSON.stringify({
-          from: "api",
-          template_name: "cta_url"
-        })
-      },
-      contextInfo: {
-        ...(CHANNEL_CONTEXT_INFO || {}),
-        ...((baseObj && baseObj.contextInfo) || {})
-      }
-    }
-  };
-
-  return {
-    payload: interactivePayload,
-    options
-  };
-}
-
-async function sendInteractiveChannelMessage(sock, jid, content, options = undefined) {
-  const { payload, options: opts } = buildInteractiveChannelMessage(content, options);
-  try {
-    return await sock.sendMessage(jid, payload, opts);
-  } catch {
-    const fallbackText =
-      typeof content === "string"
-        ? `${content}\n\n${CHANNEL_FOLLOW_TEXT}`
-        : {
-            ...(content || {}),
-            text: `${content?.text || CHANNEL_FOLLOW_TEXT}\n\n${CHANNEL_FOLLOW_TEXT}`
-          };
-    const fallbackObj = typeof fallbackText === "string" ? { text: fallbackText } : fallbackText;
-    return sock.sendMessage(jid, attachChannelContext(fallbackObj), opts);
-  }
-}
-
-
 function attachChannelContext(content) {
   if (!content || typeof content !== "object") return content;
   const existingCtx = content.contextInfo && typeof content.contextInfo === "object" ? content.contextInfo : {};
   return {
     ...content,
-    contextInfo: {
+    contextInfo: ensureForwardedContext({
       ...CHANNEL_CONTEXT_INFO,
       ...existingCtx,
       externalAdReply: existingCtx.externalAdReply || CHANNEL_CONTEXT_INFO.externalAdReply
-    }
+    })
   };
 }
 
@@ -296,12 +330,9 @@ async function sendLuxMessage(sock, jid, content, options = undefined, mode = "s
       text: baseText
     };
   }
-  if (content && typeof content === "object" && typeof content.text === "string") {
-    return sendInteractiveChannelMessage(sock, jid, content, options);
-  }
   const withChannel = attachChannelContext(content);
   try {
-    return await sock.sendMessage(jid, withChannel, options);
+    return await sendMessageWithChannelButton(sock, jid, withChannel, options || {});
   } catch {
     return sock.sendMessage(jid, content, options);
   }
@@ -4178,13 +4209,13 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
 
 
     if (cmd === ".شرح" || cmd === "شرح") {
-      await sendInteractiveChannelMessage(sock, jid, { text: buildCommandsGuide() }, { quoted: m });
+      await sock.sendMessage(jid, { text: buildCommandsGuide() }, { quoted: m });
       return done(jid, ".شرح");
     }
 
     if ([".اوامر", ".امر", "اوامر", "امر", ".هيلب", "!help"].includes(cmd)) {
       const out = buildCommandsMenu();
-      await sendInteractiveChannelMessage(sock, jid, { text: out }, { quoted: m });
+      await sock.sendMessage(jid, { text: out }, { quoted: m });
       return done(jid, ".امر");
     }
 
@@ -5646,7 +5677,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     }
 
     if (cmd === ".بوت") {
-      await sendInteractiveChannelMessage(sock, jid, { text: BOT_SINGLE_REPLY }, { quoted: m });
+      await sock.sendMessage(jid, { text: BOT_SINGLE_REPLY }, { quoted: m });
       return done(jid, ".بوت");
     }
 
@@ -6204,7 +6235,22 @@ export function applyTurboConnection(sock, opts = {}) {
         timeoutMs: 25000,
         ...(options || {})
       };
-      return origSend(jid, content, mergedOpts);
+      let nextContent = content;
+      if (
+        content &&
+        typeof content === "object" &&
+        !content.react &&
+        !content.delete &&
+        !content.sticker &&
+        !content.audio &&
+        !content.document
+      ) {
+        nextContent = {
+          ...content,
+          contextInfo: ensureForwardedContext(content.contextInfo)
+        };
+      }
+      return origSend(jid, nextContent, mergedOpts);
     };
   }
   return true;
