@@ -511,9 +511,7 @@ const MENU_SECTIONS = [
       ".ايديت",
       ".شيل",
       ".mp3",
-      ".رابط",
-  ".يت",
-      ".يت"
+      ".رابط"
     ]
   },
   {
@@ -702,9 +700,7 @@ const COMMAND_EMOJI_MAP = {
   ".ازاله خلفيه": "✂️",
   ".ايديت": "🎬",
   ".mp3": "🎧",
-  ".رابط",
-  ".يت",
-      ".يت": "🔗",
+  ".رابط": "🔗",
   ".شيل": "🧽",
   ".سحب_صوره": "🪪",
   ".عرض": "👁️",
@@ -830,8 +826,6 @@ const PREFIX_COMMANDS = [
   ".شيل",
   ".mp3",
   ".رابط",
-  ".يت",
-      ".يت",
   ".بحث",
   ".سكربت",
   ".زكرني",
@@ -4899,21 +4893,15 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       return done(jid, ".mp3");
     }
 
-    if (cmd.startsWith(".رابط",
-  ".يت",
-      ".يت") || cmd.startsWith("رابط ")) {
+    if (cmd.startsWith(".رابط") || cmd.startsWith("رابط ")) {
       const url = raw.replace(/^\.?رابط\s*/i, "").trim();
       if (!/^https?:\/\/\S+/i.test(url)) {
         await sendFailMessage(sock, jid, m, "الرابط غير صحيح (مثال: .رابط <الرابط>)");
-        return done(jid, ".رابط",
-  ".يت",
-      ".يت");
+        return done(jid, ".رابط");
       }
       let fullPath = null;
       try {
-        await sendLuxMessage(sock, jid, { text: execBanner(".رابط",
-  ".يت",
-      ".يت", "تحميل الفيديو") }, { quoted: m });
+        await sendLuxMessage(sock, jid, { text: execBanner(".رابط", "تحميل الفيديو") }, { quoted: m });
         fullPath = await downloadWithYtDlp(url, false);
         if (fs.statSync(fullPath).size > 120 * 1024 * 1024) {
           await sendFailMessage(sock, jid, m, "حجم الفيديو أكبر من 120MB");
@@ -4929,9 +4917,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
           try { fs.unlinkSync(fullPath); } catch {}
         }
       }
-      return done(jid, ".رابط",
-  ".يت",
-      ".يت");
+      return done(jid, ".رابط");
     }
 
     if (cmd.startsWith(".بحث") || cmd.startsWith("بحث ")) {
@@ -4970,7 +4956,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     }
 
     if ([".استرجاع_ريك", ".استرجاع ريك", "استرجاع ريك", "استرجاع_ريك", ".ريك"].includes(cmd)) {
-      if (!installerOwner && !isDeveloper) {
+      if (!installerOwner) {
         return denyNonDeveloper(sock, jid, m, ".استرجاع_ريك");
       }
       const ok = await recoverDeletedVoiceNote(sock, jid, m);
