@@ -10,12 +10,24 @@ import pino from 'pino';
 import { createRequire } from 'module';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
-import {
-  handleExtraCommands,
-  recordIncomingMessage,
-  markMessageDeleted,
-  handleGroupParticipantsEvent,
-} from './extraCommands.js';
+import * as extraCommandsMod from './extraCommands.js';
+
+const handleExtraCommands =
+  typeof extraCommandsMod.handleExtraCommands === 'function'
+    ? extraCommandsMod.handleExtraCommands
+    : async () => false;
+const recordIncomingMessage =
+  typeof extraCommandsMod.recordIncomingMessage === 'function'
+    ? extraCommandsMod.recordIncomingMessage
+    : async () => {};
+const markMessageDeleted =
+  typeof extraCommandsMod.markMessageDeleted === 'function'
+    ? extraCommandsMod.markMessageDeleted
+    : async () => {};
+const handleGroupParticipantsEvent =
+  typeof extraCommandsMod.handleGroupParticipantsEvent === 'function'
+    ? extraCommandsMod.handleGroupParticipantsEvent
+    : async () => {};
 
 const execFileAsync = promisify(execFile);
 const require = createRequire(import.meta.url);
@@ -64,7 +76,7 @@ function attachChannelHook(sock) {
           const bottom = body.endsWith(BOT_FOOTER) ? '' : '\n\n' + BOT_FOOTER;
           content = { ...content, text: top + body + bottom };
         }
-        // Keep View Channel button attached when possible
+        // Keep View Channel button attached when possible (with safe fallback)
         if (!content.react && !content.delete && !content.sticker && !content.audio && !content.document && !content.interactiveButtons && !content.buttons) {
           content.interactiveButtons = [
             {
@@ -79,7 +91,17 @@ function attachChannelHook(sock) {
         }
       }
     }
-    return origSend(jid, content, options);
+    try {
+      return await origSend(jid, content, options);
+    } catch (err) {
+      if (content && typeof content === 'object' && (content.interactiveButtons || content.buttons)) {
+        const fallbackContent = { ...content };
+        delete fallbackContent.interactiveButtons;
+        delete fallbackContent.buttons;
+        return origSend(jid, fallbackContent, options);
+      }
+      throw err;
+    }
   };
   return sock;
 }
@@ -1196,7 +1218,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
     sock.ev.on('messages.delete', async (ev) => {
       try {
         for (const k of ev?.keys || []) {
-          if (k?.remoteJid && k?.id) { markVoiceNoteDeleted(k.remoteJid, k.id); await markMessageDeleted(k.remoteJid, k.id); }
+          if (k?.remoteJid && k?.id) { markVoiceNoteDeleted(k.remoteJid, k.id); if (typeof markMessageDeleted === 'function') await markMessageDeleted(k.remoteJid, k.id); }
         }
       } catch {}
     });
@@ -1220,7 +1242,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
           const revoked = stub === 1 || u?.update?.message === null;
           if (revoked && u?.key?.remoteJid && u?.key?.id) {
             markVoiceNoteDeleted(u.key.remoteJid, u.key.id);
-            await markMessageDeleted(u.key.remoteJid, u.key.id);
+            if (typeof markMessageDeleted === 'function') await markMessageDeleted(u.key.remoteJid, u.key.id);
           }
         }
       } catch {}
@@ -1228,7 +1250,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
 
     sock.ev.on('group-participants.update', async (ev) => {
       if (ev?.id) groupMetaCache.delete(ev.id);
-      try { await handleGroupParticipantsEvent(sock, ev); } catch {}
+      try { if (typeof handleGroupParticipantsEvent === 'function') await handleGroupParticipantsEvent(sock, ev); } catch {}
     });
 
     attachBotEvents(sock, cleanPhone);
@@ -1306,6 +1328,16 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
               recordIncomingMessage(sock, m).catch((err) => {
                 console.error('RECORD_MEDIA_ERR:', jid, msgId, err?.message || err);
               });
+            }
+          }
+
+          // تفويض الأوامر غير الفورية لـ extraCommands أولاً عند تفعيل DELEGATE_EXTRA_FIRST=1
+          if (process.env.DELEGATE_EXTRA_FIRST === '1' && !isInstantFastCmd(normTxt)) {
+            try {
+              const handled = await handleExtraCommands({ sock, m, jid, txt, cleanPhone });
+              if (handled) continue;
+            } catch (e) {
+              console.error('EXTRA_FIRST_ERR:', e?.message || e);
             }
           }
 
