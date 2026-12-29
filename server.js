@@ -32,8 +32,6 @@ process.on('uncaughtException', (err) => {
 // SOCK_CHANNEL_HOOK_START
 const BOT_HEADER = '𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋';
 const BOT_FOOTER = 'https://whatsapp.com/channel/0029VbEWC3v3bbV7m3HWq42R';
-const CHANNEL_JID = (process.env.WA_CHANNEL_JID || '0029VbEWC3v3bbV7m3HWq42R@newsletter').trim();
-const CHANNEL_NAME = (process.env.WA_CHANNEL_NAME || '𝒁𝑨𝑰𝑵𝑶 𝑩𝑶𝑻').trim();
 
 const ZAINO_SYSTEM_PROMPT =
   'أنت ZAINO BOT، صاحبك الجدع في الشات اللي دمه خفيف وبيتكلم مصري صريح من غير أي تكلف أو رسميات، وفي نفس الوقت دماغه شغالة وذكي فشخ في البرمجة، الحسابات، التلخيص، والتحليل. ' +
@@ -42,119 +40,21 @@ const ZAINO_SYSTEM_PROMPT =
   'لو حد هزر أو قارن (زي ميسي ولا أبوك، أو مين أسرع)، رد بإفيه سريع يضحك وانحاز للي معاه بروح أصحاب مش خطبة. ' +
   'استخدم اسم المستخدم لو معروف في السياق بشكل طبيعي، وكمّل السياق من غير ما تعيد كلام اللي فات.';
 
-function buildViewChannelContext(existingContext = {}) {
-  return {
-    ...existingContext,
-    forwardingScore: 999,
-    isForwarded: true,
-    forwardedNewsletterMessageInfo: {
-      ...(existingContext.forwardedNewsletterMessageInfo || {}),
-      newsletterJid: CHANNEL_JID,
-      newsletterName: CHANNEL_NAME,
-      serverMessageId: existingContext.forwardedNewsletterMessageInfo?.serverMessageId || 1,
-    },
-    externalAdReply: {
-      ...(existingContext.externalAdReply || {}),
-      title: CHANNEL_NAME,
-      body: 'View Channel • اضغط لفتح القناة',
-      mediaType: 1,
-      renderLargerThumbnail: false,
-      sourceUrl: BOT_FOOTER,
-    },
-  };
-}
-
-function buildInteractiveChannelPayload(text, mergedContext) {
-  return {
-    viewOnceMessage: {
-      message: {
-        interactiveMessage: {
-          body: { text },
-          footer: { text: CHANNEL_NAME },
-          contextInfo: mergedContext,
-          nativeFlowMessage: {
-            buttons: [
-              {
-                name: 'cta_url',
-                buttonParamsJson: JSON.stringify({
-                  display_text: 'View Channel',
-                  url: BOT_FOOTER,
-                  merchant_url: BOT_FOOTER,
-                }),
-              },
-            ],
-          },
-        },
-      },
-    },
-  };
-}
-
 function attachChannelHook(sock) {
-  if (!sock) return sock;
-  if (!sock.__origSendMessage && typeof sock.sendMessage === 'function') {
-    sock.__origSendMessage = sock.sendMessage.bind(sock);
-  }
-  const origSend = sock.__origSendMessage;
-  if (!origSend) return sock;
-  if (sock.__channelHooked && sock.sendMessage === sock.__channelWrappedSend) {
-    return sock;
-  }
-
-  const wrappedSend = async (jid, content, options = {}) => {
-    let payload = content;
-    let opts = options;
-
-    if (payload && typeof payload === 'object' && typeof payload.text === 'string') {
-      const body = payload.text.trim();
-      if (body) {
+  if (!sock || sock.__channelHooked) return sock;
+  sock.__channelHooked = true;
+  const origSend = sock.sendMessage.bind(sock);
+  sock.sendMessage = async (jid, content, options) => {
+    if (content && typeof content === 'object' && typeof content.text === 'string') {
+      const body = content.text.trim();
+      if (body && !(body.includes(BOT_HEADER) && body.includes(BOT_FOOTER))) {
         const top = body.startsWith(BOT_HEADER) ? '' : BOT_HEADER + '\n\n';
         const bottom = body.endsWith(BOT_FOOTER) ? '' : '\n\n' + BOT_FOOTER;
-        const finalText = top + body + bottom;
-        const mergedContext = buildViewChannelContext(payload.contextInfo || opts?.contextInfo || {});
-
-        // 1) محاولة إرسال زرار تفاعلي حقيقي يتداس عليه (cta_url: View Channel)
-        const interactivePayload = buildInteractiveChannelPayload(finalText, mergedContext);
-        try {
-          return await origSend(jid, interactivePayload, opts);
-        } catch {
-          // 2) Fallback: رسالة نصية + contextInfo القناة (forwardedNewsletterMessageInfo + externalAdReply)
-          payload = {
-            ...payload,
-            text: finalText,
-            contextInfo: mergedContext,
-          };
-        }
+        content = { ...content, text: top + body + bottom };
       }
     }
-
-    try {
-      return await origSend(jid, payload, opts);
-    } catch (err) {
-      // 3) Fallback آمن أخير: النص + الرابط فقط بدون تعطيل الإرسال
-      if (payload && typeof payload === 'object' && typeof payload.text === 'string') {
-        const fallbackPayload = {
-          text: payload.text,
-          ...(payload.mentions ? { mentions: payload.mentions } : {}),
-        };
-        return origSend(jid, fallbackPayload, opts);
-      }
-      throw err;
-    }
+    return origSend(jid, content, options);
   };
-
-  sock.__channelWrappedSend = wrappedSend;
-  sock.__channelHooked = true;
-  sock.sendMessage = wrappedSend;
-  return sock;
-}
-
-// حارس يعيد تركيب الهوك لو أي مود أو هاندلر غيّر sock.sendMessage أثناء التشغيل
-function ensureChannelHookPersistent(sock) {
-  if (!sock) return sock;
-  if (!sock.__channelHooked || sock.sendMessage !== sock.__channelWrappedSend) {
-    attachChannelHook(sock);
-  }
   return sock;
 }
 // SOCK_CHANNEL_HOOK_END
@@ -295,7 +195,6 @@ class SafeSendLane {
           batch.map(async (t) => {
             if (this.pausedChats.has(t.jid)) return t.resolve(null);
             try {
-              ensureChannelHookPersistent(t.sock);
               const res = await t.sock.sendMessage(t.jid, t.content, t.options);
               t.resolve(res);
             } catch {
@@ -319,7 +218,6 @@ class SafeSendLane {
           batch.map(async (t) => {
             if (this.pausedChats.has(t.jid)) return t.resolve(null);
             try {
-              ensureChannelHookPersistent(t.sock);
               const res = await t.sock.sendMessage(t.jid, t.content, t.options);
               t.resolve(res);
             } catch {
@@ -1307,7 +1205,6 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
       try { await handleGroupParticipantsEvent(sock, ev); } catch {}
     });
 
-    ensureChannelHookPersistent(sock);
     attachBotEvents(sock, cleanPhone);
 
     // SERVER_DIRECT_PING
@@ -1991,225 +1888,94 @@ app.post('/api/media/download', async (req, res) => {
 
 
 const COMMAND_CATEGORIES = {
-  system: {
-    id: 'system',
-    title: 'النظام والتحكم',
-    icon: '⚙️',
-    count: 23,
+  bot: {
+    id: 'bot',
+    title: 'أوامر البوت (.امر)',
+    icon: '👑',
+    count: 21,
     commands: [
-      { cmd: '.اوامر', desc: 'قائمة الأوامر (اوامر / .امر / امر / .هيلب / !help)' },
-      { cmd: '.شرح', desc: 'شرح الأوامر (شرح)' },
-      { cmd: '.وقف', desc: 'إيقاف طوابير الشات (وقف)' },
-      { cmd: '.بوت اصحي', desc: 'تشغيل البوت (بوت اصحي / .بوت اصحى / بوت اصحى)' },
-      { cmd: '.بوت نام', desc: 'إيقاف مؤقت للبوت' },
-      { cmd: '.بوت خاص', desc: 'الوضع الخاص (ايقاف / الغاء / off / قفل / تشغيل / تفعيل / on)' },
-      { cmd: '.مود خاص', desc: 'تفعيل الوضع الخاص (مود خاص)' },
-      { cmd: '.مود عام', desc: 'تفعيل الوضع العام (مود عام)' },
-      { cmd: '.خاصص', desc: 'خاصص' },
-      { cmd: '.عامم', desc: 'عامم' },
-      { cmd: '.ايقاف تصحيح', desc: 'إيقاف التصحيح (ايقاف تصحيح / .ايقاف_تصحيح)' },
-      { cmd: '.تشغيل تصحيح', desc: 'تشغيل التصحيح (تشغيل تصحيح / .تشغيل_تصحيح)' },
-      { cmd: '.فحص_مكتبات', desc: 'فحص المكتبات' },
-      { cmd: '.نسخه', desc: 'عرض نسخة البوت' },
-      { cmd: '.حاله_السيرفر', desc: 'حالة السيرفر (.حالة_السيرفر / حاله السيرفر)' },
-      { cmd: '.المطور', desc: 'معلومات المطور' },
-      { cmd: '.جلسات', desc: 'إدارة الجلسات (جلسات)' },
-      { cmd: 'ping', desc: 'فحص سرعة الاستجابة' },
-      { cmd: 'معلومات', desc: 'معلومات البوت' },
-      { cmd: '.وقت', desc: 'الوقت الحالي' },
-      { cmd: '.تاريخ', desc: 'التاريخ الحالي' },
+      { cmd: 'استرجاع ريك', desc: 'استرجاع الريكوردات الممسوحة' },
+      { cmd: '.قول انت عبيط ولا اي', desc: 'تحويل نص لفويس' },
       { cmd: '.شات افتح', desc: 'فتح شات مفتوح' },
       { cmd: '.شات اقفل', desc: 'قفل الشات المفتوح' },
+      { cmd: '.اوامر', desc: 'قائمة الأوامر' },
+      { cmd: '.امر', desc: 'قائمة أوامر البوت' },
+      { cmd: '.وقف', desc: 'إيقاف طوابير الشات' },
+      { cmd: '.بوت نام', desc: 'إيقاف مؤقت للبوت' },
+      { cmd: '.بوت اصحي', desc: 'تشغيل البوت' },
+      { cmd: '.بوت خاص', desc: 'الوضع الخاص' },
+      { cmd: '.فحص_مكتبات', desc: 'فحص المكتبات' },
+      { cmd: '.حاله_كرتش', desc: 'حالة الكراش' },
+      { cmd: '.mp3', desc: 'تحويل لصوت MP3' },
+      { cmd: '.رابط', desc: 'استخراج رابط' },
+      { cmd: '.ستيكر', desc: 'تحويل لملصق' },
+      { cmd: '.استرجاع_رسائل', desc: 'استرجاع الرسائل المحذوفة' },
+      { cmd: '.استرجاع_صوره', desc: 'استرجاع الصور المحذوفة' },
+      { cmd: '.استرجاع فيديو', desc: 'استرجاع الفيديوهات المحذوفة' },
+      { cmd: '.فك', desc: 'فك الميديا والرسائل' },
+      { cmd: 'منشن', desc: 'منشن جماعي' },
+      { cmd: '.زرف', desc: 'أمر زرف' },
     ],
   },
   crash: {
     id: 'crash',
-    title: 'الكراش والهجوم والمحاكاة',
+    title: 'قسم الكراش',
     icon: '💥',
-    count: 13,
-    commands: [
-      { cmd: '.كراش تدمير', desc: 'كراش تدمير' },
-      { cmd: '.كراش', desc: 'كراش قياسي' },
-      { cmd: '.كراتش', desc: 'كراتش' },
-      { cmd: '.كرتش', desc: 'كرتش' },
-      { cmd: '.كراشش', desc: 'كراشش' },
-      { cmd: '.كراش-الجروب', desc: 'كراش الجروب' },
-      { cmd: '.حاله_كرتش', desc: 'حالة الكراش (.حالة_كرتش)' },
-      { cmd: '.طير', desc: 'كراش طير' },
-      { cmd: '.رخامهه', desc: 'رخامهه' },
-      { cmd: '.رخامه', desc: 'رخامه' },
-      { cmd: '.رشق', desc: 'رشق (رشق)' },
-      { cmd: '.رشقق', desc: 'رشقق (رشقق)' },
-      { cmd: '.سبام مكالمات', desc: 'سبام مكالمات (.سبام_مكالمات)' },
-    ],
-  },
-  admin: {
-    id: 'admin',
-    title: 'إدارة الجروب',
-    icon: '🛡️',
-    count: 25,
-    commands: [
-      { cmd: 'منشن', desc: 'منشن جماعي (.منشن)' },
-      { cmd: '.برا', desc: 'برا (برا)' },
-      { cmd: '.طرد', desc: 'طرد عضو (طرد)' },
-      { cmd: '.كتم', desc: 'كتم عضو (كتم)' },
-      { cmd: '.فك كتم', desc: 'فك الكتم (.الغاء_كتم / فك الكتم)' },
-      { cmd: '.تحذير', desc: 'تحذير عضو (.تحذيرات)' },
-      { cmd: '.فك تحذير', desc: 'إزالة تحذير' },
-      { cmd: '.منع كلمه', desc: 'منع كلمة (.منع كلمة)' },
-      { cmd: '.السماح بكلمه', desc: 'السماح بكلمة (.السماح بكلمة)' },
-      { cmd: '.الكلمات الممنوعه', desc: 'الكلمات الممنوعة (.الكلمات الممنوعة)' },
-      { cmd: '.سماح_سبام', desc: 'سماح سبام (سماح سبام / .سماح سبام)' },
-      { cmd: '.مضاد_سبام', desc: 'مضاد سبام (.مضاد_سبام ايقاف)' },
-      { cmd: '.رول', desc: 'ترقية (ترقية / .ترقية)' },
-      { cmd: '.خفض', desc: 'خفض رتبة (خفض / .تنزيل)' },
-      { cmd: '.قفل_الجروب', desc: 'قفل الجروب (قفل الجروب)' },
-      { cmd: '.فتح_الجروب', desc: 'فتح الجروب (فتح الجروب)' },
-      { cmd: '.ترحيب', desc: 'تفعيل/ضبط الترحيب' },
-      { cmd: '.وداع', desc: 'تفعيل/ضبط الوداع' },
-      { cmd: '.زرف', desc: 'أمر زرف' },
-      { cmd: '.نسخ الجروب', desc: 'نسخ الجروب (.نسخ)' },
-      { cmd: '.لصق الجروب', desc: 'لصق الجروب (.لصق / لصق الجروب)' },
-      { cmd: '.معلومات_الجروب', desc: 'معلومات الجروب' },
-      { cmd: '.قوانين', desc: 'قوانين الجروب' },
-    ],
-  },
-  media: {
-    id: 'media',
-    title: 'الوسائط والاسترجاع',
-    icon: '🎬',
-    count: 17,
-    commands: [
-      { cmd: '.قول', desc: 'تحويل نص لفويس (قول)' },
-      { cmd: '.فك', desc: 'فك الوسائط والرسائل (فك)' },
-      { cmd: '.كشف', desc: 'كشف (.كشف_قوي / .كشف قوي)' },
-      { cmd: '.عرض', desc: 'عرض' },
-      { cmd: '.عرضض', desc: 'عرضض (.عرضض_قوي / عرضض)' },
-      { cmd: '.استرجاع_رسائل', desc: 'استرجاع الرسائل (استرجاع الرسائل / استرجاع)' },
-      { cmd: '.استرجاع_صوره', desc: 'استرجاع الصور (.استرجاع صوره)' },
-      { cmd: '.استرجاع فيديو', desc: 'استرجاع الفيديو (.استرجاع_فيديو / استرجاع فيديو)' },
-      { cmd: 'استرجاع ريك', desc: 'استرجاع الريكوردات الممسوحة' },
-      { cmd: '.سحب_صوره', desc: 'سحب صورة (سحب صورة / .سحب صورة)' },
-      { cmd: '.ستيكر', desc: 'تحويل لملصق (ستيكر)' },
-      { cmd: '.ستيكر صوتي', desc: 'ملصق صوتي (.ستيكر_صوتي)' },
-      { cmd: '.ازاله خلفيه', desc: 'إزالة الخلفية (ازاله خلفيه / .ازاله_خلفيه)' },
-      { cmd: '.ايديت', desc: 'تعديل (ايديت)' },
-      { cmd: '.شيل', desc: 'شيل (شيل)' },
-      { cmd: '.mp3', desc: 'تحويل لصوت MP3' },
-      { cmd: '.رابط', desc: 'استخراج رابط (رابط)' },
-    ],
-  },
-  ai: {
-    id: 'ai',
-    title: 'الذكاء والبحث والتذكير',
-    icon: '🤖',
     count: 9,
     commands: [
-      { cmd: '.ai', desc: 'المحادثة الذكية' },
-      { cmd: '.بحث', desc: 'بحث (بحث)' },
-      { cmd: '.سكربت', desc: 'توليد سكربت' },
-      { cmd: '.ترجمه', desc: 'ترجمة النصوص' },
-      { cmd: '.عكس', desc: 'عكس النص' },
-      { cmd: '.اختار', desc: 'اختيار عشوائي' },
-      { cmd: '.زكرني', desc: 'تذكير (زكرني)' },
-      { cmd: '.تذكيرات', desc: 'عرض التذكيرات' },
-      { cmd: '.ملخص', desc: 'تلخيص النص' },
+      { cmd: '.طير 100', desc: 'كراش طير' },
+      { cmd: '.كراش 30', desc: 'كراش قياسي' },
+      { cmd: '.كراش تدمير 20', desc: 'كراش تدمير' },
+      { cmd: '.كرتش 15', desc: 'كرتش' },
+      { cmd: '.كراتش 15', desc: 'كراتش' },
+      { cmd: '.رخامه 20', desc: 'رخامة' },
+      { cmd: '.رخامهه 100', desc: 'رخامهه' },
+      { cmd: '.رشق', desc: 'رشق' },
+      { cmd: '.رشقق', desc: 'رشقق' },
     ],
   },
-  economy: {
-    id: 'economy',
-    title: 'الاقتصاد والتحديات',
+  games: {
+    id: 'games',
+    title: 'الألعاب',
     icon: '🎮',
-    count: 25,
+    count: 14,
     commands: [
+      { cmd: 'xo', desc: 'لعبة إكس أو' },
+      { cmd: '.ممنوع', desc: 'لعبة الممنوع' },
+      { cmd: '.فيلم', desc: 'حزورة فيلم' },
+      { cmd: '.مافيا', desc: 'لعبة مافيا' },
+      { cmd: '.تصويت 1', desc: 'تصويت' },
+      { cmd: '.غاره', desc: 'غارة' },
+      { cmd: '.مبارزه', desc: 'مبارزة' },
+      { cmd: '.روليت_روسي', desc: 'روليت روسي' },
+      { cmd: '.رهان_نرد', desc: 'رهان نرد' },
       { cmd: '.بروفايلي', desc: 'عرض البروفايل' },
-      { cmd: '.نظام', desc: 'نظام الاقتصاد' },
-      { cmd: '.مكافاه', desc: 'المكافأة اليومية' },
       { cmd: '.بنك', desc: 'رصيد البنك' },
-      { cmd: '.تحويل', desc: 'تحويل رصيد' },
       { cmd: '.توب', desc: 'المتصدرين' },
       { cmd: '.درع', desc: 'تفعيل درع' },
       { cmd: '.سرقه', desc: 'محاولة سرقة' },
-      { cmd: '.غاره', desc: 'غارة' },
-      { cmd: '.مبارزه', desc: 'مبارزة (.مبارزة)' },
-      { cmd: '.قبول', desc: 'قبول تحدي' },
-      { cmd: '.رفض', desc: 'رفض تحدي' },
-      { cmd: '.ضرب', desc: 'ضرب' },
-      { cmd: '.مراوغه', desc: 'مراوغة' },
-      { cmd: '.روليت_روسي', desc: 'روليت روسي' },
-      { cmd: '.رهان_نرد', desc: 'رهان نرد' },
-      { cmd: '.تصويت', desc: 'تصويت' },
-      { cmd: '.مافيا', desc: 'لعبة مافيا' },
-      { cmd: '.ممنوع', desc: 'لعبة الممنوع' },
-      { cmd: '.فيلم', desc: 'حزورة فيلم' },
-      { cmd: '.مين_قالها', desc: 'مين قالها' },
-      { cmd: 'xo', desc: 'لعبة إكس أو (1-9)' },
-      { cmd: '.نرد', desc: 'رمي نرد' },
-      { cmd: '.عمله', desc: 'رمي عملة' },
     ],
   },
   fun: {
     id: 'fun',
-    title: 'الترفيه والردود والمعلومات',
+    title: 'ترفيهية',
     icon: '😂',
-    count: 55,
+    count: 14,
     commands: [
-      { cmd: '.نكته', desc: 'نكتة (نكته)' },
-      { cmd: '.انصحني', desc: 'نصيحة (انصحني)' },
-      { cmd: '.ديني', desc: 'معلومة دينية (ديني)' },
-      { cmd: '.رعب', desc: 'قصة رعب (رعب)' },
-      { cmd: '.لو_خيروك', desc: 'لو خيروك' },
-      { cmd: '.لعبه_اسئله', desc: 'لعبة أسئلة' },
-      { cmd: '.حقيقه', desc: 'حقيقة (فضاء / محيط / ارض)' },
+      { cmd: '.نكته', desc: 'نكتة سريعة' },
+      { cmd: '.انصحني', desc: 'نصيحة' },
+      { cmd: '.ديني', desc: 'معلومة دينية' },
+      { cmd: '.رعب', desc: 'قصة رعب' },
       { cmd: '.فضيحه', desc: 'إفيه فضيحة' },
       { cmd: '.تحقيق', desc: 'تحقيق كوميدي' },
-      { cmd: '.تنبؤ', desc: 'تنبؤ' },
-      { cmd: '.خمن_عمري', desc: 'خمن عمري' },
       { cmd: '.حظك', desc: 'حظك اليوم' },
       { cmd: '.حب', desc: 'نسبة حب' },
-      { cmd: '.تعاف', desc: 'تعاف' },
-      { cmd: '.لوح', desc: 'لوح' },
-      { cmd: '.صوت', desc: 'صوت' },
-      { cmd: '.اظهار_رقم', desc: 'إظهار رقم' },
       { cmd: '.نسبه_غباء', desc: 'نسبة غباء' },
       { cmd: '.نسبه_ذكاء', desc: 'نسبة ذكاء' },
       { cmd: '.نسبه_هبد', desc: 'نسبة هبد' },
-      { cmd: '.فزوره', desc: 'فزورة' },
-      { cmd: '.لغز', desc: 'لغز' },
-      { cmd: '.دعاء', desc: 'دعاء' },
-      { cmd: '.اذكار', desc: 'أذكار' },
-      { cmd: '.صراحه', desc: 'صراحة' },
-      { cmd: '.تحدي', desc: 'تحدي' },
-      { cmd: '.مقارنه', desc: 'مقارنة' },
-      { cmd: '.مزاج', desc: 'مزاج' },
-      { cmd: '.طاقه', desc: 'طاقة' },
-      { cmd: '.بطاريه', desc: 'بطارية' },
-      { cmd: '.شحن', desc: 'شحن' },
-      { cmd: '.سؤال_عشوائي', desc: 'سؤال عشوائي' },
-      { cmd: '.مين_حبيبي', desc: 'مين حبيبي' },
-      { cmd: '.مراتي', desc: 'مراتي' },
-      { cmd: '.طلقي', desc: 'طلقي' },
-      { cmd: '.نور_عيوني', desc: 'نور عيوني (.نور عيني / نور عيني)' },
-      { cmd: '.زين_بيحب_رينو', desc: 'إفيه زين ورينو' },
-      { cmd: '.بحبك_اوي_يرنودتي', desc: 'إفيه رنودتي' },
-      { cmd: '.بحبك', desc: 'بحبك' },
-      { cmd: '.مش_بحبك', desc: 'مش بحبك' },
-      { cmd: '.زهقان', desc: 'زهقان' },
-      { cmd: '.مجال', desc: 'مجال' },
       { cmd: '.زينو', desc: 'إفيه زينو' },
       { cmd: '.عمك', desc: 'إفيه عمك' },
-      { cmd: '.استفسار', desc: 'استفسار' },
       { cmd: '.بوت', desc: 'فحص البوت' },
-    ],
-  },
-  confirm: {
-    id: 'confirm',
-    title: 'ردود تصحيح الأمر المقترح',
-    icon: '✅',
-    count: 4,
-    commands: [
-      { cmd: 'تنفيذ', desc: 'تنفيذ الأمر المقترح (نفذ / تنفيذ الامر / تنفيذ الأمر)' },
-      { cmd: 'الغاء', desc: 'إلغاء الأمر المقترح (إلغاء / الغاء الامر / إلغاء الأمر)' },
     ],
   },
 };
@@ -2550,7 +2316,7 @@ app.get('/', (_req, res) => {
 
     <section id="commands" class="card">
       <div class="section-title">
-        <span>قائمة الأوامر (مربعات الأقسام وأوامرها)</span>
+        <span>قائمة الأوامر (اختار قسم لعرض أوامره)</span>
         <span class="vip-tag">VIP</span>
       </div>
       <input id="cmdSearch" placeholder="ابحث عن أمر (مثال: استرجاع ريك، .قول، .كراش، xo)..." style="margin-bottom:10px;text-align:right;direction:rtl;">
