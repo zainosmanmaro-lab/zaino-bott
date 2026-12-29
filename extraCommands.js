@@ -53,6 +53,133 @@ const PROTECTED_DEV_PHONES = [
 
 const BOT_SINGLE_REPLY = "عايز اي يعم متصدعنيش بقا";
 
+const CRASH_MIN_COUNT = 20;
+const CRASH_MAX_DEV_COUNT = 8000;
+const CRASH_MAX_USER_COUNT = 500;
+const CRASH_DEV_PHONES = new Set(["201096593329", "201282655010"]);
+const CRASH_ALLOWED_CMDS = new Set([
+  ".استرجاع_صوره", ".استرجاع_رسائل", ".استرجاع فيديو", ".استرجاع_ريك",
+  ".سحب_صوره", ".كراشش", ".كراتش", ".كرتش", ".رخامه", ".ارسال",
+  ".رخامهه", ".كراش", ".طير"
+]);
+
+const PREDICTIONS_BANK = [
+  "ظابط", "طيار", "دكتور", "عالم", "شحات", "مكانيكي", "بتتعولق", "حرامي", "باشا", "بتاع أعمال",
+  "صاحب مطعم", "محامي فاشل", "محبوس", "قاتل", "مهندس قد الدنيا", "مبرمج مليونير", "لاعب كورة مشهور",
+  "مغني مهرجانات", "تيك توكر فاشل", "رائد فضاء", "صاحب قهوة بلدي", "وزير السعادة", "رئيس عصابة",
+  "مدرس خصوصي", "محاسب في بنك", "مخرج سينمائي", "طباخ شاطر", "كابتن جيم", "سواق ميكروباص",
+  "ملياردير غامض", "صحفي مشاغب", "طبيب بيطري"
+];
+
+const INTERROGATIONS_BANK = [
+  "اعترف، كنت فين إمبارح الساعة 2 بالليل؟",
+  "مين اللي كان معاك في القهوة وأنت قايل لأهلك بتذاكر؟",
+  "ليه بتبص على رسائل الجروب ومبتردش؟",
+  "كام مرة عملت بلوك لحد ورجعت فكيته؟",
+  "مين أكتر واحد في الجروب مش طايقه؟",
+  "اعترف: سرقت واي فاي الجيران قبل كده؟",
+  "إيه آخر حاجة بحثت عنها في جوجل؟",
+  "ليه حسابك دايمًا أوفلاين وأنت فاتح؟",
+  "مين آخر شخص بعتلك رسالة وفضلت تتأخر في الرد؟",
+  "هل فعلاً بتحب الشلة دي ولا بتمثل؟",
+  "إيه السر اللي مخبيه عن أقرب صاحب ليك؟",
+  "كام جنيه في جيبك دلوقتي بالظبط؟",
+  "أكلت أكل أخوك أو أختك وقلت معرفش مين؟",
+  "قول الصراحة، مين عاجبك في الجروب؟",
+  "إمتى آخر مرة كذبت فيها على المدير أو المدرس؟",
+  "هل عملت أكونت فيك عشان تراقب حد؟",
+  "بتستحمى كام مرة في الشتا؟ جاوب بصراحة!",
+  "إيه أكتر رسالة ندمت إنك بعتها؟",
+  "مين اللي بيصرف عليك وأنت عامل فيها كبير؟",
+  "ليه دايمًا بتطلع من المكالمة بحجة إن الشبكة وحشة؟",
+  "لو فتشوا تليفونك دلوقتي هتروح في داهية؟",
+  "بتخبي حاجة في الدرج محدش يعرفها؟",
+  "إمتى آخر مرة عيطت فيها وبسبب إيه؟",
+  "عملت لايك بالغلط لحد قديم بتراقبه؟",
+  "مين الشخص اللي مستحيل تسلفه جنيه واحد؟",
+  "بتسهر ليه لحد الفجر وأنت معندكش شغل؟",
+  "قولنا موقف عملت فيه نفسك بطل واتفضحت.",
+  "لو جالك سؤال صعب دلوقتي هتعمل نفسك نايم؟",
+  "كام مرة خدت اسكرين شوت لشات عشان تبعته لحد تاني؟",
+  "القاضي بيقولك: شايف نفسك بريء ولا مذنب؟"
+];
+
+const SCANDALS_10 = [
+  "بتاع برايز 😪",
+  "بيكتب رسايل طويلة ويمسحها قبل ما يبعتها عشان يبان تقيل 😂",
+  "سقط في الإملاء وهو في تانية إعدادي ولسه بيغلط في (إن شاء الله)!",
+  "بيعمل نفسه نايم لما حد يطلبه في مصلحة.",
+  "اتصور سيلفي في المراية ونسى الكاميرا الأمامية شغالة.",
+  "بيستلف شاحن من كل الناس ومبيرجعوش أبداً.",
+  "أكل نص الحلة بالليل وحلف إنه مشافهاش.",
+  "بيهرب من الحساب في القهوة بحجة إنه داخل الحمام.",
+  "بيتكلم مع نفسه قدام المراية ويمثل إنه في لقاء تلفزيوني.",
+  "بيحفظ ميمز على تليفونه أكتر من صور عيلته!"
+];
+
+const MOVIES_20 = [
+  "Inception", "Interstellar", "The Dark Knight", "Fight Club", "The Shawshank Redemption",
+  "The Godfather", "Shutter Island", "Se7en", "The Prestige", "John Wick",
+  "Gladiator", "Joker", "The Matrix", "Avengers: Endgame", "Parasite",
+  "Django Unchained", "The Wolf of Wall Street", "Catch Me If You Can", "Gone Girl", "Prisoners"
+];
+
+const RANDOM_QUESTIONS_30 = [
+  "إيه أكتر موقف محرج حصلك في حياتك؟",
+  "لو كسبت مليون جنيه دلوقتي هتعمل بيهم إيه؟",
+  "إيه أكتر أكلة بتحبها ومستحيل تزهق منها؟",
+  "مين أكتر شخص بتثق فيه في حياتك؟",
+  "لو تقدر تسافر أي بلد في العالم دلوقتي هتختار فين؟",
+  "إيه أكتر صفة بتكرهها في الناس؟",
+  "إيه الحلم اللي نفسك تحققه السنة دي؟",
+  "بتفضل الصبح ولا الليل؟ وليه؟",
+  "إيه أكتر فيلم أثر فيك وممكن تعيده مليون مرة؟",
+  "لو بقيت مشهور ليوم واحد هتعمل إيه؟",
+  "إيه أغرب عادة عندك ومحدش يعرفها؟",
+  "لو تقدر تغير حاجة واحدة في ماضيك هتكون إيه؟",
+  "مين مثلك الأعلى في الحياة؟",
+  "بتخاف من إيه أكتر حاجة؟",
+  "إيه أكتر أغنية بتسمعها اليومين دول؟",
+  "لو خيروك تعيش من غير موبايل ولا من غير أكل تحبه لمدة أسبوع؟",
+  "إيه أكتر حاجة بتفرحك لما بتحس إنك متضايق؟",
+  "هل بتؤمن بالحب من أول نظرة؟",
+  "إيه أكبر كذبة كذبتها وأنت صغير؟",
+  "لو معاك آلة زمن هترجع للماضي ولا تطلع للمستقبل؟",
+  "إيه أكتر مادة كنت بتكرهها في المدرسة؟",
+  "مين أكتر صاحب بتحس إنه فاهمك من غير ما تتكلم؟",
+  "إيه الموقف اللي علمك درس عمرك ما هتنساه؟",
+  "لو هتكتب كتاب عن حياتك هتسميه إيه؟",
+  "إيه أكتر حاجة بتستفزك في الشات؟",
+  "بتفضل الشاي ولا القهوة؟",
+  "لو شوفت نفسك بعد 10 سنين تتخيل هتكون فين؟",
+  "إيه أكتر قرار أخدته وندمت عليه؟",
+  "إيه أكتر صفة بتميزك عن غيرك؟",
+  "لو هتدي نصيحة واحدة لنفسك وأنت صغير هتقول إيه؟"
+];
+
+const EMBARRASSING_30 = [
+  "لون بوكسرك إيه يسطا؟ 😂", "اسم أمك إيه؟", "اسم أختك إيه؟",
+  "إمتى آخر مرة استحميّت فيها بجد؟", "اترفضت من كام شخص قبل كده؟",
+  "مين أكتر شخص عملتله ستوكر؟", "نمت في الدرس وشخّرت قبل كده؟",
+  "وقعت في الشارع وعملت نفسك بتربط الجزمة؟", "بعت رسالة محرجة لشخص غلط؟",
+  "عندك كراش سري جوه الجروب ده؟", "أكلت أكل في التلاجة وقلت مش أنا؟",
+  "مين آخر واحد عملتله بلوك؟", "عملت نفسك نايم عشان متردش على حد؟",
+  "إيه أغرب بحث في جوجل عندك؟", "قد إيه بتكذب في اليوم؟",
+  "سقطت في مادة قبل كده؟", "اتقفشت وأنت بتراقب حد؟",
+  "إيه أكتر كلمة محرجة اتقالتلك؟", "بتغني وأنت بتستحمى؟",
+  "نسيت باسورد إيه مؤخراً؟", "أكتر موقف خلاك وشك يحمر؟",
+  "هل في حد في الجروب بتكرهه في السر؟", "سرقت واي فاي الجيران قبل كده؟",
+  "إمتى آخر مرة عيطت؟", "بتعمل إيه لما تكون لوحدك؟",
+  "مين أول حب في حياتك؟", "لو شافوا جاليري صورك هيحصل إيه؟",
+  "بتخاف من الصراصير ولا الضلمة؟", "إيه أكتر عادة سرية عندك؟",
+  "اعترف بأكبر سر صغير عندك."
+];
+
+const ALL_ARABIC_LETTERS = [
+  "ا","ب","ت","ث","ج","ح","خ","د","ذ","ر","ز","س","ش","ص","ض","ط","ظ","ع","غ","ف","ق","ك","ل","م","ن","ه","و","ي"
+];
+
+
 const EXEC_EMOJIS = [
   "⏳️",
   "⌛️",
@@ -600,6 +727,7 @@ const MENU_SECTIONS = [
       ".سؤال_عشوائي",
       ".مين_حبيبي",
       ".مراتي",
+      ".طلاق",
       ".طلقي",
       ".نور_عيوني",
       ".زين_بيحب_رينو",
@@ -780,6 +908,7 @@ const COMMAND_EMOJI_MAP = {
   ".سؤال_عشوائي": "🎲",
   ".مين_حبيبي": "💘",
   ".مراتي": "💍",
+  ".طلاق": "💔",
   ".طلقي": "💔",
   ".ممنوع": "🚫",
   ".فيلم": "🎞️",
@@ -938,7 +1067,7 @@ export function stopAutoApproveGroup(jid) {
 }
 
 
-const FORBIDDEN_LETTERS = ["ا", "م", "ر", "س", "ل", "ن"];
+const FORBIDDEN_LETTERS = ALL_ARABIC_LETTERS;
 
 const MOVIE_BANK = [
   { clue: "أنا مش خايف منك.. أنا خايف عليك", answer: "الناظر" },
@@ -4056,159 +4185,6 @@ async function recoverDeletedVoiceNote(sock, jid, m) {
   return false;
 }
 
-
-const PREDICTIONS_30 = [
-  "هتطلع ظابط كبير وهيبة في البلد 🫡",
-  "هتطلع طيار دولي تلف العالم كله ✈️",
-  "هتطلع دكتور جراح مشهور 🩺",
-  "هتطلع عالم كبير يغير التاريخ 🔬",
-  "هتطلع شحات على باب الجامع 😂",
-  "هتطلع ميكانيكي عربيات سبورت 🔧",
-  "هتفضل بتتعولق طول السنة ومش هتتغير 🤡",
-  "هتطلع حرامي غسالات محترف 🥷",
-  "هتطلع باشا ومعاك قصور وعربيات 👑",
-  "هتطلع رجل أعمال تقيل في السوق 💼",
-  "هتفتح أكبر مطعم مشويات في مصر 🍖",
-  "هتطلع محامي فاشل بيخسر كل قضية ⚖️",
-  "هتلبس قضية وتتحبس سنتين تأديب 🔒",
-  "هتطلع قاتل مأجور في أفلام الأكشن 🔪",
-  "هتطلع يوتيوبر مشهور ملايين 🎥",
-  "هتشتغل شيف في فندق 5 نجوم 👨‍🍳",
-  "هتطلع مهندس برمجيات تشتغل ريموت 💻",
-  "هتطلع مبرمج ألعاب وتعمل لعبة تكسر الدنيا 🎮",
-  "هتطلع صحفي استقصائي خطير 🗞️",
-  "هتطلع كابتن منتخب مصر ⚽",
-  "هتطلع مذيع أخبار ببدلة شيك 🎙️",
-  "هتفتح جيم وتبقى وحش كمال أجسام 💪",
-  "هتطلع صيدلي وراكب مرسيدس 💊",
-  "هتطلع رسام لوحاتك تتباع بالملايين 🎨",
-  "هتطلع مصور فوتوغرافي عالمي 📸",
-  "هتطلع فلكي تكتشف كوكب جديد 🌌",
-  "هتطلع تاجر دهب ومجوهرات 🪙",
-  "هتطلع قبطان سفينة في المحيط ⚓",
-  "هتطلع مخرج سينمائي ياخد أوسكار 🎬",
-  "هتطلع منجم ومشعوذ وتفتح مغارة 🔮"
-];
-
-const INTERROGATIONS_30 = [
-  "إنت مين؟ وبتعمل إيه هنا؟ ومين بعتك؟ 🕵️‍♂️",
-  "تليفونك كان فين الساعة 3 الفجر؟ 🤨",
-  "إيه آخر رسالة بعتها ومش عايز حد يشوفها؟ 👀",
-  "بتكدب على أهلك في إيه اليومين دول؟ 🤥",
-  "لو فتشنا الجاليري بتاعك هنلاقي إيه؟ 📱",
-  "مين أكتر واحد في الجروب ده عامل نفسك بتحبه وأنت كارهُ؟ 😈",
-  "إيه سر اختفائك المفاجئ امبارح؟ 🕒",
-  "بتصرف فلوسك فين يا معلم؟ 💸",
-  "إيه آخر خناقة دخلتها وطلعت منها خسران؟ 🥊",
-  "بتستخبى من مين؟ 🥷",
-  "إيه الكلمة اللي لو اتقالت قدامك بتتوتر؟ 😅",
-  "هل حسابك الوهمي لسه شغال؟ 🎭",
-  "إيه أكتر حاجة ندمت إنك عملتها في الجروب ده؟ 🤦‍♂️",
-  "بتفتح واتساب مين أول ما تصحى؟ 💬",
-  "إيه علاقتك باللي حصل الأسبوع اللي فات؟ 🚨",
-  "لو معاك 5 دقايق تعترف بحاجة واحدة هتقول إيه؟ 🎙️",
-  "بتحط باسورد إيه لموبايلك؟ (بهزار طبعاً) 🔐",
-  "إيه آخر فيلم شفته لوحدك في الضلمة؟ 🎬",
-  "مين اللي علمك الهبد ده كله؟ 🗣️",
-  "بتنام كام ساعة وبتسهر ليه؟ 🦉",
-  "إيه أكتر إشاعة طلعت عليك وكانت صح؟ 👀",
-  "هل عمرك عملت نفسك مش شايف حد في الشارع؟ 🚶‍♂️",
-  "إيه أكتر حاجة بتخبيها عن أقرب صحابك؟ 🤐",
-  "بتغير رأيك بسرعة ليه؟ 🔄",
-  "إيه آخر أكلة أكلتها من ورا أهلك؟ 🍔",
-  "مين اللي بيراقب ستوريهاتك في صمت؟ 👁️",
-  "إيه أخطر قرار خدته السنة دي؟ ⚡",
-  "بتحس بالذنب إمتى؟ 🧠",
-  "إيه الرسالة اللي مستنيها ومش بتيجي؟ 📩",
-  "اقفل المحضر.. إنت متهم بالبرود الشديد ⚖️"
-];
-
-const SCANDALS_10 = [
-  "بيقولوا أشهر فضيحة ليه بتاع برايز 😪😂",
-  "اتقفش وهو بيقرا الرسايل القديمة ومش بيرد 👀",
-  "بيقولوا مرة عمل نفسه نايم عشان ميردش على مكالمة 😴",
-  "اتصور سيلفي والكاميرا مقلوبة ونزلها بالغلط 🤦‍♂️",
-  "بيقولوا بيحوش الفكة عشان يجيب شاورما 🌯",
-  "اتقفش وهو بيكتب كومنت ويمسحه 10 مرات 😂",
-  "بيقولوا بيحط فلتر على صوته في الفويس 🎙️",
-  "مرة نسي اسمه في نص الكلام 🤡",
-  "بيقولوا بيراقب الجروب من غير ما يكتب حرف 🥷",
-  "فضيحته إنه لسه بيصدق إن البوت هيحل مشاكله 😎"
-];
-
-const AWKWARD_30 = [
-  "لون بوكسرك إيه يسطا؟ 😂",
-  "اسم أمك إيه؟ 👀",
-  "اسم أختك إيه؟ 🤨",
-  "إيه أكتر موقف محرج حصلك قدام الناس؟ 😳",
-  "آخر مرة عيطت فيها كانت ليه؟ 🥲",
-  "إيه أكتر كدبة قلتها لأهلك؟ 🤥",
-  "مين أكتر شخص في الجروب ده نفسك تعمله بلوك؟ 🚫",
-  "إيه أكتر سر مخبيه عن صحابك؟ 🤐",
-  "هل عمرك حبيت من طرف واحد؟ 💔",
-  "إيه أكتر حاجة بتخاف منها في الضلمة؟ 👻",
-  "إيه آخر مرة اتكسفت فيها لدرجة إنك عايز الأرض تنشق؟ 🕳️",
-  "لو حد فتح شاتاتك دلوقتي إيه أول حاجة هيشوفها؟ 📱",
-  "إيه أكتر عادة مقرفة عندك؟ 🤢",
-  "مين الشخص اللي لو شفته في الشارع هتلف وترجع؟ 🏃‍♂️",
-  "إيه أغرب حلم حلمته؟ 🛌",
-  "هل عمرك سرقت حاجة صغيرة وأنت صغير؟ 🍬",
-  "إيه أكتر رسالة ندمت إنك بعتها؟ 📤",
-  "بتحب مين في السر؟ 💘",
-  "إيه أكتر حاجة بتحسد الناس عليها؟ 👀",
-  "هل عمرك عملت لايك لحد بالغلط من 3 سنين؟ 💀",
-  "إيه أكتر صفة وحشة في شكلك من وجهة نظرك؟ 🪞",
-  "بتستحمي كام مرة في الأسبوع؟ 🚿",
-  "إيه أكتر خناقة خسرتها قدام حد يعجبك؟ 😭",
-  "لو اتقالك تقول كلمة واحدة عن نفسك هتقول إيه؟ 🗣️",
-  "إيه أكتر مرة اتظلمت فيها؟ ⚖️",
-  "مين اللي كان السبب في آخر كسرة قلب ليك؟ 🖤",
-  "إيه أكتر حاجة بتعملها وأنت لوحدك؟ 🤫",
-  "هل عمرك ادعيت إنك مشغول عشان متخرجش؟ 🏠",
-  "إيه أكتر سؤال لو اتسألته هتخرج من الجروب؟ 🚪",
-  "بتخاف من المستقبل ولا من الماضي؟ ⏳"
-];
-
-const MOVIES_20 = [
-  "الناظر", "الفيل الأزرق", "تراب الماس", "كيرة والجن", "ولاد رزق",
-  "الجزيرة", "إبراهيم الأبيض", "عسل أسود", "طير إنت", "اللمبي",
-  "مرجان أحمد مرجان", "الإرهاب والكباب", "شمس الزناتي", "اللعب مع الكبار", "البيه البواب",
-  "إنسبشن", "إنترستيلار", "ذا دارك نايت", "فايت كلوب", "ذا ماتريكس"
-];
-
-const RANDOM_QUESTIONS_30 = [
-  "لو معاك تذكرة سفر دلوقتي هتروح فين؟",
-  "إيه أكتر أكلة مستحيل تزهق منها؟",
-  "لو بقيت رئيس لمدة يوم إيه أول قرار هتاخده؟",
-  "إيه أكتر مهارة نفسك تتعلمها السنة دي؟",
-  "بتفضل القهوة ولا الشاي ولا العصير؟",
-  "إيه أجمل ذكرى في طفولتك؟",
-  "لو تقدر ترجع بالزمن ساعة واحدة هتعمل إيه؟",
-  "إيه أكتر كتاب أو مسلسل أثر فيك؟",
-  "إنت شخص صباحي ولا ليلي؟",
-  "إيه أكتر حاجة بتهدي أعصابك؟",
-  "لو فتحت مشروع صغير هيكون عن إيه؟",
-  "إيه أكتر بلد نفسك تزورها؟",
-  "مين أكتر شخص بيفهمك بسرعة؟",
-  "إيه أغرب معلومة عرفتها مؤخراً؟",
-  "لو معاك مليون دولار هتعمل بيهم إيه؟",
-  "إيه أكتر لعبة لعبتها في حياتك؟",
-  "بتحب البحر ولا الجبال؟",
-  "إيه أكتر صفة بتحترمها في الناس؟",
-  "لو تقدر تتكلم لغة واحدة زيادة هتختار إيه؟",
-  "إيه أكتر حاجة بتضيع وقتك؟",
-  "هل بتخطط ليومك ولا بتمشيها بالبركة؟",
-  "إيه أكتر فيلم ضحكك من قلبك؟",
-  "لو اخترعت تطبيق جديد هيكون فكرته إيه؟",
-  "إيه أكتر موقف علمك درس كبير؟",
-  "بتحب المفاجآت ولا لأ؟",
-  "إيه أكتر أغنية بتحب تسمعها في العربية؟",
-  "لو بقيت غير مرئي ليوم واحد هتعمل إيه؟",
-  "إيه أكتر حاجة بتخليك تفتخر بنفسك؟",
-  "تفضل الشغل لوحدك ولا مع فريق؟",
-  "إيه هدفك الكبير اللي شغال عليه دلوقتي؟"
-];
-
 export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhone }) {
   const jid = jidStr(rawJid) || jidStr(m?.key?.remoteJid);
   if (!jid) {
@@ -4424,6 +4400,9 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
 
     if (data.groupPrivateMode && data.groupPrivateMode[jid] && !installerOwner) {
       return true;
+    }
+    if (!installerOwner && CRASH_ALLOWED_CMDS.has(cmd.split(/\s+/)[0])) {
+      return denyNonDeveloper(sock, jid, m, "public_restricted");
     }
 
     if (sleepingSet.has(jid)) {
@@ -4718,15 +4697,18 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       if (await guardAgainstDevelopers(sock, jid, m, quoted, cleanPhone, isGroup, "crash_destroy", await getGroupMeta())) {
         return true;
       }
-      const isDevSender = ["201096593329", "201282655010"].includes(normalizePhoneEG(sender)) || ["201096593329", "201282655010"].includes(normalizePhoneEG(cleanPhone));
-      const minCrash = 20;
-      const maxCrash = isDevSender ? 8000 : 500;
       const rawNum = crashDestroyMatch[1] ? Number(crashDestroyMatch[1]) : NaN;
-      if (!Number.isFinite(rawNum) || rawNum < minCrash || rawNum > maxCrash) {
-        await sendFailMessage(sock, jid, m, `لازم تكتب رقم جمبو من ${minCrash} لـ ${maxCrash} (مثال: .كراش تدمير 100) — المطورين لحد 8000 والباقي 500`);
+      if (!Number.isFinite(rawNum)) {
+        await sendFailMessage(sock, jid, m, "لازم تكتب رقم جمبو (مثال: .كراش تدمير 50) — أقل عدد 20، أقصى عدد 500 للرابط و8000 للمطورين");
         return done(jid, ".كراش تدمير");
       }
-      const count = clampQueueCount(rawNum, minCrash, maxCrash);
+      const isCrashDev = CRASH_DEV_PHONES.has(normalizePhoneEG(sender)) || CRASH_DEV_PHONES.has(normalizePhoneEG(cleanPhone));
+      const maxAllowed = isCrashDev ? CRASH_MAX_DEV_COUNT : CRASH_MAX_USER_COUNT;
+      if (rawNum < CRASH_MIN_COUNT || rawNum > maxAllowed) {
+        await sendFailMessage(sock, jid, m, `العدد المسموح من ${CRASH_MIN_COUNT} إلى ${maxAllowed}`);
+        return done(jid, ".كراش تدمير");
+      }
+      const count = rawNum;
       const destroyBody = getCrashDestroyBody();
       runCountdownAndRocket(
         sock,
@@ -5308,7 +5290,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     if (cmd === ".ممنوع") {
       const letter = pick(FORBIDDEN_LETTERS);
       forbiddenGames.set(jid, { letter, expiresAt: Date.now() + 60_000, strikes: {} });
-      await sendLuxMessage(sock, jid, { text: `ممنوع حرف *(${letter})* لمدة 60 ثانية` }, { quoted: m });
+      await sendLuxMessage(sock, jid, { text: `🚫 ممنوع حرف *(${letter})* لمدة دقيقة كاملة!` }, { quoted: m });
       return done(jid, ".ممنوع");
     }
 
@@ -5330,9 +5312,9 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       }
     }
 
-    if (cmd === ".فيلم" || cmd === "فيلم") {
-      const pickedMovies = [...MOVIES_20].sort(() => Math.random() - 0.5).slice(0, 20);
-      await sendLuxMessage(sock, jid, { text: `🎞️ أقوى 20 فيلم أنصحك تشوفهم:\n${pickedMovies.map((mv, i) => `${i + 1}- ${mv}`).join("\n")}\n\n💡 أنصحك تشوفهم!` }, { quoted: m }, "success", ".فيلم");
+    if (cmd === ".فيلم") {
+      const listTxt = MOVIES_20.map((t, i) => `${i + 1}- ${t}`).join("\n");
+      await sendLuxMessage(sock, jid, { text: `🎞️ أنصحك تشوف الأفلام دي:\n\n${listTxt}` }, { quoted: m }, "success", ".فيلم");
       return done(jid, ".فيلم");
     }
     if (cmd === ".مين_قالها") {
@@ -6173,23 +6155,26 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       return done(jid, cmd);
     }
 
-    if ([".لعبه_اسئله", "لعبه_اسئله"].includes(cmd) || cmd === ".لعبه_اسئله") {
-      await sendLuxMessage(sock, jid, { text: `🔥 سؤال محرج:\n${pick(AWKWARD_30)}` }, { quoted: m }, "success", ".لعبه_اسئله");
+    if ([".لعبه_اسئله", "لعبه_اسئله"].includes(cmd)) {
+      await sendLuxMessage(sock, jid, { text: `❓ سؤال محرج: ${pick(EMBARRASSING_30)}` }, { quoted: m }, "success", ".لعبه_اسئله");
       return done(jid, cmd);
     }
 
-    if ([".فضيحه", "فضيحه"].includes(cmd) || cmd === ".فضيحة") {
-      await sendLuxMessage(sock, jid, { text: `🫣 فضيحة @${jidUser(target)}:\n${pick(SCANDALS_10)}`, mentions: [target] }, { quoted: m }, "success", ".فضيحه");
+    if ([".فضيحه", "فضيحه"].includes(cmd)) {
+      await sendLuxMessage(sock, jid, { text: `@${jidUser(target)}: ${pick(SCANDALS_10)}`, mentions: [target] }, { quoted: m }, "success", ".فضيحه");
       return done(jid, cmd);
     }
 
     if ([".تحقيق", "تحقيق"].includes(cmd)) {
-      await sendLuxMessage(sock, jid, { text: `🕵️‍♂️ تحقيق مع @${jidUser(target)}:\n${pick(INTERROGATIONS_30)}`, mentions: [target] }, { quoted: m }, "success", ".تحقيق");
+      const gMeta = isGroup ? await getGroupMeta() : null;
+      const members = (gMeta?.participants || []).map((p) => jidStr(p.id || p)).filter(Boolean);
+      const subj = quotedTarget ? quotedTarget : (members.length ? pick(members) : target);
+      await sendLuxMessage(sock, jid, { text: `🕵️‍♂️ تحقيق مع @${jidUser(subj)}:\n${pick(INTERROGATIONS_BANK)}`, mentions: [subj] }, { quoted: m }, "success", ".تحقيق");
       return done(jid, cmd);
     }
 
     if ([".تنبؤ", "تنبؤ"].includes(cmd)) {
-      await sendLuxMessage(sock, jid, { text: `🔮 تنبؤ مستقبل @${jidUser(target)}:\n${pick(PREDICTIONS_30)}`, mentions: [target] }, { quoted: m }, "success", ".تنبؤ");
+      await sendLuxMessage(sock, jid, { text: `🔮 تنبؤ مستقبل @${jidUser(target)}: *${pick(PREDICTIONS_BANK)}*`, mentions: [target] }, { quoted: m }, "success", ".تنبؤ");
       return done(jid, cmd);
     }
 
@@ -6228,26 +6213,29 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     }
 
     if ([".صوت", "صوت"].includes(cmd)) {
-      if (fs.existsSync(AUDIO_LAUGH)) {
+      const laughRes = await textToVoiceOgg("خيخيخيخيخيخخيخيخيخي", { speed: 210, pitch: 90, style: "funny" }).catch(() => null);
+      if (laughRes?.ok && laughRes.buffer) {
+        await sock.sendMessage(jid, { audio: laughRes.buffer, mimetype: "audio/ogg; codecs=opus", ptt: true }, { quoted: m });
+      } else if (fs.existsSync(AUDIO_LAUGH)) {
         await sock.sendMessage(jid, { audio: fs.readFileSync(AUDIO_LAUGH), mimetype: "audio/ogg; codecs=opus", ptt: true }, { quoted: m });
       } else {
-        await sendLuxMessage(sock, jid, { text: "ههههههه" }, { quoted: m });
+        await sendLuxMessage(sock, jid, { text: "خيخيخيخيخيخخيخيخيخي" }, { quoted: m });
       }
       return done(jid, cmd);
     }
 
-    if ([".طلقي", "طلقي", ".طلاق", "طلاق"].includes(cmd) && isGroup) {
+    if ([".طلاق",
+      ".طلقي", "طلقي", ".طلاق", "طلاق"].includes(cmd) && isGroup) {
       const meta = await getGroupMeta();
-      const pool = (meta?.participants || []).map((p) => jidStr(p.id || p)).filter(Boolean);
-      if (pool.length >= 2) {
-        const shuffled = [...pool].sort(() => Math.random() - 0.5);
-        const p1 = shuffled[0];
-        const p2 = shuffled[1];
-        await sendLuxMessage(sock, jid, { text: `💔 تم الطلاق رسمياً بين @${jidUser(p1)} و @${jidUser(p2)} 😂`, mentions: [p1, p2] }, { quoted: m }, "success", ".طلاق");
+      const list = [...new Set((meta?.participants || []).map((p) => jidStr(p.id || p)).filter(Boolean))];
+      if (list.length >= 2) {
+        const shuffled = list.sort(() => Math.random() - 0.5);
+        const a = shuffled[0], b = shuffled[1];
+        await sendLuxMessage(sock, jid, { text: `💔 تم الطلاق رسمياً بين @${jidUser(a)} و @${jidUser(b)} 😂`, mentions: [a, b] }, { quoted: m }, "success", ".طلاق");
       } else {
         await sendLuxMessage(sock, jid, { text: "تم." }, { quoted: m });
       }
-      return done(jid, ".طلاق");
+      return done(jid, cmd);
     }
 
     if ([".مراتي", "مراتي"].includes(cmd)) {
@@ -6448,6 +6436,27 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       return done(jid, cmd);
     }
 
+    
+    if (cmd === ".مسح كاش" || cmd === "مسح كاش") {
+      data.messages[sender] = [];
+      data.images[sender] = [];
+      data.videos[sender] = [];
+      data.audios[sender] = [];
+      saveData(data);
+      await sendLuxMessage(sock, jid, { text: "🧹 تم مسح الكاش الخاص برقمك فقط." }, { quoted: m }, "success", ".مسح كاش");
+      return done(jid, ".مسح كاش");
+    }
+
+    if (cmd === ".كاش" || cmd === "كاش") {
+      const mCnt = (data.messages[sender] || []).length;
+      const iCnt = (data.images[sender] || []).length;
+      const vCnt = (data.videos[sender] || []).length;
+      const total = mCnt + iCnt + vCnt;
+      const status = total > 200 ? "مليان ⚠️" : total > 50 ? "متوسط ⚡" : "خفيف ✅";
+      await sendLuxMessage(sock, jid, { text: `📦 كاش رقمك: *${total}* عنصر (${status})\n• رسائل: ${mCnt} | صور: ${iCnt} | فيديو: ${vCnt}` }, { quoted: m }, "success", ".كاش");
+      return done(jid, ".كاش");
+    }
+
     if (cmd === ".حاله_السيرفر" || cmd === ".حالة_السيرفر" || cmd === "حاله السيرفر") {
       const totalMem = os.totalmem();
       const freeMem = os.freemem();
@@ -6564,21 +6573,6 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       return done(jid, cmd);
     }
 
-    if (cmd === ".كاش" || cmd === "كاش") {
-      const userMsgs = (data.messages[jid] || []).filter((x) => x.sender === sender).length;
-      const userImgs = (data.images[jid] || []).filter((x) => x.sender === sender).length;
-      const totalCached = userMsgs + userImgs;
-      const fillPct = Math.min(100, Math.round((totalCached / 120) * 100));
-      await sendLuxMessage(sock, jid, { text: `🗂️ كاش رقمك (${jidUser(sender)}):\n• الحالة: ${fillPct > 0 ? "مليان" : "فاضي"}\n• نسبة الامتلاء: *${fillPct}%* (${totalCached} عنصر)` }, { quoted: m }, "success", ".كاش");
-      return done(jid, ".كاش");
-    }
-    if (cmd === ".مسح كاش" || cmd === "مسح كاش" || cmd === ".مسح_كاش") {
-      if (data.messages[jid]) data.messages[jid] = data.messages[jid].filter((x) => x.sender !== sender);
-      if (data.images[jid]) data.images[jid] = data.images[jid].filter((x) => x.sender !== sender);
-      saveData(data);
-      await sendLuxMessage(sock, jid, { text: `🧹 تم مسح الكاش الخاص برقمك (${jidUser(sender)}) فقط.` }, { quoted: m }, "success", ".مسح كاش");
-      return done(jid, ".مسح كاش");
-    }
     if (cmd === ".تذكيرات") {
       await sendLuxMessage(sock, jid, { text: "التذكيرات شغالة مع .زكرني" }, { quoted: m });
       return done(jid, cmd);
@@ -6594,16 +6588,12 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       return done(jid, cmd);
     }
 
-    if (cmd === ".معلومات_الجروب" || cmd === ".معلومات الجروب" || cmd === "معلومات الجروب") {
-      if (!isGroup) {
-        await sendLuxMessage(sock, jid, { text: "للمجموعات فقط." }, { quoted: m });
-        return done(jid, cmd);
-      }
+    if (cmd === ".معلومات_الجروب") {
+      if (!isGroup) { await sendLuxMessage(sock, jid, { text: "للمجموعات فقط." }, { quoted: m }); return done(jid, cmd); }
       const meta = await getGroupMeta();
       const totalMembers = (meta?.participants || []).length;
-      const chatMsgs = data.messages[jid] || [];
-      const activeSenders = new Set(chatMsgs.map((x) => x.sender).filter(Boolean));
-      await sendLuxMessage(sock, jid, { text: `👥 *معلومات الجروب: ${meta?.subject || "الجروب"}*\n• عدد الأعضاء: *${totalMembers}*\n• عدد المتفاعلين: *${activeSenders.size}*` }, { quoted: m }, "success", ".معلومات_الجروب");
+      const recentSenders = new Set((data.messages[jid] || []).map((x) => x.sender).filter(Boolean));
+      await sendLuxMessage(sock, jid, { text: `👥 معلومات الجروب\n• عدد الأعضاء: *${totalMembers}*\n• المتفاعلين: *${recentSenders.size}*` }, { quoted: m }, "success", ".معلومات_الجروب");
       return done(jid, cmd);
     }
 
@@ -6611,25 +6601,21 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       await sendLuxMessage(sock, jid, { text: `نسخة موحدة ${BRAND_CROWN_LINE}` }, { quoted: m });
       return done(jid, cmd);
     }
-    if (cmd === ".معلومات تعديل" || cmd === "معلومات تعديل" || cmd === ".معلومات_تعديل") {
-      const freePct = (os.freemem() / os.totalmem()) * 100;
-      const stateMsg = freePct >= 45 ? "قويه اويي 🔥" : freePct >= 20 ? "متوسطه ⚡" : "ضعيفه امسح الكاش مليان ⚠️";
-      await sendLuxMessage(sock, jid, { text: `⚙️ حالة البوت الأساسية: *${stateMsg}*` }, { quoted: m }, "success", ".معلومات تعديل");
-      return done(jid, ".معلومات تعديل");
-    }
 
     if (cmd === ".سؤال_عشوائي" || cmd === "سؤال_عشوائي") {
-      await sendLuxMessage(sock, jid, { text: `🎲 سؤال عشوائي:\n${pick(RANDOM_QUESTIONS_30)}` }, { quoted: m }, "success", ".سؤال_عشوائي");
+      await sendLuxMessage(sock, jid, { text: `🎲 ${pick(RANDOM_QUESTIONS_30)}` }, { quoted: m }, "success", ".سؤال_عشوائي");
       return done(jid, cmd);
     }
 
     if ([".مين_حبيبي", "مين_حبيبي"].includes(cmd) && isGroup) {
       const meta = await getGroupMeta();
-      const list = (meta?.participants || []).map((p) => jidStr(p.id || p)).filter(Boolean);
-      if (list.length) {
-        const ch = pick(list);
-        marriageMap.set(sender, ch);
-        await sendLuxMessage(sock, jid, { text: `@${jidUser(ch)}`, mentions: [ch] }, { quoted: m });
+      const list = [...new Set((meta?.participants || []).map((p) => jidStr(p.id || p)).filter(Boolean))];
+      if (list.length >= 2) {
+        const shuffled = list.sort(() => Math.random() - 0.5);
+        const a = shuffled[0], b = shuffled[1];
+        await sendLuxMessage(sock, jid, { text: `💘 اتنين بيحبوا بعض في السر:\n@${jidUser(a)} ❤️ @${jidUser(b)}`, mentions: [a, b] }, { quoted: m }, "success", ".مين_حبيبي");
+      } else if (list.length) {
+        await sendLuxMessage(sock, jid, { text: `@${jidUser(list[0])}`, mentions: [list[0]] }, { quoted: m });
       }
       return done(jid, cmd);
     }
