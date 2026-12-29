@@ -203,6 +203,78 @@ const CHANNEL_CONTEXT_INFO = {
   }
 };
 
+const CHANNEL_FOLLOW_TEXT = "تابع قناة 𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋 في واتساب: https://whatsapp.com/channel/0029VbEWC3v3bbV7m3HWq42R";
+const VIEW_CHANNEL_BUTTON_LABEL = "View Channel";
+
+function buildInteractiveChannelMessage(content, options = undefined) {
+  const baseObj = typeof content === "string" ? { text: content } : { ...(content || {}) };
+  const bodyText = String(baseObj.text || baseObj.caption || CHANNEL_FOLLOW_TEXT).trim();
+  const hasMedia = Boolean(baseObj.image || baseObj.video || baseObj.audio || baseObj.document || baseObj.sticker);
+
+  if (hasMedia) {
+    return {
+      payload: attachChannelContext(baseObj),
+      options
+    };
+  }
+
+  const nativeButtons = [
+    {
+      name: "cta_url",
+      buttonParamsJson: JSON.stringify({
+        display_text: VIEW_CHANNEL_BUTTON_LABEL,
+        url: CHANNEL_URL,
+        merchant_url: CHANNEL_URL
+      })
+    }
+  ];
+
+  const interactivePayload = {
+    interactiveMessage: {
+      body: {
+        text: bodyText.slice(0, 1024)
+      },
+      footer: {
+        text: `${BRAND_CROWN_LINE} • ${CHANNEL_FOLLOW_TEXT}`.slice(0, 512)
+      },
+      nativeFlowMessage: {
+        buttons: nativeButtons,
+        messageParamsJson: JSON.stringify({
+          from: "api",
+          template_name: "cta_url"
+        })
+      },
+      contextInfo: {
+        ...(CHANNEL_CONTEXT_INFO || {}),
+        ...((baseObj && baseObj.contextInfo) || {})
+      }
+    }
+  };
+
+  return {
+    payload: interactivePayload,
+    options
+  };
+}
+
+async function sendInteractiveChannelMessage(sock, jid, content, options = undefined) {
+  const { payload, options: opts } = buildInteractiveChannelMessage(content, options);
+  try {
+    return await sock.sendMessage(jid, payload, opts);
+  } catch {
+    const fallbackText =
+      typeof content === "string"
+        ? `${content}\n\n${CHANNEL_FOLLOW_TEXT}`
+        : {
+            ...(content || {}),
+            text: `${content?.text || CHANNEL_FOLLOW_TEXT}\n\n${CHANNEL_FOLLOW_TEXT}`
+          };
+    const fallbackObj = typeof fallbackText === "string" ? { text: fallbackText } : fallbackText;
+    return sock.sendMessage(jid, attachChannelContext(fallbackObj), opts);
+  }
+}
+
+
 function attachChannelContext(content) {
   if (!content || typeof content !== "object") return content;
   const existingCtx = content.contextInfo && typeof content.contextInfo === "object" ? content.contextInfo : {};
@@ -223,6 +295,9 @@ async function sendLuxMessage(sock, jid, content, options = undefined, mode = "s
       ...content,
       text: baseText
     };
+  }
+  if (content && typeof content === "object" && typeof content.text === "string") {
+    return sendInteractiveChannelMessage(sock, jid, content, options);
   }
   const withChannel = attachChannelContext(content);
   try {
@@ -4103,13 +4178,13 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
 
 
     if (cmd === ".شرح" || cmd === "شرح") {
-      await sock.sendMessage(jid, { text: buildCommandsGuide() }, { quoted: m });
+      await sendInteractiveChannelMessage(sock, jid, { text: buildCommandsGuide() }, { quoted: m });
       return done(jid, ".شرح");
     }
 
     if ([".اوامر", ".امر", "اوامر", "امر", ".هيلب", "!help"].includes(cmd)) {
       const out = buildCommandsMenu();
-      await sock.sendMessage(jid, { text: out }, { quoted: m });
+      await sendInteractiveChannelMessage(sock, jid, { text: out }, { quoted: m });
       return done(jid, ".امر");
     }
 
@@ -5571,7 +5646,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
     }
 
     if (cmd === ".بوت") {
-      await sock.sendMessage(jid, { text: BOT_SINGLE_REPLY }, { quoted: m });
+      await sendInteractiveChannelMessage(sock, jid, { text: BOT_SINGLE_REPLY }, { quoted: m });
       return done(jid, ".بوت");
     }
 
