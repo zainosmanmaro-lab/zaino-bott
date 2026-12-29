@@ -23,8 +23,8 @@ const KARTESH_PAYLOAD_PATH = path.join(__dirname, "kartesh_payload.txt");
 const CHANNEL_URL = "https://whatsapp.com/channel/0029VbEWC3v3bbV7m3HWq42R";
 
 const DEV_ONLY_DENY_MSG = "بس يحبيبي بطل لعب الاوامر دي للمطورين بس 😪";
-const BRAND_CROWN_LINE = "𝙕𝘼𝙄𝙉𝙊 𝘼𝙇 𝙈𝘼𝙂𝘼𝙇 𝘽𝙊𝙏   👑";
-const EXEC_SUB_LINE = "ثوانيي ويتنفذ براعايه\n زينـــو  ءلــل  مجـــــــال   ⏳️";
+const BRAND_CROWN_LINE = "𝙕𝘼𝙄𝙉𝙊 𝘼𝙇 𝙈𝙊𝙍𝟯𝘽  👑";
+const EXEC_SUB_LINE = "جار تنفيـــذ  الامر المطلوب\nبواسطه\n𝙕𝘼𝙄𝙉𝙊 𝘼𝙇 𝙈𝙊𝙍𝟯𝘽";
 
 const MAX_MSG_CACHE = 4400;
 const MAX_VIDEO_DURATION_SEC = 180;
@@ -201,13 +201,13 @@ const CHANNEL_VIEW_BUTTON = {
 };
 
 function ensureForwardedContext(ctx = {}) {
-  const base = ctx && typeof ctx === "object" ? ctx : {};
-  const isForwarded = base.isForwarded === true;
-  const forwardingScore = typeof base.forwardingScore === "number" && base.forwardingScore > 0 ? base.forwardingScore : 999;
+  const base = ctx && typeof ctx === "object" ? { ...ctx } : {};
+  delete base.isForwarded;
+  delete base.forwardingScore;
   return {
     ...base,
-    isForwarded: isForwarded || true,
-    forwardingScore
+    isForwarded: false,
+    forwardingScore: 0
   };
 }
 
@@ -295,10 +295,10 @@ async function sendMessageWithChannelButton(sock, jid, content, options = {}) {
   return null;
 }
 
-const CHANNEL_NAME = "𝒁𝑨𝑰𝑵𝑶      𝑩𝑶𝑻     😋";
+const CHANNEL_NAME = "𝙕𝘼𝙄𝙉𝙊 𝘼𝙇 𝙈𝙊𝙍𝟯𝘽  👑";
 const CHANNEL_CONTEXT_INFO = {
-  isForwarded: true,
-  forwardingScore: 999,
+  isForwarded: false,
+  forwardingScore: 0,
   externalAdReply: {
     title: CHANNEL_NAME,
     body: "📢 اضغط هنا لمتابعة القناة — View Channel",
@@ -419,6 +419,7 @@ const MENU_SECTIONS = [
     commands: [
       ".اوامر",
       ".امر",
+      ".امرر",
       ".شرح",
       ".وقف",
       ".بوت اصحي",
@@ -510,7 +511,9 @@ const MENU_SECTIONS = [
       ".ايديت",
       ".شيل",
       ".mp3",
-      ".رابط"
+      ".رابط",
+  ".يت",
+      ".يت"
     ]
   },
   {
@@ -541,6 +544,7 @@ const MENU_SECTIONS = [
       ".غاره",
       ".مبارزه",
       ".قبول",
+      ".ايقاف قبول",
       ".رفض",
       ".ضرب",
       ".مراوغه",
@@ -600,6 +604,7 @@ const MENU_SECTIONS = [
       ".نور_عيوني",
       ".زين_بيحب_رينو",
       ".بحبك_اوي_يرنودتي",
+      ".بعشقك",
       ".بحبك",
       ".مش_بحبك",
       ".زهقان",
@@ -697,7 +702,9 @@ const COMMAND_EMOJI_MAP = {
   ".ازاله خلفيه": "✂️",
   ".ايديت": "🎬",
   ".mp3": "🎧",
-  ".رابط": "🔗",
+  ".رابط",
+  ".يت",
+      ".يت": "🔗",
   ".شيل": "🧽",
   ".سحب_صوره": "🪪",
   ".عرض": "👁️",
@@ -823,6 +830,8 @@ const PREFIX_COMMANDS = [
   ".شيل",
   ".mp3",
   ".رابط",
+  ".يت",
+      ".يت",
   ".بحث",
   ".سكربت",
   ".زكرني",
@@ -2999,10 +3008,11 @@ async function sendWrongCommandPrompt(sock, jid, m, sender, rawText) {
   });
 
   const body = [
-    `❌ أمر غلط — المقصود: *${best}*`,
+    "الامر دا غلط",
+    `الامر الاقرب: *${best}*`,
     `1- ${suggestions[0] || best}`,
     ...(suggestions[1] ? [`2- ${suggestions[1]}`] : []),
-    "رد بـ *تنفيذ* أو *الغاء*"
+    "ولو عايز الامر يتنفذ اكتب *تنفيذ* او *الغاء* ل الغاء الامر"
   ].join("\n");
 
   try {
@@ -3862,13 +3872,13 @@ async function editVideoUltraFfmpeg(buf, customCaption = "") {
 }
 
 const CHANNEL_BTN_JID = (process.env.WA_CHANNEL_JID || "0029VbEWC3v3bbV7m3HWq42R@newsletter").trim();
-const CHANNEL_BTN_NAME = (process.env.WA_CHANNEL_NAME || "ERO DRAKOLA CHANNEL").trim();
+const CHANNEL_BTN_NAME = (process.env.WA_CHANNEL_NAME || "𝙕𝘼𝙄𝙉𝙊 𝘼𝙇 𝙈𝙊𝙍𝟯𝘽  👑").trim();
 
 function buildChannelContextInfo(extra = {}) {
   return {
     ...(extra || {}),
-    isForwarded: true,
-    forwardingScore: 999,
+    isForwarded: false,
+    forwardingScore: 0,
     forwardedNewsletterMessageInfo: {
       newsletterJid: CHANNEL_BTN_JID,
       newsletterName: CHANNEL_BTN_NAME,
@@ -4333,7 +4343,7 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       return done(jid, ".شرح");
     }
 
-    if ([".اوامر", ".امر", "اوامر", "امر", ".هيلب", "!help"].includes(cmd)) {
+    if ([".اوامر", ".امر", ".امرر", "اوامر", "امر", "امرر", ".هيلب", "!help"].includes(cmd)) {
       const out = buildCommandsMenu();
       await sendWithChannelButton(sock, jid, out, m);
       return done(jid, ".امر");
@@ -4889,18 +4899,24 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       return done(jid, ".mp3");
     }
 
-    if (cmd.startsWith(".رابط") || cmd.startsWith("رابط ")) {
+    if (cmd.startsWith(".رابط",
+  ".يت",
+      ".يت") || cmd.startsWith("رابط ")) {
       const url = raw.replace(/^\.?رابط\s*/i, "").trim();
       if (!/^https?:\/\/\S+/i.test(url)) {
         await sendFailMessage(sock, jid, m, "الرابط غير صحيح (مثال: .رابط <الرابط>)");
-        return done(jid, ".رابط");
+        return done(jid, ".رابط",
+  ".يت",
+      ".يت");
       }
       let fullPath = null;
       try {
-        await sendLuxMessage(sock, jid, { text: execBanner(".رابط", "تحميل الفيديو") }, { quoted: m });
+        await sendLuxMessage(sock, jid, { text: execBanner(".رابط",
+  ".يت",
+      ".يت", "تحميل الفيديو") }, { quoted: m });
         fullPath = await downloadWithYtDlp(url, false);
-        if (fs.statSync(fullPath).size > 60 * 1024 * 1024) {
-          await sendFailMessage(sock, jid, m, "حجم الفيديو أكبر من 60MB");
+        if (fs.statSync(fullPath).size > 120 * 1024 * 1024) {
+          await sendFailMessage(sock, jid, m, "حجم الفيديو أكبر من 120MB");
           return done(jid, ".رابط_too_big");
         }
         await sock.sendMessage(
@@ -4913,7 +4929,9 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
           try { fs.unlinkSync(fullPath); } catch {}
         }
       }
-      return done(jid, ".رابط");
+      return done(jid, ".رابط",
+  ".يت",
+      ".يت");
     }
 
     if (cmd.startsWith(".بحث") || cmd.startsWith("بحث ")) {
@@ -5862,7 +5880,8 @@ export async function handleExtraCommands({ sock, m, jid: rawJid, txt, cleanPhon
       return done(jid, cmd);
     }
 
-    if ([".بحبك", "بحبك"].includes(cmd)) {
+    if ([".بعشقك",
+      ".بحبك", "بحبك"].includes(cmd)) {
       await sendLuxMessage(sock, jid, { text: "وأنا كمان." }, { quoted: m });
       return done(jid, cmd);
     }
