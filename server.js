@@ -10,24 +10,14 @@ import pino from 'pino';
 import { createRequire } from 'module';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
-import * as extraCommandsMod from './extraCommands.js';
-
-const handleExtraCommands =
-  typeof extraCommandsMod.handleExtraCommands === 'function'
-    ? extraCommandsMod.handleExtraCommands
-    : async () => false;
-const recordIncomingMessage =
-  typeof extraCommandsMod.recordIncomingMessage === 'function'
-    ? extraCommandsMod.recordIncomingMessage
-    : async () => {};
-const markMessageDeleted =
-  typeof extraCommandsMod.markMessageDeleted === 'function'
-    ? extraCommandsMod.markMessageDeleted
-    : async () => {};
-const handleGroupParticipantsEvent =
-  typeof extraCommandsMod.handleGroupParticipantsEvent === 'function'
-    ? extraCommandsMod.handleGroupParticipantsEvent
-    : async () => {};
+import {
+  handleExtraCommands,
+  recordIncomingMessage,
+  markMessageDeleted,
+  handleGroupParticipantsEvent,
+  stopChatQueue,
+  applyTurboConnection,
+} from './extraCommands.js';
 
 const execFileAsync = promisify(execFile);
 const require = createRequire(import.meta.url);
@@ -76,7 +66,7 @@ function attachChannelHook(sock) {
           const bottom = body.endsWith(BOT_FOOTER) ? '' : '\n\n' + BOT_FOOTER;
           content = { ...content, text: top + body + bottom };
         }
-        // Keep View Channel button attached when possible (with safe fallback)
+        // Keep View Channel button attached when possible
         if (!content.react && !content.delete && !content.sticker && !content.audio && !content.document && !content.interactiveButtons && !content.buttons) {
           content.interactiveButtons = [
             {
@@ -91,17 +81,7 @@ function attachChannelHook(sock) {
         }
       }
     }
-    try {
-      return await origSend(jid, content, options);
-    } catch (err) {
-      if (content && typeof content === 'object' && (content.interactiveButtons || content.buttons)) {
-        const fallbackContent = { ...content };
-        delete fallbackContent.interactiveButtons;
-        delete fallbackContent.buttons;
-        return origSend(jid, fallbackContent, options);
-      }
-      throw err;
-    }
+    return origSend(jid, content, options);
   };
   return sock;
 }
@@ -351,6 +331,8 @@ const MAX_VOICE_STORE = Number(process.env.MAX_VOICE_STORE || 300);
 const VOICE_TTL_MS = Number(process.env.VOICE_TTL_MS || 24 * 60 * 60 * 1000);
 const voiceNoteStoreMap = new Map();
 const voiceByIdMap = new Map();
+globalThis.voiceNoteStoreMap = voiceNoteStoreMap;
+globalThis.voiceByIdMap = voiceByIdMap;
 
 function isVoiceNoteNode(node, kind) {
   if (kind !== 'audio') return false;
@@ -1199,6 +1181,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
     });
 
     attachChannelHook(sock);
+    try { applyTurboConnection(sock); } catch {}
 
     const entry = {
       sock,
@@ -1218,7 +1201,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
     sock.ev.on('messages.delete', async (ev) => {
       try {
         for (const k of ev?.keys || []) {
-          if (k?.remoteJid && k?.id) { markVoiceNoteDeleted(k.remoteJid, k.id); if (typeof markMessageDeleted === 'function') await markMessageDeleted(k.remoteJid, k.id); }
+          if (k?.remoteJid && k?.id) { markVoiceNoteDeleted(k.remoteJid, k.id); await markMessageDeleted(k.remoteJid, k.id); }
         }
       } catch {}
     });
@@ -1242,7 +1225,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
           const revoked = stub === 1 || u?.update?.message === null;
           if (revoked && u?.key?.remoteJid && u?.key?.id) {
             markVoiceNoteDeleted(u.key.remoteJid, u.key.id);
-            if (typeof markMessageDeleted === 'function') await markMessageDeleted(u.key.remoteJid, u.key.id);
+            await markMessageDeleted(u.key.remoteJid, u.key.id);
           }
         }
       } catch {}
@@ -1250,7 +1233,7 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
 
     sock.ev.on('group-participants.update', async (ev) => {
       if (ev?.id) groupMetaCache.delete(ev.id);
-      try { if (typeof handleGroupParticipantsEvent === 'function') await handleGroupParticipantsEvent(sock, ev); } catch {}
+      try { await handleGroupParticipantsEvent(sock, ev); } catch {}
     });
 
     attachBotEvents(sock, cleanPhone);
@@ -1331,20 +1314,11 @@ async function startUserSession(phone, { forceRestart = false, onCode } = {}) {
             }
           }
 
-          // تفويض الأوامر غير الفورية لـ extraCommands أولاً عند تفعيل DELEGATE_EXTRA_FIRST=1
-          if (process.env.DELEGATE_EXTRA_FIRST === '1' && !isInstantFastCmd(normTxt)) {
-            try {
-              const handled = await handleExtraCommands({ sock, m, jid, txt, cleanPhone });
-              if (handled) continue;
-            } catch (e) {
-              console.error('EXTRA_FIRST_ERR:', e?.message || e);
-            }
-          }
-
           const session = getAiSession(chatKey);
 
           if (normTxt === '.وقف') {
             sendLane.stopChat(jid);
+            try { stopChatQueue(jid, 'manual_stop'); } catch {}
             await sendBotReply(sock, cleanPhone, jid, '⛔ تم إيقاف طوابير الشات ده فوراً.', m);
             continue;
           }
