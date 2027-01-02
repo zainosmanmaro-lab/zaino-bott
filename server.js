@@ -2790,7 +2790,7 @@ Link with phone number instead
             <strong style="color:#fff;font-size:13px;">\${it.cmd}</strong>
             <div style="color:var(--muted);font-size:11px;">\${it.desc}</div>
           </div>
-          <button type="button" onclick="copyCmd('\${it.cmd.replace(/'/g, "\\\\'")}', this)" style="background:#0284c7;color:#041122;border:0;border-radius:9px;padding:6px 11px;font-family:inherit;font-weight:900;font-size:11.5px;cursor:pointer;">نسخ</button>
+          <button type="button" onclick="copyCmd('\${it.cmd.replace(/'/g, "\\'")}', this)" style="background:#0284c7;color:#041122;border:0;border-radius:9px;padding:6px 11px;font-family:inherit;font-weight:900;font-size:11.5px;cursor:pointer;">نسخ</button>
         </div>
       \`).join('');
       drawer.style.display = 'block';
